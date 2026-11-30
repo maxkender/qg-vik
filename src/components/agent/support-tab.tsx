@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Lock, Plus, Star, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PromoCodes, STORE_NAME, takeCode, usePromoCodes, type Store } from "@/components/agent/promo-codes";
@@ -83,12 +83,15 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
   const me = useMe();
   const { codes } = usePromoCodes(draft.app_slug ?? "");
   const [text, setText] = useState(draft.texte);
+  const latest = useRef(text);
+  useEffect(() => { latest.current = text; }, [text]);
   // Offrir un code promo : on prend le prochain code libre et on l'ajoute au bas de la réponse.
   async function offer(store: Store) {
     if (!draft.app_slug) return;
     const got = await takeCode(draft.app_slug, store, me.short, draft.feedback_id);
     if (!got) return void toast.error(`Plus de code ${STORE_NAME[store]} disponible`, { description: "Ajoutes-en dans « Codes promo », plus bas." });
-    const next = `${text.trimEnd()}\n\n${got.text}`;
+    // Le texte a pu changer pendant qu'on réservait le code : on part de sa dernière version.
+    const next = `${latest.current.trimEnd()}\n\n${got.text}`;
     setText(next);
     void draftsStore.update(draft.id, { texte: next });
     toast(`Code ${STORE_NAME[store]} ajouté à la réponse`, { description: "Il est marqué comme donné." });
