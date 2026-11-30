@@ -1,0 +1,104 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Ticket, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { Panel } from "@/components/dashboard/charts";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+
+export type Store = "app_store" | "play";
+export const STORE_NAME: Record<Store, string> = { app_store: "App Store", play: "Google Play" };
+type Promo = { id: string; store: Store; code: string; offre: string | null; used_at: string | null };
+const redeemUrl = (store: Store, code: string) => (store === "app_store" ? `https://apps.apple.com/redeem?code=${code}` : `https://play.google.com/redeem?code=${code}`);
+
+/** Les codes d'un fichier Apple ou Google : un par ligne ou par case, lettres et chiffres seulement. */
+export function parseCodes(text: string): string[] {
+  const found = text.split(/[\r\n,;\t]+/).map((c) => c.trim().replace(/^"|"$/g, "")).filter((c) => /^[A-Z0-9]{8,40}$/.test(c));
+  return [...new Set(found)];
+}
+
+// Un seul chargement par app, partagé entre le panneau et les brouillons.
+const listeners = new Set<() => void>();
+export function usePromoCodes(app: string) {
+  const [codes, setCodes] = useState<Promo[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const run = () => void supabaseBrowser().from("promo_codes").select("id, store, code, offre, used_at").eq("app_slug", app).order("created_at").limit(5000).then(({ data }) => alive && setCodes((data ?? []) as Promo[]));
+    run();
+    listeners.add(run);
+    return () => { alive = false; listeners.delete(run); };
+  }, [app]);
+  return { codes, reload: () => listeners.forEach((l) => l()) };
+}
+
+/**
+ * Prend le prochain code libre de ce magasin et le marque donné. Rend le texte à coller dans la réponse, ou null s'il n'y en a plus.
+ * Deux personnes ne peuvent pas prendre le même : le code n'est réservé que s'il est encore libre.
+ */
+export async function takeCode(app: string, store: Store, who: string, feedbackId: string): Promise<{ code: string; text: string } | null> {
+  const db = supabaseBrowser();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: free } = await db.from("promo_codes").select("id, code").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
+    if (!free?.length) return null;
+    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: who, feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code");
+    if (taken?.length) {
+      listeners.forEach((l) => l());
+      return { code: taken[0].code, text: `${STORE_NAME[store]} : ${taken[0].code}\n${redeemUrl(store, taken[0].code)}` };
+    }
+  }
+  return null;
+}
+
+/** Le stock de codes promo d'une app, et l'import d'un fichier ou d'une liste collée. */
+export function PromoCodes({ app }: { app: string }) {
+  const { codes, reload } = usePromoCodes(app);
+  const [store, setStore] = useState<Store>("app_store");
+  const [text, setText] = useState("");
+  const [offre, setOffre] = useState("");
+  const [busy, setBusy] = useState(false);
+  const found = parseCodes(text);
+  const left = (s: Store) => (codes ?? []).filter((c) => c.store === s && !c.used_at).length;
+  const given = (s: Store) => (codes ?? []).filter((c) => c.store === s && c.used_at).length;
+
+  async function add() {
+    if (!found.length) return;
+    setBusy(true);
+    const { data, error } = await supabaseBrowser().from("promo_codes").upsert(found.map((code) => ({ app_slug: app, store, code, offre: offre.trim() || null })), { onConflict: "store,code", ignoreDuplicates: true }).select("id");
+    setBusy(false);
+    if (error) return void toast.error("Codes non enregistrés", { description: error.message });
+    toast(`${data?.length ?? 0} code${(data?.length ?? 0) > 1 ? "s" : ""} ajouté${(data?.length ?? 0) > 1 ? "s" : ""}`, { description: found.length - (data?.length ?? 0) > 0 ? `${found.length - (data?.length ?? 0)} déjà présents, ignorés.` : undefined });
+    setText("");
+    reload();
+  }
+
+  return (
+    <Panel title="Codes promo" caption="À offrir en réponse à un mail. Chaque code ne sert qu'une fois.">
+      <div className="flex flex-wrap gap-x-8 gap-y-2">
+        {(Object.keys(STORE_NAME) as Store[]).map((s) => (
+          <div key={s}>
+            <p className="text-[12px] text-muted-foreground">{STORE_NAME[s]}</p>
+            <p className="num mt-1 text-[24px] leading-none font-medium">{codes === null ? "…" : left(s)}<span className="font-sans text-[13px] text-muted-foreground"> disponible{left(s) > 1 ? "s" : ""}{codes !== null && given(s) > 0 && <> · <span className="num">{given(s)}</span> donné{given(s) > 1 ? "s" : ""}</>}</span></p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-col gap-2 rounded-xl border border-line p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[10px] border border-line bg-glass p-[3px]" role="group" aria-label="Magasin">
+            {(Object.keys(STORE_NAME) as Store[]).map((s) => <button key={s} type="button" aria-pressed={store === s} onClick={() => setStore(s)} className={cn("h-[26px] rounded-[7px] px-2.5 text-[12.5px] font-medium transition-colors duration-100", store === s ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>{STORE_NAME[s]}</button>)}
+          </div>
+          <input value={offre} onChange={(e) => setOffre(e.target.value)} placeholder="Ce que le code offre (ex. 1 mois)" aria-label="Offre" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-glass px-2.5 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />
+          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 text-[12.5px] font-medium hover:border-line-strong">
+            <Upload className="size-3.5" aria-hidden /> Fichier
+            <input type="file" accept=".txt,.csv,text/plain,text/csv" multiple className="sr-only" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void Promise.all(files.map((f) => f.text())).then((parts) => setText((t) => [t, ...parts].filter(Boolean).join("\n"))); }} />
+          </label>
+        </div>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Dépose le fichier téléchargé depuis App Store Connect ou Google Play, ou colle les codes ici (un par ligne)." aria-label="Codes à ajouter" className="num w-full rounded-lg border border-line bg-glass px-2.5 py-2 text-[12.5px] outline-none placeholder:font-sans placeholder:text-faint focus:border-line-strong" />
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[12.5px] text-muted-foreground">{text.trim() ? <><span className="num">{found.length}</span> code{found.length > 1 ? "s" : ""} reconnu{found.length > 1 ? "s" : ""}</> : ""}</p>
+          <button type="button" disabled={busy || !found.length} onClick={() => void add()} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40"><Ticket className="size-3.5" aria-hidden /> Ajouter pour {STORE_NAME[store]}</button>
+        </div>
+      </div>
+    </Panel>
+  );
+}

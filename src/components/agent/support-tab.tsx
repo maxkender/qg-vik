@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { ArrowDownRight, ArrowUpRight, ExternalLink, Lock, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ExternalLink, Lock, Plus, Star, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { PromoCodes, STORE_NAME, takeCode, usePromoCodes, type Store } from "@/components/agent/promo-codes";
 import { Panel } from "@/components/dashboard/charts";
 import { useMe } from "@/components/session-provider";
 import { CATEGORY_NAME, FEED_SOURCE_NAME, SOURCE_NAME, since, type AppTodo, type FeedbackItem, type ReplyDraft } from "@/lib/agent/types";
@@ -79,7 +80,19 @@ function Rating({ store, items, now }: { store: "app_store" | "play"; items: Fee
 
 /** Le brouillon de réponse d'un retour : Envoyer (ou Publier), Modifier, Ignorer. */
 function DraftBox({ draft }: { draft: ReplyDraft }) {
+  const me = useMe();
+  const { codes } = usePromoCodes(draft.app_slug ?? "");
   const [text, setText] = useState(draft.texte);
+  // Offrir un code promo : on prend le prochain code libre et on l'ajoute au bas de la réponse.
+  async function offer(store: Store) {
+    if (!draft.app_slug) return;
+    const got = await takeCode(draft.app_slug, store, me.short, draft.feedback_id);
+    if (!got) return void toast.error(`Plus de code ${STORE_NAME[store]} disponible`, { description: "Ajoutes-en dans « Codes promo », plus bas." });
+    const next = `${text.trimEnd()}\n\n${got.text}`;
+    setText(next);
+    void draftsStore.update(draft.id, { texte: next });
+    toast(`Code ${STORE_NAME[store]} ajouté à la réponse`, { description: "Il est marqué comme donné." });
+  }
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const verb = draft.canal === "gmail" ? "Envoyer" : "Publier";
@@ -99,6 +112,10 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" disabled={busy || !text.trim()} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
         <button type="button" onClick={() => { if (editing) void draftsStore.update(draft.id, { texte: text }); setEditing((v) => !v); }} className="h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{editing ? "Enregistrer" : "Modifier"}</button>
+        {draft.canal === "gmail" && (["app_store", "play"] as const).map((s) => {
+          const left = (codes ?? []).filter((c) => c.store === s && !c.used_at).length;
+          return left > 0 ? <button key={s} type="button" onClick={() => void offer(s)} title={`${left} code${left > 1 ? "s" : ""} disponible${left > 1 ? "s" : ""}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong"><Ticket className="size-3.5" aria-hidden /> Code {STORE_NAME[s]}</button> : null;
+        })}
         <button type="button" onClick={() => void draftsStore.update(draft.id, { statut: "ignore" })} className="h-8 rounded-lg px-3 text-[12.5px] font-medium text-muted-foreground hover:text-foreground">Ignorer</button>
       </div>
     </div>
@@ -250,6 +267,7 @@ export function SupportTab({ app }: { app: AppRow }) {
         {shown.length > limit && <button type="button" onClick={() => setLimit((n) => n + 30)} className="mt-2 text-[12.5px] text-muted-foreground underline underline-offset-4 hover:text-foreground">Voir plus ({shown.length - limit})</button>}
       </Panel>
 
+      <PromoCodes app={app.slug} />
       <Faq app={app} />
       <Panel title="Envoi automatique" caption="Construit, mais désactivé. Jamais pour un remboursement, du juridique, la presse, un partenariat, un mail agressif ou une réponse peu sûre.">
         <ul className="flex flex-wrap gap-2">
