@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { useView } from "@/components/app/view-state";
 import { Comments } from "@/components/comments";
 import { AddLine, EditableTitle, Tick } from "@/components/planner/item-card";
@@ -93,7 +95,22 @@ export function ItemSheet() {
             </Field>
 
             <Field title="Commentaires"><Comments target={{ itemId: item.id }} /></Field>
-            <p className="text-[11.5px] text-faint">Créée {author ? `par ${author} ` : ""}{ago(item.created_at)}</p>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11.5px] text-faint">Créée {author ? `par ${author} ` : ""}{ago(item.created_at)}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (kids.length && !window.confirm(`Supprimer avec ses ${kids.length} sous-objectifs ?`)) return;
+                  setOpenItem(null);
+                  void itemsStore.remove(item.id);
+                  // Sans sous-objectif, un clic suffit : on peut annuler.
+                  toast(`« ${item.title} » supprimé`, kids.length ? undefined : { action: { label: "Annuler", onClick: () => void itemsStore.insert(item) } });
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-bad transition-colors duration-100 hover:bg-bad-soft"
+              >
+                <Trash2 className="size-3.5" aria-hidden /> Supprimer
+              </button>
+            </div>
           </div>
         )}
       </SheetContent>

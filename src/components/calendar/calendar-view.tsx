@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, Repeat, Video } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Maximize2, Repeat, Trash2, Video, X } from "lucide-react";
+import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { useView } from "@/components/app/view-state";
 import { useMe } from "@/components/session-provider";
 import { itemsStore } from "@/lib/data";
 import { DAYS_SHORT, MONTHS, addDays, isoDate, monday } from "@/lib/dates";
-import { createItem, nextBucket } from "@/lib/items";
+import { REPEAT_LABEL, createItem, nextBucket, toggleDone } from "@/lib/items";
 import { MEMBERS } from "@/lib/members";
 import { useRows } from "@/lib/store";
 import type { Item } from "@/lib/types";
@@ -53,6 +54,8 @@ export function CalendarView() {
   const [now, setNow] = useState(() => new Date());
   const [draft, setDraft] = useState<{ date: string; start: number } | null>(null);
   const [resize, setResize] = useState<{ id: string; duration: number } | null>(null);
+  // L'événement sélectionné (et le jour où on l'a cliqué) : sa carte s'ouvre à côté, Suppr l'efface.
+  const [picked, setPicked] = useState<{ id: string; date: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const grab = useRef(0);
 
@@ -61,6 +64,24 @@ export function CalendarView() {
     const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
   }, []);
+
+  function remove(item: Item) {
+    setPicked(null);
+    void itemsStore.remove(item.id);
+    toast(`« ${item.title} » supprimé`, { action: { label: "Annuler", onClick: () => void itemsStore.insert(item) } });
+  }
+  // Suppr ou Retour arrière efface l'événement sélectionné ; Échap ferme sa carte.
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (e.key === "Escape") setPicked(null);
+      else if (e.key === "Delete" || e.key === "Backspace") { const item = itemsStore.getSnapshot().find((i) => i.id === picked.id); if (item) { e.preventDefault(); remove(item); } }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked]);
 
   const days = useMemo(() => {
     const base = new Date(`${anchor}T12:00:00`);
@@ -194,7 +215,7 @@ export function CalendarView() {
               <div
                 key={d}
                 onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, d, true)}
-                onClick={(e) => { if (e.target !== e.currentTarget) return; const y = e.clientY - e.currentTarget.getBoundingClientRect().top; setDraft({ date: d, start: clamp(Math.floor(((y / HOUR) * 60) / 30) * 30, 0, 23 * 60) }); }}
+                onClick={(e) => { if (e.target !== e.currentTarget) return; if (picked) return void setPicked(null); const y = e.clientY - e.currentTarget.getBoundingClientRect().top; setDraft({ date: d, start: clamp(Math.floor(((y / HOUR) * 60) / 30) * 30, 0, 23 * 60) }); }}
                 className={cn("relative cursor-cell border-l border-line", d === todayIso && "bg-now/[0.03]")}
                 style={{ backgroundImage: "linear-gradient(to bottom, var(--line) 1px, transparent 1px)", backgroundSize: `100% ${HOUR}px` }}
                 aria-label={`Journée du ${d}`}
@@ -207,10 +228,11 @@ export function CalendarView() {
                       key={ev.item.id + (ev.ghost ? d : "")}
                       role="button" tabIndex={0} draggable={!ev.ghost}
                       onDragStart={(e) => { grab.current = ((e.clientY - e.currentTarget.getBoundingClientRect().top) / HOUR) * 60; e.dataTransfer.setData("text/qg-item", ev.item.id); e.dataTransfer.effectAllowed = "move"; }}
-                      onClick={(e) => { e.stopPropagation(); setOpenItem(ev.item.id); }}
-                      onKeyDown={(e) => e.key === "Enter" && setOpenItem(ev.item.id)}
+                      onClick={(e) => { e.stopPropagation(); setPicked(picked?.id === ev.item.id && picked.date === d ? null : { id: ev.item.id, date: d }); }}
+                      onDoubleClick={(e) => { e.stopPropagation(); setPicked(null); setOpenItem(ev.item.id); }}
+                      onKeyDown={(e) => e.key === "Enter" && setPicked({ id: ev.item.id, date: d })}
                       title={`${ev.item.title} · ${toTime(ev.start)} – ${toTime(Math.min(ev.start + duration, 24 * 60 - 1))}`}
-                      className={cn("group/ev absolute cursor-pointer overflow-hidden rounded-md border-l-[3px] px-1.5 text-left text-[12px] leading-tight outline-none transition-shadow duration-100 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring", small ? "flex items-center gap-1.5 py-0" : "py-1", ev.item.done && "opacity-50", ev.ghost && "border border-l-[3px] border-dashed opacity-65")}
+                      className={cn("group/ev absolute cursor-pointer overflow-hidden rounded-md border-l-[3px] px-1.5 text-left text-[12px] leading-tight outline-none transition-shadow duration-100 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring", small ? "flex items-center gap-1.5 py-0" : "py-1", ev.item.done && "opacity-50", ev.ghost && "border border-l-[3px] border-dashed opacity-65", picked?.id === ev.item.id && picked.date === d && "z-20 opacity-100 shadow-lg ring-2 ring-foreground")}
                       style={{ top: (ev.start / 60) * HOUR + 1, height: Math.max(18, (duration / 60) * HOUR - 2), left: `calc(${(ev.col / ev.cols) * 100}% + 2px)`, width: `calc(${100 / ev.cols}% - 5px)`, borderLeftColor: colorOf(ev.item), background: `color-mix(in oklab, ${colorOf(ev.item)} ${isMeeting(ev.item) ? 30 : 18}%, var(--background))` }}
                     >
                       <span className={cn("flex min-w-0 items-center gap-1 font-medium", ev.item.done && "line-through")}>
@@ -223,6 +245,32 @@ export function CalendarView() {
                     </div>
                   );
                 })}
+                {picked?.date === d && (() => {
+                  const ev = timed.find((e) => e.item.id === picked.id && e.date === d);
+                  if (!ev) return null;
+                  const { item } = ev;
+                  const date = new Date(`${d}T12:00:00`);
+                  const side = days.length === 1 ? "left-2 right-2" : days.indexOf(d) >= days.length - 2 ? "right-[calc(100%+6px)] w-[264px]" : "left-[calc(100%+6px)] w-[264px]";
+                  const top = days.length === 1 ? ((ev.start + ev.duration) / 60) * HOUR + 6 : clamp((ev.start / 60) * HOUR, 0, 24 * HOUR - 210);
+                  return (
+                    <div role="dialog" aria-label={item.title} onClick={(e) => e.stopPropagation()} className={cn("glass-strong absolute z-30 cursor-default rounded-xl p-3 shadow-xl", side)} style={{ top }}>
+                      <div className="flex items-start gap-2">
+                        <span className="mt-1 size-2.5 shrink-0 rounded-full" style={{ background: colorOf(item) }} aria-hidden />
+                        <input key={item.title} defaultValue={item.title} aria-label="Titre" onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== item.title) void itemsStore.update(item.id, { title: t }); }} className="min-w-0 flex-1 bg-transparent text-[14px] leading-snug font-semibold outline-none" />
+                        <button type="button" onClick={() => setPicked(null)} aria-label="Fermer" className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:text-foreground"><X className="size-3.5" aria-hidden /></button>
+                      </div>
+                      <p className="mt-1 pl-[18px] text-[12.5px] text-muted-foreground"><span className="first-letter:uppercase">{DAYS_SHORT[date.getDay()]} {date.getDate()} {MONTHS[date.getMonth()]}</span> · <span className="num">{toTime(ev.start)} – {toTime(Math.min(ev.start + ev.duration, 24 * 60 - 1))}</span></p>
+                      <p className="mt-0.5 pl-[18px] text-[12.5px] text-muted-foreground">{item.owner === "both" ? "Les deux" : MEMBERS[item.owner].nick}{item.repeat_rule && <> · <Repeat className="mb-0.5 inline size-3" aria-hidden /> {REPEAT_LABEL[item.repeat_rule].toLowerCase()}</>}{ev.ghost && " · occurrence à venir"}</p>
+                      {item.meet_url && <a href={item.meet_url} target="_blank" rel="noreferrer" className="mt-2 ml-[18px] inline-flex h-7 items-center gap-1.5 rounded-md bg-foreground px-2.5 text-[12px] font-semibold text-background"><Video className="size-3.5" aria-hidden /> Rejoindre</a>}
+                      <div className="mt-2.5 flex items-center gap-1 border-t border-line pt-2">
+                        <button type="button" onClick={() => toggleDone(item)} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-accent"><Check className="size-3.5" aria-hidden /> {item.done ? "Rouvrir" : "Fait"}</button>
+                        <button type="button" onClick={() => { setPicked(null); setOpenItem(item.id); }} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] font-medium hover:bg-accent"><Maximize2 className="size-3.5" aria-hidden /> Détails</button>
+                        <button type="button" onClick={() => remove(item)} className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] font-medium text-bad hover:bg-bad-soft" title="Supprimer (touche Suppr)"><Trash2 className="size-3.5" aria-hidden /> Supprimer</button>
+                      </div>
+                      {item.repeat_rule && <p className="mt-1.5 text-[11.5px] text-faint">Supprimer efface aussi les occurrences à venir.</p>}
+                    </div>
+                  );
+                })()}
                 {draft?.date === d && (
                   <input
                     autoFocus aria-label="Nouvel événement" placeholder="Nouvel événement"
