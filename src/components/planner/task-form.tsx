@@ -135,7 +135,20 @@ export function TagPicker({ value, options, onChange }: { value: string[]; optio
 }
 
 /** Réunion : l'heure et le lien Google Meet, qu'on colle ou qu'on fait générer. */
-export function MeetingFields({ time, url, onTime, onUrl }: { time: string | null; url: string | null; onTime: (t: string | null) => void; onUrl: (u: string | null) => void }) {
+export const DURATIONS: [number, string][] = [[15, "15 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"], [120, "2 h"], [180, "3 h"], [240, "4 h"]];
+/** L'heure et la durée d'une tâche : c'est ce qui la place dans le calendrier. */
+export function TimeFields({ time, duration, onTime, onDuration }: { time: string | null; duration: number | null; onTime: (t: string | null) => void; onDuration: (d: number | null) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <input type="time" aria-label="Heure" value={time ?? ""} onChange={(e) => onTime(e.target.value || null)} className={field} />
+      <select aria-label="Durée" value={duration ?? 30} disabled={!time} onChange={(e) => onDuration(Number(e.target.value))} className={cn(field, "disabled:opacity-50")}>
+        {(DURATIONS.some(([m]) => m === (duration ?? 30)) ? DURATIONS : [...DURATIONS, [duration!, `${duration} min`] as [number, string]]).map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function MeetingFields({ time, url, onTime, onUrl, hideTime }: { time: string | null; url: string | null; onTime: (t: string | null) => void; onUrl: (u: string | null) => void; hideTime?: boolean }) {
   const [busy, setBusy] = useState(false);
   /** Demande à Google un lien Meet tout neuf, sans ouvrir la réunion. */
   async function generate() {
@@ -160,7 +173,7 @@ export function MeetingFields({ time, url, onTime, onUrl }: { time: string | nul
   }
   return (
     <div className="flex flex-wrap gap-1.5">
-      <input type="time" aria-label="Heure" value={time ?? ""} onChange={(e) => onTime(e.target.value || null)} className={field} />
+      {!hideTime && <input type="time" aria-label="Heure" value={time ?? ""} onChange={(e) => onTime(e.target.value || null)} className={field} />}
       <input
         key={url ?? ""}
         type="url"

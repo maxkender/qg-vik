@@ -20,6 +20,8 @@ export type Item = {
   /** Heure d'une réunion, « 14:30 ». */
   at_time: string | null;
   meet_url: string | null;
+  /** Durée dans le calendrier, en minutes (vide = 30). */
+  duration_min?: number | null;
   repeat_rule: RepeatRule | null;
   parent_id: string | null;
   done: boolean;

@@ -55,3 +55,9 @@ export const mailDigestStore = new TableStore<MailDigestItem>("mail_digest_items
 export const mailPrefsStore = new TableStore<MailPref>("mail_prefs", "id");
 export const faqStore = new TableStore<AppFaq>("app_faq", "id");
 export const syncStateStore = new TableStore<SyncStateRow>("sync_state", "source");
+
+// Productivité : les créneaux de 30 minutes de chacun, et leurs catégories.
+export type TimeSlot = { who: "max" | "adrien"; date: string; slot: string; plan: string | null; done: string | null; category: string | null; updated_at?: string };
+export type TimeCategory = { name: string; color: string; sort_order: number };
+export const timeSlotsStore = new TableStore<TimeSlot>("time_slots", "who,date,slot" as never, (r) => `${r.who}|${r.date}|${r.slot}`);
+export const timeCategoriesStore = new TableStore<TimeCategory>("time_categories", "name");

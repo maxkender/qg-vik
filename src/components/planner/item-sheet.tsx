@@ -5,7 +5,7 @@ import { useView } from "@/components/app/view-state";
 import { Comments } from "@/components/comments";
 import { AddLine, EditableTitle, Tick } from "@/components/planner/item-card";
 import { ItemLinks } from "@/components/planner/item-links";
-import { BucketPicker, Field, MeetingFields, OwnerPicker, CategoryPicker, PrioPicker, RepeatPicker, TagPicker } from "@/components/planner/task-form";
+import { BucketPicker, Field, MeetingFields, OwnerPicker, TimeFields, CategoryPicker, PrioPicker, RepeatPicker, TagPicker } from "@/components/planner/task-form";
 import { useMe } from "@/components/session-provider";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { itemsStore, profilesStore } from "@/lib/data";
@@ -53,6 +53,7 @@ export function ItemSheet() {
               />
             </Field>
             <Field title="Pages et liens"><ItemLinks item={item} /></Field>
+            <Field title="Horaire"><TimeFields time={item.at_time} duration={item.duration_min ?? null} onTime={(at_time) => void itemsStore.update(item.id, { at_time })} onDuration={(duration_min) => void itemsStore.update(item.id, { duration_min })} /></Field>
             <Field title="Catégorie"><CategoryPicker value={item.category} onChange={(category) => void itemsStore.update(item.id, { category })} /></Field>
             <Field title="Labels"><TagPicker value={item.tags ?? []} options={allTags(items)} onChange={(tags) => void itemsStore.update(item.id, { tags })} /></Field>
             {item.category === "reunion" && (
@@ -62,7 +63,7 @@ export function ItemSheet() {
             )}
             {item.category === "reunion" && (
               <Field title="Réunion">
-                <MeetingFields time={item.at_time} url={item.meet_url} onTime={(at_time) => void itemsStore.update(item.id, { at_time })} onUrl={(meet_url) => void itemsStore.update(item.id, { meet_url })} />
+                <MeetingFields hideTime time={item.at_time} url={item.meet_url} onTime={(at_time) => void itemsStore.update(item.id, { at_time })} onUrl={(meet_url) => void itemsStore.update(item.id, { meet_url })} />
               </Field>
             )}
             <Field title="Urgence"><PrioPicker value={item.prio} onChange={(prio) => void itemsStore.update(item.id, { prio })} /></Field>

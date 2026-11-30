@@ -55,6 +55,7 @@ export function createItem(input: {
   category?: Category | null;
   tags?: string[];
   at_time?: string | null;
+  duration_min?: number | null;
   meet_url?: string | null;
   repeat_rule?: RepeatRule | null;
   parent_id?: string | null;
@@ -75,6 +76,7 @@ export function createItem(input: {
     page_id: null,
     app_slug: input.app_slug ?? null,
     at_time: input.at_time ?? null,
+    duration_min: input.duration_min ?? null,
     meet_url: input.meet_url ?? null,
     repeat_rule: input.repeat_rule ?? null,
     parent_id: input.parent_id ?? null,
