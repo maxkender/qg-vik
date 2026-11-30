@@ -12,10 +12,20 @@ export const STORE_NAME: Record<Store, string> = { app_store: "App Store", play:
 type Promo = { id: string; store: Store; code: string; offre: string | null; used_at: string | null };
 const redeemUrl = (store: Store, code: string) => (store === "app_store" ? `https://apps.apple.com/redeem?code=${code}` : `https://play.google.com/redeem?code=${code}`);
 
-/** Les codes d'un fichier Apple ou Google : un par ligne ou par case, lettres et chiffres seulement. */
-export function parseCodes(text: string): string[] {
-  const found = text.split(/[\r\n,;\t]+/).map((c) => c.trim().replace(/^"|"$/g, "")).filter((c) => /^[A-Z0-9]{8,40}$/.test(c));
-  return [...new Set(found)];
+/**
+ * Les codes d'un fichier Apple ou Google : un par ligne, lettres et chiffres seulement.
+ * Les codes d'offre Apple arrivent avec leur lien d'utilisation sur la même ligne : on le garde.
+ */
+export function parseCodes(text: string): { code: string; url: string | null }[] {
+  const out = new Map<string, string | null>();
+  for (const line of text.split(/[\r\n]+/)) {
+    const cells = line.split(/[,;\t]+/).map((c) => c.trim().replace(/^"|"$/g, ""));
+    for (const code of cells.filter((c) => /^[A-Z0-9]{8,40}$/.test(c))) {
+      const url = cells.find((c) => /^https:\/\/\S+$/.test(c) && c.includes(code)) ?? null;
+      if (!out.has(code) || url) out.set(code, url);
+    }
+  }
+  return [...out.entries()].map(([code, url]) => ({ code, url }));
 }
 
 // Un seul chargement par app, partagé entre le panneau et les brouillons.
@@ -39,12 +49,12 @@ export function usePromoCodes(app: string) {
 export async function takeCode(app: string, store: Store, who: string, feedbackId: string): Promise<{ code: string; text: string } | null> {
   const db = supabaseBrowser();
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: free } = await db.from("promo_codes").select("id, code").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
+    const { data: free } = await db.from("promo_codes").select("id").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
     if (!free?.length) return null;
-    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: who, feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code");
+    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: who, feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code, url");
     if (taken?.length) {
       listeners.forEach((l) => l());
-      return { code: taken[0].code, text: `${STORE_NAME[store]} : ${taken[0].code}\n${redeemUrl(store, taken[0].code)}` };
+      return { code: taken[0].code, text: `${STORE_NAME[store]} : ${taken[0].code}\n${taken[0].url ?? redeemUrl(store, taken[0].code)}` };
     }
   }
   return null;
@@ -64,7 +74,7 @@ export function PromoCodes({ app }: { app: string }) {
   async function add() {
     if (!found.length) return;
     setBusy(true);
-    const { data, error } = await supabaseBrowser().from("promo_codes").upsert(found.map((code) => ({ app_slug: app, store, code, offre: offre.trim() || null })), { onConflict: "store,code", ignoreDuplicates: true }).select("id");
+    const { data, error } = await supabaseBrowser().from("promo_codes").upsert(found.map(({ code, url }) => ({ app_slug: app, store, code, url, offre: offre.trim() || null })), { onConflict: "store,code", ignoreDuplicates: true }).select("id");
     setBusy(false);
     if (error) return void toast.error("Codes non enregistrés", { description: error.message });
     toast(`${data?.length ?? 0} code${(data?.length ?? 0) > 1 ? "s" : ""} ajouté${(data?.length ?? 0) > 1 ? "s" : ""}`, { description: found.length - (data?.length ?? 0) > 0 ? `${found.length - (data?.length ?? 0)} déjà présents, ignorés.` : undefined });
