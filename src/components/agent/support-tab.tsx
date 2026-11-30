@@ -81,7 +81,7 @@ function Rating({ store, items, now }: { store: "app_store" | "play"; items: Fee
 /** Le brouillon de réponse d'un retour : Envoyer (ou Publier), Modifier, Ignorer. */
 function DraftBox({ draft }: { draft: ReplyDraft }) {
   const me = useMe();
-  const { codes } = usePromoCodes(draft.app_slug ?? "");
+  const { stock } = usePromoCodes(draft.app_slug ?? "");
   const [text, setText] = useState(draft.texte);
   const latest = useRef(text);
   useEffect(() => { latest.current = text; }, [text]);
@@ -116,7 +116,7 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
         <button type="button" disabled={busy || !text.trim()} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
         <button type="button" onClick={() => { if (editing) void draftsStore.update(draft.id, { texte: text }); setEditing((v) => !v); }} className="h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{editing ? "Enregistrer" : "Modifier"}</button>
         {draft.canal === "gmail" && (["app_store", "play"] as const).map((s) => {
-          const left = (codes ?? []).filter((c) => c.store === s && !c.used_at).length;
+          const left = stock?.[s].left ?? 0;
           // eslint-disable-next-line react-hooks/refs -- `offer` ne lit la référence qu'au clic, jamais pendant le rendu
           return left > 0 ? <button key={s} type="button" onClick={() => void offer(s)} title={`${left} code${left > 1 ? "s" : ""} disponible${left > 1 ? "s" : ""}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong"><Ticket className="size-3.5" aria-hidden /> Code {STORE_NAME[s]}</button> : null;
         })}

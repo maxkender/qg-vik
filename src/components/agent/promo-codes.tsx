@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 
 export type Store = "app_store" | "play";
 export const STORE_NAME: Record<Store, string> = { app_store: "App Store", play: "Google Play" };
-type Promo = { id: string; store: Store; code: string; offre: string | null; used_at: string | null };
 const redeemUrl = (store: Store, code: string) => (store === "app_store" ? `https://apps.apple.com/redeem?code=${code}` : `https://play.google.com/redeem?code=${code}`);
 
 /**
@@ -28,18 +27,33 @@ export function parseCodes(text: string): { code: string; url: string | null }[]
   return [...out.entries()].map(([code, url]) => ({ code, url }));
 }
 
-// Un seul chargement par app, partagé entre le panneau et les brouillons.
+// Le stock est compté en base (pas en lisant les lignes : il peut y en avoir des milliers).
+export type Stock = Record<Store, { left: number; given: number }>;
 const listeners = new Set<() => void>();
+// Tous les brouillons d'une même app partagent le même comptage.
+const cache = new Map<string, Promise<Stock>>();
+const stockOf = (app: string, fresh = false) => { if (fresh || !cache.has(app)) cache.set(app, countStock(app)); return cache.get(app)!; };
+async function countStock(app: string): Promise<Stock> {
+  const db = supabaseBrowser();
+  const count = async (store: Store, used: boolean) => {
+    const q = db.from("promo_codes").select("id", { count: "exact", head: true }).eq("app_slug", app).eq("store", store);
+    const { count: n } = await (used ? q.not("used_at", "is", null) : q.is("used_at", null));
+    return n ?? 0;
+  };
+  const [a, b, c, d] = await Promise.all([count("app_store", false), count("app_store", true), count("play", false), count("play", true)]);
+  return { app_store: { left: a, given: b }, play: { left: c, given: d } };
+}
 export function usePromoCodes(app: string) {
-  const [codes, setCodes] = useState<Promo[] | null>(null);
+  const [stock, setStock] = useState<Stock | null>(null);
   useEffect(() => {
+    if (!app) return;
     let alive = true;
-    const run = () => void supabaseBrowser().from("promo_codes").select("id, store, code, offre, used_at").eq("app_slug", app).order("created_at").limit(5000).then(({ data }) => alive && setCodes((data ?? []) as Promo[]));
+    const run = () => void stockOf(app).then((s) => alive && setStock(s));
     run();
     listeners.add(run);
     return () => { alive = false; listeners.delete(run); };
   }, [app]);
-  return { codes, reload: () => listeners.forEach((l) => l()) };
+  return { stock, reload: () => { cache.clear(); listeners.forEach((l) => l()); } };
 }
 
 /**
@@ -53,6 +67,7 @@ export async function takeCode(app: string, store: Store, who: string, feedbackI
     if (!free?.length) return null;
     const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: who, feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code, url");
     if (taken?.length) {
+      cache.clear();
       listeners.forEach((l) => l());
       return { code: taken[0].code, text: `${STORE_NAME[store]} : ${taken[0].code}\n${taken[0].url ?? redeemUrl(store, taken[0].code)}` };
     }
@@ -62,22 +77,26 @@ export async function takeCode(app: string, store: Store, who: string, feedbackI
 
 /** Le stock de codes promo d'une app, et l'import d'un fichier ou d'une liste collée. */
 export function PromoCodes({ app }: { app: string }) {
-  const { codes, reload } = usePromoCodes(app);
+  const { stock, reload } = usePromoCodes(app);
   const [store, setStore] = useState<Store>("app_store");
   const [text, setText] = useState("");
   const [offre, setOffre] = useState("");
   const [busy, setBusy] = useState(false);
   const found = parseCodes(text);
-  const left = (s: Store) => (codes ?? []).filter((c) => c.store === s && !c.used_at).length;
-  const given = (s: Store) => (codes ?? []).filter((c) => c.store === s && c.used_at).length;
+  const left = (s: Store) => stock?.[s].left ?? 0;
+  const given = (s: Store) => stock?.[s].given ?? 0;
 
   async function add() {
     if (!found.length) return;
     setBusy(true);
-    const { data, error } = await supabaseBrowser().from("promo_codes").upsert(found.map(({ code, url }) => ({ app_slug: app, store, code, url, offre: offre.trim() || null })), { onConflict: "store,code", ignoreDuplicates: true }).select("id");
+    let added = 0;
+    for (let i = 0; i < found.length; i += 500) {
+      const { data, error } = await supabaseBrowser().from("promo_codes").upsert(found.slice(i, i + 500).map(({ code, url }) => ({ app_slug: app, store, code, url, offre: offre.trim() || null })), { onConflict: "store,code", ignoreDuplicates: true }).select("id");
+      if (error) { setBusy(false); return void toast.error("Codes non enregistrés", { description: error.message }); }
+      added += data?.length ?? 0;
+    }
     setBusy(false);
-    if (error) return void toast.error("Codes non enregistrés", { description: error.message });
-    toast(`${data?.length ?? 0} code${(data?.length ?? 0) > 1 ? "s" : ""} ajouté${(data?.length ?? 0) > 1 ? "s" : ""}`, { description: found.length - (data?.length ?? 0) > 0 ? `${found.length - (data?.length ?? 0)} déjà présents, ignorés.` : undefined });
+    toast(`${added} code${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""}`, { description: found.length - added > 0 ? `${found.length - added} déjà présents, ignorés.` : undefined });
     setText("");
     reload();
   }
@@ -88,7 +107,7 @@ export function PromoCodes({ app }: { app: string }) {
         {(Object.keys(STORE_NAME) as Store[]).map((s) => (
           <div key={s}>
             <p className="text-[12px] text-muted-foreground">{STORE_NAME[s]}</p>
-            <p className="num mt-1 text-[24px] leading-none font-medium">{codes === null ? "…" : left(s)}<span className="font-sans text-[13px] text-muted-foreground"> disponible{left(s) > 1 ? "s" : ""}{codes !== null && given(s) > 0 && <> · <span className="num">{given(s)}</span> donné{given(s) > 1 ? "s" : ""}</>}</span></p>
+            <p className="num mt-1 text-[24px] leading-none font-medium">{stock === null ? "…" : left(s).toLocaleString("fr-FR")}<span className="font-sans text-[13px] text-muted-foreground"> disponible{left(s) > 1 ? "s" : ""}{stock !== null && given(s) > 0 && <> · <span className="num">{given(s)}</span> donné{given(s) > 1 ? "s" : ""}</>}</span></p>
           </div>
         ))}
       </div>
