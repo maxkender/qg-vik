@@ -108,7 +108,17 @@ export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
       // Première fois : tout depuis le 1er septembre. Ensuite : les 10 derniers jours.
       // (Et une fois tout l'historique pour une colonne ajoutée après coup : les nouveaux clients.)
       const { count: withCustomers } = await db.from("rc_daily").select("date", { count: "exact", head: true }).eq("app", app.key).not("new_customers", "is", null);
-      const start = count && withCustomers ? daysAgo(10) : HISTORY_START;
+      const { count: withProceeds } = await db.from("rc_daily").select("date", { count: "exact", head: true }).eq("app", app.key).not("proceeds", "is", null);
+      const start = count && withCustomers && withProceeds ? daysAgo(10) : HISTORY_START;
+      // Les « Proceeds » : le même graphique de revenus, réglé sur ce que les stores reversent.
+      // (L'API accepte le réglage sous l'une de ces deux formes selon la version : on essaie les deux.)
+      const proceeds = async (params: Record<string, string>) => {
+        for (const extra of [{ selectors: JSON.stringify({ revenue_type: "proceeds" }) }, { revenue_type: "proceeds" }] as Record<string, string>[]) {
+          const rows = readChart(await chart(app, key, "revenue", { ...params, ...extra }).catch(() => ({ values: [] }))).filter((r) => r.measure === "Proceeds");
+          if (rows.length) return rows;
+        }
+        return [];
+      };
 
       const daily = new Map<string, Record<string, unknown>>();
       for (const { chart: name, map } of DAILY) {
@@ -120,6 +130,11 @@ export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
           daily.set(r.date, row);
         });
       }
+      (await proceeds({ start_date: start, end_date: today, resolution: "0" })).filter((r) => r.segment === null).forEach((r) => {
+        const row: Record<string, unknown> = daily.get(r.date) ?? { date: r.date, app: app.key };
+        row.proceeds = Math.round(r.value * 100) / 100;
+        daily.set(r.date, row);
+      });
       const dailyRows = [...daily.values()].map((r) => ({ ...r, updated_at: new Date().toISOString() }));
       await upsertChunks(db, "rc_daily", dailyRows, "date,app");
 
@@ -127,20 +142,21 @@ export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
       // au dimanche. (RevenueCat découpe les semaines selon le réglage de chaque projet, parfois le dimanche.)
       const from = mondayOf(HISTORY_START);
       const seg = { start_date: from, end_date: today, resolution: "0", segment: "country", limit_num_segments: "250" };
-      const weekly = new Map<string, { week: string; app: string; country: string; country_name: string; revenue: number; new_users: number; trials: number }>();
-      const put = (r: ReturnType<typeof readChart>[number], col: "revenue" | "new_users" | "trials") => {
+      const weekly = new Map<string, { week: string; app: string; country: string; country_name: string; revenue: number; proceeds: number | null; new_users: number; trials: number }>();
+      const put = (r: ReturnType<typeof readChart>[number], col: "revenue" | "proceeds" | "new_users" | "trials") => {
         if (!r.segment || r.isTotal) return;
         const code = countryCode(r.segment);
         const week = mondayOf(r.date);
         const k = `${week}|${code}`;
-        const row = weekly.get(k) ?? { week, app: app.key, country: code, country_name: r.segment, revenue: 0, new_users: 0, trials: 0 };
-        row[col] += r.value;
+        const row = weekly.get(k) ?? { week, app: app.key, country: code, country_name: r.segment, revenue: 0, proceeds: null, new_users: 0, trials: 0 };
+        row[col] = (row[col] ?? 0) + r.value;
         weekly.set(k, row);
       };
       readChart(await chart(app, key, "revenue", seg)).filter((r) => r.measure === "Revenue").forEach((r) => put(r, "revenue"));
+      (await proceeds(seg)).forEach((r) => put(r, "proceeds"));
       readChart(await chart(app, key, "customers_new", seg)).filter((r) => r.measure === "New Customers").forEach((r) => put(r, "new_users"));
       readChart(await chart(app, key, "trials_new", seg)).filter((r) => r.measure === "New Trials").forEach((r) => put(r, "trials"));
-      const weeklyRows = [...weekly.values()].map((r) => ({ ...r, revenue: Math.round(r.revenue * 100) / 100, new_users: Math.round(r.new_users), trials: Math.round(r.trials), updated_at: new Date().toISOString() }));
+      const weeklyRows = [...weekly.values()].map((r) => ({ ...r, revenue: Math.round(r.revenue * 100) / 100, proceeds: r.proceeds === null ? null : Math.round(r.proceeds * 100) / 100, new_users: Math.round(r.new_users), trials: Math.round(r.trials), updated_at: new Date().toISOString() }));
       // On remplace tout l'historique par pays de l'app : pas de vieille ligne qui traîne.
       if (weeklyRows.length) {
         const { error: delError } = await db.from("rc_country_weekly").delete().eq("app", app.key);
