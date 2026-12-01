@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils";
 
 const NA = "données indisponibles";
 const eur = (v: number | null, digits = 0) => (v === null ? null : `${v.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} €`);
-const pct = (v: number | null) => (v === null ? null : `${Math.round(v * 100)} %`);
+// Une perte plus grosse que les proceeds ne se lit pas en pourcentage : on l'écrit.
+const pct = (v: number | null) => (v === null ? null : v < -1 ? "à perte" : `${Math.round(v * 100)} %`);
 const change = (now: number | null, before: number | null) => (now === null || before === null || before === 0 ? null : (now - before) / Math.abs(before));
 const signed = (v: number | null) => (v === null ? "" : v >= 0 ? "text-good" : "text-bad");
 const th = "px-2.5 py-2 text-left text-[11px] font-semibold tracking-[0.04em] whitespace-nowrap text-faint uppercase";
