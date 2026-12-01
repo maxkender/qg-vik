@@ -63,7 +63,7 @@ export async function syncApps(db: SupabaseClient): Promise<number> {
       if (!week) break;
       for (const app of apps ?? []) {
         const snapshot = week.find((o) => (app.os_application_id && o.id === app.os_application_id) || o.slug === app.slug || o.name === app.name.toLowerCase())?.snapshot;
-        if (!snapshot || snapshot.posts === null) continue;
+        if (!snapshot) continue;
         const row = rows.find((r) => r.app === app.slug && r.date === to);
         if (row) (row.metrics as DayMetrics).os = snapshot;
         else rows.push({ app: app.slug, date: to, metrics: { ...before.get(`${app.slug}|${to}`), os: snapshot }, updated_at: now });

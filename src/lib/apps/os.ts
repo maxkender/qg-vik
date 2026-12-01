@@ -52,7 +52,8 @@ export function readOsApps(data: unknown): OsApp[] {
     return {
       id, slug: text(a.slug).toLowerCase(), name: text(a.nom, a.name).toLowerCase(),
       snapshot: {
-        accounts: lastAccounts(own), cost_usd: total(own, (x) => x.cost), views: total(own, (x) => x.views), posts: own.length ? own.reduce((n, x) => n + x.posts, 0) : null,
+        // L'OS connaît l'app mais ne renvoie aucune ligne sur la période : c'est un vrai zéro (personne n'a posté), pas une panne.
+        accounts: lastAccounts(own) ?? 0, cost_usd: total(own, (x) => x.cost) ?? 0, views: total(own, (x) => x.views) ?? 0, posts: own.reduce((n, x) => n + x.posts, 0),
         median_views: median === null ? null : Math.round(median), viral_pct: weighted(own, (x) => x.viral),
         countries: groups(mine(countries)).map((g) => ({ code: g.key.toUpperCase().slice(0, 2), accounts: lastAccounts(g.rows), cost_usd: total(g.rows, (x) => x.cost) })),
         labels: groups(mine(labels)).map((g) => { const m = weighted(g.rows, (x) => x.median), v = weighted(g.rows, (x) => x.viral), posts = g.rows.reduce((n, x) => n + x.posts, 0); return { label: g.key, accounts: lastAccounts(g.rows), median_views: m === null ? null : Math.round(m), viral_pct: v, virals: v === null ? null : Math.round(v * posts) }; }),
