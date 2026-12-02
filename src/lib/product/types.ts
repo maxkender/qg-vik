@@ -5,7 +5,7 @@ export type Funnel = { started: number; completed: number | null; steps: Step[];
 
 export type Option = { value: string; users: number };
 /** `multi` : plusieurs réponses possibles par personne, les parts ne font pas 100 %. */
-export type Question = { key: string; answered: number; multi: boolean; options: Option[] };
+export type Question = { key: string; title?: string; answered: number; multi: boolean; options: Option[] };
 
 export const RETENTION_DAYS = [1, 3, 7, 14, 30] as const;
 export type RetentionKey = "d1" | "d3" | "d7" | "d14" | "d30";
@@ -23,12 +23,15 @@ export type Product = {
   to: string;
   /** Dernière donnée reçue de l'app. */
   updated_at: string | null;
-  /** Ce qu'on compte : des installations (Sophia) ou des appareils. */
-  unit: "installs" | "appareils";
-  onboarding: Funnel;
+  /** Ce qu'on compte : des installations (Sophia), des appareils (Artura) ou des comptes créés (Calyra). */
+  unit: "installs" | "appareils" | "comptes";
+  /** null : l'app n'envoie pas ses étapes d'onboarding dans sa base (Calyra : elles partent dans Mixpanel). */
+  onboarding: Funnel | null;
+  /** Les comptes créés, quand c'est la seule entrée connue de l'app. */
+  signups?: { total: number; daily: { day: string; n: number }[] };
   questions: Question[];
   retention: Retention;
-  paywall: Paywall;
+  paywall: Paywall | null;
 };
 
 /** `connected: false` : l'app n'a pas de source, ou ses variables Vercel manquent. */

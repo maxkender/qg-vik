@@ -12,7 +12,9 @@ export type Source =
   /** Tables déjà agrégées par jour (daily_onboarding_stats, daily_cohort_retention, daily_paywall_stats). */
   | { kind: "aggregates"; order: string[]; end: string[]; skip: string[] }
   /** Table app_events brute : assez petite pour être lue telle quelle. */
-  | { kind: "events" };
+  | { kind: "events" }
+  /** Calculs en SQL, en lecture seule, sur une connexion Postgres directe (APPDB_<APP>_DB_URL). Rien n'est créé dans la base. */
+  | { kind: "sql" };
 
 export const SOURCES: Record<string, Source> = {
   sophia: {
@@ -30,11 +32,13 @@ export const SOURCES: Record<string, Source> = {
     skip: ["swipe_liked", "swipe_passed"],
   },
   artura: { kind: "events" },
+  calyra: { kind: "sql" },
 };
 
 const OS_PROJECT_REF = "mbikecieskoobeizixig"; // projet de l'OS : jamais ici
-const env = (app: string, name: "URL" | "KEY") => (process.env[`APPDB_${app.toUpperCase()}_${name}`] ?? "").trim();
-export const sourceReady = (app: string) => Boolean(SOURCES[app] && env(app, "URL") && env(app, "KEY"));
+const env = (app: string, name: "URL" | "KEY" | "DB_URL") => (process.env[`APPDB_${app.toUpperCase()}_${name}`] ?? "").trim();
+export const sourceReady = (app: string) => Boolean(SOURCES[app] && (SOURCES[app].kind === "sql" ? env(app, "DB_URL") : env(app, "URL") && env(app, "KEY")));
+export const missingVars = (app: string) => (SOURCES[app]?.kind === "sql" ? [`APPDB_${app.toUpperCase()}_DB_URL`] : [`APPDB_${app.toUpperCase()}_URL`, `APPDB_${app.toUpperCase()}_KEY`]);
 
 export function appDb(app: string): SupabaseClient {
   const url = env(app, "URL");
