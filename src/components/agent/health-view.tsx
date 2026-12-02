@@ -7,7 +7,7 @@ import { ViewHeader } from "@/components/app/shell";
 import { useApi } from "@/components/apps/shared";
 import { Panel } from "@/components/dashboard/charts";
 import { SOURCE_NAME, since } from "@/lib/agent/types";
-import { feedbackStore, mailDigestStore, syncStateStore } from "@/lib/data";
+import { appsStore, feedbackStore, mailDigestStore, syncStateStore } from "@/lib/data";
 import { useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,22 @@ export function HealthView() {
   const items = useRows(feedbackStore);
   const mails = useRows(mailDigestStore);
   const errors = [...items.filter((i) => i.erreur).map((i) => ({ id: i.id, at: i.recu_le, what: i.titre ?? i.id, error: i.erreur! })), ...mails.filter((m) => m.erreur).map((m) => ({ id: m.id, at: m.recu_le, what: m.objet ?? m.id, error: m.erreur! }))].sort((a, b) => b.at.localeCompare(a.at));
+
+  // Le journal du tri : les derniers mails lus, et où chacun est parti.
+  const apps = useRows(appsStore).filter((a) => a.active);
+  const journal = [
+    ...items.filter((i) => i.source === "mail").map((i) => ({ id: i.id, at: i.recu_le, from: i.auteur, subject: i.titre, url: i.url, where: !i.classe_le ? "En attente de classement" : i.app_slug ? `Support ${apps.find((a) => a.slug === i.app_slug)?.name ?? i.app_slug}` : "Utilisateur, app non reconnue", tone: !i.classe_le ? "wait" : i.app_slug ? "ok" : "bad", kind: i.app_slug ? "fb" : "fb-none" })),
+    ...mails.map((m) => ({ id: m.id, at: m.recu_le, from: m.expediteur, subject: m.objet, url: m.url, where: m.tri === "ignore_posteur" ? "Posteur, ignoré" : m.section ? "Ma boîte" : "En attente de classement", tone: m.tri === "ignore_posteur" ? "bad" : m.section ? "muted" : "wait", kind: "digest" })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 25);
+  async function route(row: (typeof journal)[number], app: string) {
+    if (!app) return;
+    // Déjà côté support, sans app : il suffit de la lui donner. Sinon on le relit dans Gmail et on le remet dans la file.
+    if (row.kind !== "digest") { void feedbackStore.update(row.id, { app_slug: app }); return void toast("Mail rattaché", { description: "Son brouillon de réponse arrive au prochain passage." }); }
+    const res = await fetch("/api/agent/reroute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, app }) }).then(async (r) => ({ ok: r.ok, body: (await r.json()) as { error?: string } })).catch(() => ({ ok: false, body: { error: "Impossible." } }));
+    if (!res.ok) return void toast.error(res.body.error ?? "Impossible.");
+    void Promise.all([feedbackStore.load(), mailDigestStore.load()]);
+    toast("Mail renvoyé au support", { description: "Lance un passage pour le classer et préparer la réponse." });
+  }
 
   async function run() {
     setBusy(true);
@@ -81,6 +97,34 @@ export function HealthView() {
             </div>
           ))}
         </div>
+        <Panel title="Derniers mails lus" caption="Où chaque mail est parti. Un mail mal trié se renvoie vers le support d'une app.">
+          {journal.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-[13px]">
+                <tbody>
+                  {journal.map((j) => (
+                    <tr key={j.id} className="border-b border-line last:border-0">
+                      <td className="num py-2 pr-3 whitespace-nowrap text-muted-foreground">{when(j.at)}</td>
+                      <td className="max-w-[340px] py-2 pr-3"><span className="block truncate font-medium">{j.subject || "(sans objet)"}</span><span className="block truncate text-[12.5px] text-muted-foreground">{j.from}</span></td>
+                      <td className="py-2 pr-3 whitespace-nowrap"><span className={cn("rounded-md px-2 py-0.5 text-[11.5px] font-semibold", j.tone === "ok" ? "bg-good-soft text-good" : j.tone === "bad" ? "bg-warn-soft text-warn" : "bg-muted text-muted-foreground")}>{j.where}</span></td>
+                      <td className="py-2 text-right whitespace-nowrap">
+                        {j.kind !== "fb" && (
+                          <select value="" aria-label="Renvoyer vers le support de" onChange={(e) => void route(j, e.target.value)} className="h-7 cursor-pointer rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
+                            <option value="">Renvoyer vers…</option>
+                            {apps.map((a) => <option key={a.slug} value={a.slug}>Support {a.name}</option>)}
+                          </select>
+                        )}
+                        {j.url && <a href={j.url} target="_blank" rel="noreferrer" className="ml-2 text-[12.5px] text-muted-foreground underline underline-offset-4 hover:text-foreground">Gmail</a>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-[13px] text-muted-foreground">Aucun mail lu.</p>
+          )}
+        </Panel>
         <Panel title={<>Erreurs du modèle <span className="num ml-1 text-[13px] font-normal text-muted-foreground">{errors.length}</span></>}>
           {errors.length ? (
             <ul className="divide-y divide-line">

@@ -80,6 +80,9 @@ export async function newMails(box: Box, sinceMs: number, known: Set<string>, ma
   return mails.filter((m) => m.fromEmail !== BOXES[box].email).sort((a, b) => a.at - b.at);
 }
 
+/** Relit un mail précis dans la boîte (pour renvoyer vers le support un mail mal trié). */
+export const fetchMail = async (box: Box, id: string): Promise<Mail> => readMail(await api<Raw>(box, `messages/${id}?format=full`));
+
 const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 const word = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`);
 function mime(box: Box, r: { to: string; subject: string; text: string; inReplyTo: string | null }) {
