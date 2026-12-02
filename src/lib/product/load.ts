@@ -8,6 +8,8 @@ import type { Product, ProductResponse } from "@/lib/product/types";
 export const PERIODS = [7, 14, 28];
 // Les apps rafraîchissent leurs chiffres toutes les 5 minutes : inutile de les relire plus souvent.
 const TTL = 5 * 60 * 1000;
+// Calyra est relue directement dans sa base de production : une fois par heure suffit, la rétention ne bouge qu'une fois par jour.
+const TTL_SQL = 60 * 60 * 1000;
 const cache = new Map<string, { at: number; value: Promise<Product> }>();
 
 export function loadProduct(app: string, days: number): Promise<ProductResponse> {
@@ -16,7 +18,7 @@ export function loadProduct(app: string, days: number): Promise<ProductResponse>
   if (!sourceReady(app)) return Promise.resolve({ connected: false, reason: `Variable${missingVars(app).length > 1 ? "s" : ""} Vercel manquante${missingVars(app).length > 1 ? "s" : ""} : ${missingVars(app).join(" et ")}.` });
   const key = `${app}:${days}`;
   const hit = cache.get(key);
-  let value = hit && Date.now() - hit.at < TTL ? hit.value : undefined;
+  let value = hit && Date.now() - hit.at < (source.kind === "sql" ? TTL_SQL : TTL) ? hit.value : undefined;
   if (!value) {
     const today = isoDay(new Date());
     value = source.kind === "sql" ? readCalyra(days, today)
