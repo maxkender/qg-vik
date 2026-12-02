@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo, NA, useApi } from "@/components/apps/shared";
-import { Lines, Panel } from "@/components/dashboard/charts";
+import { Bars, Lines, Panel } from "@/components/dashboard/charts";
 import { appsStore } from "@/lib/data";
 import { int, pct, shortDate } from "@/lib/format";
 import { RETENTION_DAYS, type Product, type ProductResponse, type Question, type RetentionKey } from "@/lib/product/types";
@@ -16,6 +16,12 @@ const th = "px-2.5 py-2 text-left text-[11px] font-semibold tracking-[0.04em] wh
 const thNum = cn(th, "text-right");
 const td = "px-2.5 py-1.5 whitespace-nowrap";
 const tdNum = cn(td, "num text-right");
+/** Ce qu'on compte selon l'app, et ce que « revenu à J+n » veut dire chez elle. */
+const UNIT: Record<Product["unit"], { column: string; who: string; retention: string }> = {
+  installs: { column: "Installs", who: "installs", retention: "Part des installs revenus dans l'app à J+n" },
+  appareils: { column: "Appareils", who: "appareils", retention: "Part des appareils qui ont rouvert l'app à J+n" },
+  comptes: { column: "Comptes", who: "comptes", retention: "Part des comptes créés qui ont enregistré un repas à J+n" },
+};
 const ratio = (a: number | null, b: number | null) => (a === null || !b ? null : a / b);
 /** « social_proof », « trialNotif » → « Social proof », « Trial notif ». */
 const human = (key: string) => {
@@ -39,7 +45,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** Une ligne par écran : la part des personnes qui l'ont vu, et la perte par rapport à l'écran d'avant quand elle dépasse 3 %. */
 function Funnel({ p }: { p: Product }) {
-  const { steps, started } = p.onboarding;
+  const { steps, started } = p.onboarding!;
   if (!steps.length || !started) return <Empty>Aucun onboarding sur la période.</Empty>;
   // Un écran que tout le monde ne voit pas (une seule plateforme, un test) : plus de monde le dépasse qu'il n'en reçoit.
   const partials = steps.map((s, i) => steps.slice(i + 1).some((x) => x.users > s.users * 1.1));
@@ -69,7 +75,7 @@ function Funnel({ p }: { p: Product }) {
 function QuestionCard({ q }: { q: Question }) {
   const max = Math.max(...q.options.map((o) => o.users), 1);
   return (
-    <Panel title={human(q.key)} caption={`${int(q.answered)} réponses${q.multi ? " · plusieurs choix" : ""}`}>
+    <Panel title={q.title ?? human(q.key)} caption={`${int(q.answered)} réponses${q.multi ? " · plusieurs choix" : ""}`}>
       <ul className="flex flex-col gap-1.5">
         {q.options.map((o) => (
           <li key={o.value} className="text-[12.5px]">
@@ -96,7 +102,7 @@ function Cohorts({ p }: { p: Product }) {
         <thead>
           <tr className="border-b border-line">
             <th className={th}>Arrivés le</th>
-            <th className={thNum}>{p.unit === "installs" ? "Installs" : "Appareils"}</th>
+            <th className={thNum}>{UNIT[p.unit].column}</th>
             {RETENTION_DAYS.map((n) => <th key={n} className={thNum}>J{n}</th>)}
           </tr>
         </thead>
@@ -125,8 +131,8 @@ function Rate({ value }: { value: number | null }) {
 }
 
 function Paywalls({ p }: { p: Product }) {
-  const { rows } = p.paywall;
-  if (!p.paywall.viewers) return <Empty>Aucun paywall affiché sur la période.</Empty>;
+  const { rows, viewers } = p.paywall!;
+  if (!viewers) return <Empty>Aucun paywall affiché sur la période.</Empty>;
   const detailed = rows.some((r) => r.buyers > 0 || r.started > 0);
   return (
     <div className="overflow-x-auto">
@@ -152,18 +158,61 @@ function Paywalls({ p }: { p: Product }) {
   );
 }
 
-function Report({ p }: { p: Product }) {
-  const o = p.onboarding;
-  const who = p.unit === "installs" ? "installs" : "appareils";
-  const daily = o.daily.map((d) => ({ day: shortDate(d.day), taux: d.started ? Math.round(((d.completed ?? 0) / d.started) * 1000) / 10 : null, partial: d.day === p.to }));
+const rate = (v: number | null) => (v === null ? null : pct(v, 1));
+
+function Answers({ p }: { p: Product }) {
+  if (!p.questions.length) return null;
+  return (
+    <>
+      <h2 className="mt-3 px-1 text-[15px] font-semibold">Réponses de l&apos;onboarding</h2>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        {p.questions.map((q) => <QuestionCard key={q.key} q={q} />)}
+      </div>
+    </>
+  );
+}
+
+/** Une app dont on ne connaît que les comptes créés, leurs réponses et leur rétention (Calyra). */
+function AccountsReport({ p }: { p: Product }) {
+  const s = p.signups;
+  const r = p.retention.rates;
+  const data = (s?.daily ?? []).map((d) => ({ day: shortDate(d.day), comptes: d.n, partial: d.day === p.to }));
   return (
     <div className="flex flex-col gap-3 px-4 pb-24 md:px-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi title="Onboardings démarrés" value={int(o.started)} detail={`${who}, ${p.days} jours`} />
+        <Kpi title="Comptes créés" value={s ? int(s.total) : null} detail={`${p.days} jours`} />
+        <Kpi title="Rétention J1" value={rate(r.d1)} />
+        <Kpi title="Rétention J3" value={rate(r.d3)} />
+        <Kpi title="Rétention J7" value={rate(r.d7)} />
+        <Kpi title="Rétention J30" value={rate(r.d30)} />
+      </div>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Panel title="Comptes créés, par jour" caption="Le dernier jour est en cours">
+          <Bars data={data} x="day" series={[{ key: "comptes", label: "Comptes", color: "var(--viz-1)" }]} format={(v) => int(v)} height={260} label="Comptes créés, par jour" />
+        </Panel>
+        <Panel title="Rétention par cohorte" caption={UNIT[p.unit].retention}>
+          <Cohorts p={p} />
+        </Panel>
+      </div>
+      <p className="px-1 text-[12.5px] text-muted-foreground">L&apos;entonnoir écran par écran et les paywalls de cette app partent dans Mixpanel : ils ne sont pas lisibles ici.</p>
+      <Answers p={p} />
+    </div>
+  );
+}
+
+function Report({ p }: { p: Product }) {
+  const o = p.onboarding;
+  if (!o) return <AccountsReport p={p} />;
+  const daily = o.daily.map((d) => ({ day: shortDate(d.day), taux: d.started ? Math.round(((d.completed ?? 0) / d.started) * 1000) / 10 : null, partial: d.day === p.to }));
+  const pw = p.paywall;
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-24 md:px-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Kpi title="Onboardings démarrés" value={int(o.started)} detail={`${UNIT[p.unit].who}, ${p.days} jours`} />
         <Kpi title="Onboarding terminé" value={o.started ? pct(ratio(o.completed, o.started), 1) : null} detail={o.completed === null ? null : `${int(o.completed)} sur ${int(o.started)}`} />
-        <Kpi title="Rétention J1" value={p.retention.rates.d1 === null ? null : pct(p.retention.rates.d1, 1)} />
-        <Kpi title="Rétention J7" value={p.retention.rates.d7 === null ? null : pct(p.retention.rates.d7, 1)} />
-        <Kpi title="Conversion paywall" value={p.paywall.viewers ? pct(ratio(p.paywall.buyers, p.paywall.viewers), 1) : null} detail={`${int(p.paywall.buyers)} acheteurs`} />
+        <Kpi title="Rétention J1" value={rate(p.retention.rates.d1)} />
+        <Kpi title="Rétention J7" value={rate(p.retention.rates.d7)} />
+        <Kpi title="Conversion paywall" value={pw?.viewers ? pct(ratio(pw.buyers, pw.viewers), 1) : null} detail={pw ? `${int(pw.buyers)} acheteurs` : null} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -174,23 +223,18 @@ function Report({ p }: { p: Product }) {
           <Panel title="Onboarding terminé, par jour" caption="Le dernier jour est en cours">
             <Lines data={daily} x="day" series={[{ key: "taux", label: "Terminé", color: "var(--viz-1)" }]} format={(v) => `${v.toLocaleString("fr-FR")} %`} height={200} label="Part des onboardings terminés, par jour" />
           </Panel>
-          <Panel title="Rétention par cohorte" caption={p.unit === "installs" ? "Part des installs revenus dans l'app à J+n" : "Part des appareils qui ont rouvert l'app à J+n"}>
+          <Panel title="Rétention par cohorte" caption={UNIT[p.unit].retention}>
             <Cohorts p={p} />
           </Panel>
-          <Panel title="Paywalls" caption={`${int(p.paywall.viewers)} vues uniques, ${int(p.paywall.started)} achats lancés, ${int(p.paywall.buyers)} acheteurs`}>
-            <Paywalls p={p} />
-          </Panel>
+          {pw && (
+            <Panel title="Paywalls" caption={`${int(pw.viewers)} vues uniques, ${int(pw.started)} achats lancés, ${int(pw.buyers)} acheteurs`}>
+              <Paywalls p={p} />
+            </Panel>
+          )}
         </div>
       </div>
 
-      {p.questions.length > 0 && (
-        <>
-          <h2 className="mt-3 px-1 text-[15px] font-semibold">Réponses de l&apos;onboarding</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {p.questions.map((q) => <QuestionCard key={q.key} q={q} />)}
-          </div>
-        </>
-      )}
+      <Answers p={p} />
     </div>
   );
 }
