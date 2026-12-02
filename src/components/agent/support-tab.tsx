@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ExternalLink, Lock, Plus, Star, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PromoCodes, STORE_NAME, takeCode, usePromoCodes, type Store } from "@/components/agent/promo-codes";
@@ -175,6 +176,8 @@ export function SupportTab({ app }: { app: AppRow }) {
   const ideas = todos.filter((t) => t.type === "proposition" && t.statut !== "refuse" && t.statut !== "fait").sort((a, b) => b.nombre - a.nombre);
   const shown = items.filter((i) => i.classe_le && (!cat || i.categorie === cat) && (!src || i.source === src));
   const waiting = items.filter((i) => !i.classe_le && !i.erreur).length;
+  // Les mails d'utilisateurs dont l'app n'a pas été reconnue : ils ne sont dans aucune fiche tant qu'on ne les rattache pas.
+  const orphans = all.filter((i) => i.source === "mail" && i.classe_le && !i.app_slug).length;
 
   function toTask(t: AppTodo) {
     const quotes = topics.find((x) => x.id === t.topic_id)?.exemples.slice(0, 2).map((e) => `« ${e.citation} »`) ?? [];
@@ -191,6 +194,11 @@ export function SupportTab({ app }: { app: AppRow }) {
   return (
     <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6 [&>*]:min-w-0">
       <SourceNotice sources={["gmail:support", "app_store", "play", "fal"]} />
+      {orphans > 0 && (
+        <p className="rounded-xl border border-warn/40 bg-warn-soft px-4 py-2.5 text-[13px] text-warn">
+          {orphans} mail{orphans > 1 ? "s" : ""} d&apos;utilisateur{orphans > 1 ? "s" : ""} sans app reconnue, donc dans aucune fiche. <Link href="/sante" className="font-semibold underline underline-offset-4">Les rattacher</Link>
+        </p>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
         <Rating store="app_store" items={items} now={now} />
         <Rating store="play" items={items} now={now} />
