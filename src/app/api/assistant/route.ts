@@ -6,6 +6,9 @@ import { CATEGORY_KEYS } from "@/lib/categories";
 import { markdownToBlocks } from "@/lib/markdown-blocks";
 import { MEMBERS, isWho, type Who } from "@/lib/members";
 import { containsSecret, SECRET_MESSAGE } from "@/lib/secrets";
+import { selectAll } from "@/lib/sync/admin";
+import { qontoLive, qontoReady } from "@/lib/sync/qonto";
+import { runSync } from "@/lib/sync/run";
 
 export const maxDuration = 120;
 
@@ -88,6 +91,25 @@ const TOOLS = [
     },
   },
   {
+    name: "chercher_qonto",
+    description:
+      "Cherche dans les mouvements bancaires Qonto (lecture seule), remis à jour à l'instant. À utiliser pour toute question sur la banque : un paiement précis, ce qu'on a versé à un fournisseur, les dépenses d'une période, un prélèvement inconnu, le solde actuel, ce qui est en attente. Tous les filtres sont facultatifs. Rend les mouvements trouvés, leurs totaux, le détail par mois et par contrepartie, le solde actuel et les mouvements en attente.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        texte: { type: "STRING", description: "Mot à chercher dans la contrepartie, le libellé, la référence ou la note (ex. « upwork », « apple », « urssaf »)." },
+        du: { type: "STRING", description: "Date de début, AAAA-MM-JJ." },
+        au: { type: "STRING", description: "Date de fin, AAAA-MM-JJ." },
+        montant_min: { type: "NUMBER", description: "Montant minimum en euros." },
+        montant_max: { type: "NUMBER", description: "Montant maximum en euros." },
+        sens: { type: "STRING", enum: ["debit", "credit"], description: "debit = argent qui sort, credit = argent qui entre." },
+        poste: { type: "STRING", description: "Poste de dépense du QG (ex. « Posteurs », « Outils », « Publicité »)." },
+        tri: { type: "STRING", enum: ["date", "montant"], description: "Ordre des mouvements rendus : les plus récents (défaut) ou les plus gros." },
+        limite: { type: "INTEGER", description: "Nombre de mouvements détaillés à rendre (40 par défaut, 200 au plus). Les totaux portent toujours sur tout ce qui correspond." },
+      },
+    },
+  },
+  {
     name: "lire_page",
     description: "Lit le contenu d'une page (document) du QG à partir de son id, donné dans la liste « pages ».",
     parameters: { type: "OBJECT", required: ["id"], properties: { id: { type: "STRING" } } },
@@ -96,6 +118,8 @@ const TOOLS = [
 
 function systemPrompt(me: Who, data: string, page: Awaited<ReturnType<typeof openPage>>): string {
   return `${whoWeAre(me)}
+
+Pour toute question sur la banque (un paiement, un fournisseur, les dépenses d'une période, le solde, un prélèvement), appelle l'outil chercher_qonto plutôt que de répondre de mémoire : il donne le détail des mouvements, à jour. Affine avec ses filtres et rappelle-le si la première recherche ne suffit pas.
 
 Tu réponds à partir des données du QG fournies plus bas, et uniquement d'elles pour tout ce qui est chiffre, date ou fait sur la société. Si l'information n'y est pas, dis-le en une phrase et indique où elle pourrait se trouver, sans inventer. Quand un chiffre vient d'un relevé ancien, donne sa date.
 
@@ -220,6 +244,58 @@ export async function POST(request: Request) {
       if (url && !/^https?:\/\//i.test(url)) return fail("Le lien doit commencer par https://");
       const { error } = await db.from("messages").insert({ to_who: to, from_who: me, body: text, url, created_by: userId });
       return error ? fail(`Échec : ${error.message}`) : { result: "Message envoyé.", label: `Envoyé à ${MEMBERS[to].nick}` };
+    }
+
+    if (name === "chercher_qonto") {
+      // « À jour maintenant » : si la dernière synchro a plus de 10 minutes, on la refait avant de chercher.
+      let fresh = "synchronisé à l'instant";
+      if (qontoReady() && process.env.SUPABASE_SECRET_KEY) {
+        const { data: last } = await db.from("sync_runs").select("finished_at").eq("source", "qonto").eq("ok", true).order("finished_at", { ascending: false }).limit(1);
+        const at = last?.[0]?.finished_at ? new Date(last[0].finished_at as string).getTime() : 0;
+        if (Date.now() - at > 10 * 60_000) {
+          const run = await runSync("qonto", "manuel");
+          if (!run.ok) fresh = `synchro impossible (${run.error ?? "erreur"}), données de la dernière synchro réussie`;
+        } else fresh = `synchronisé il y a ${Math.max(1, Math.round((Date.now() - at) / 60000))} min`;
+      } else fresh = "Qonto non branché ici : données de la dernière synchro";
+      const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+      const text = typeof input.texte === "string" ? input.texte.replace(/[%,()]/g, " ").trim() : "";
+      type Tx = { date: string; amount: number; side: string; counterparty: string; label: string | null; reference: string | null; note: string | null; poste: string; app: string | null; operation_type: string | null; qonto_category: string | null };
+      const rows = await selectAll<Tx>((a, b) => {
+        let q = db.from("qonto_transactions").select("date, amount, side, counterparty, label, reference, note, poste, app, operation_type, qonto_category");
+        if (text) q = q.or(["counterparty", "label", "reference", "note"].map((c) => `${c}.ilike.%${text}%`).join(","));
+        if (day(input.du)) q = q.gte("date", day(input.du)!);
+        if (day(input.au)) q = q.lte("date", day(input.au)!);
+        if (typeof input.montant_min === "number") q = q.gte("amount", input.montant_min);
+        if (typeof input.montant_max === "number") q = q.lte("amount", input.montant_max);
+        if (input.sens === "debit" || input.sens === "credit") q = q.eq("side", input.sens);
+        if (typeof input.poste === "string" && input.poste.trim()) q = q.ilike("poste", `%${input.poste.trim()}%`);
+        return q.order("date", { ascending: false }).range(a, b);
+      }).catch((e: Error) => e);
+      if (rows instanceof Error) return fail(`Recherche impossible : ${rows.message}`);
+      const r2 = (v: number) => Math.round(v * 100) / 100;
+      const sum = (list: Tx[], side: string) => r2(list.filter((t) => t.side === side).reduce((a, t) => a + Number(t.amount), 0));
+      const group = (key: (t: Tx) => string) => {
+        const m = new Map<string, { sorties: number; entrees: number; nombre: number }>();
+        for (const t of rows) { const g = m.get(key(t)) ?? { sorties: 0, entrees: 0, nombre: 0 }; if (t.side === "debit") g.sorties = r2(g.sorties + Number(t.amount)); else g.entrees = r2(g.entrees + Number(t.amount)); g.nombre++; m.set(key(t), g); }
+        return m;
+      };
+      const limit = Math.min(200, Math.max(1, Number(input.limite) || 40));
+      const shown = [...rows].sort((a, b) => (input.tri === "montant" ? Number(b.amount) - Number(a.amount) : 0)).slice(0, limit);
+      const live = qontoReady() ? await qontoLive().catch(() => null) : null;
+      return {
+        result: JSON.stringify({
+          fraicheur: fresh,
+          trouves: rows.length, total_sorties_eur: sum(rows, "debit"), total_entrees_eur: sum(rows, "credit"),
+          periode_couverte: rows.length ? { du: rows.at(-1)!.date, au: rows[0].date } : null,
+          par_mois: Object.fromEntries([...group((t) => t.date.slice(0, 7)).entries()].sort()),
+          par_contrepartie: Object.fromEntries([...group((t) => t.counterparty).entries()].sort((a, b) => b[1].sorties + b[1].entrees - (a[1].sorties + a[1].entrees)).slice(0, 25)),
+          mouvements: shown.map((t) => ({ date: t.date, montant: Number(t.amount), sens: t.side === "debit" ? "sortie" : "entrée", contrepartie: t.counterparty, libelle: t.label, reference: t.reference, note: t.note, poste: t.poste, app: t.app, type: t.operation_type, categorie_qonto: t.qonto_category })),
+          mouvements_non_montres: Math.max(0, rows.length - shown.length),
+          solde_actuel: live?.soldes ?? "indisponible",
+          en_attente_chez_qonto: live?.en_attente ?? "indisponible",
+        }),
+        label: `Qonto : ${rows.length} mouvement${rows.length > 1 ? "s" : ""} consulté${rows.length > 1 ? "s" : ""}`,
+      };
     }
 
     if (name === "lire_page") {

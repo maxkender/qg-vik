@@ -131,3 +131,24 @@ export async function syncQonto(db: SupabaseClient): Promise<number> {
   await refreshFlags(db);
   return rows.length;
 }
+
+
+/**
+ * L'instant présent chez Qonto, sans passer par la base : le solde de chaque compte et les mouvements pas encore passés.
+ * LECTURE SEULE. Sert à l'assistant, pour répondre « à jour maintenant ».
+ */
+export async function qontoLive(): Promise<{ soldes: { compte: string; solde: number }[]; en_attente: { date: string; montant: number; sens: string; contrepartie: string; libelle: string | null }[] }> {
+  const org = await getJson<{ organization: { bank_accounts: (Account & { name?: string })[] } }>(`${BASE}/organization`, auth(), "Qonto");
+  const accounts = (org.organization?.bank_accounts ?? []).filter((a) => a.status !== "closed");
+  const pending: Tx[] = [];
+  for (const account of accounts) {
+    const qs = new URLSearchParams({ iban: account.iban, per_page: "100", sort_by: "emitted_at:desc" });
+    const data = await getJson<{ transactions: Tx[] }>(`${BASE}/transactions?${qs}&status[]=pending`, auth(), "Qonto").catch(() => ({ transactions: [] }));
+    pending.push(...(data.transactions ?? []));
+  }
+  return {
+    // Le compte est nommé par les 4 derniers caractères de son IBAN : l'IBAN complet ne sort pas d'ici.
+    soldes: accounts.map((a) => ({ compte: a.name ?? `…${a.iban.slice(-4)}`, solde: Number(a.balance) })),
+    en_attente: pending.map((t) => ({ date: parisDay(t.emitted_at), montant: Math.abs(Number(t.amount)), sens: t.side, contrepartie: (t.clean_counterparty_name || t.label || "Inconnu").trim(), libelle: t.label })),
+  };
+}
