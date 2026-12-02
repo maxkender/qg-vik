@@ -102,7 +102,7 @@ const TOOLS = [
         au: { type: "STRING", description: "Date de fin, AAAA-MM-JJ." },
         montant_min: { type: "NUMBER", description: "Montant minimum en euros." },
         montant_max: { type: "NUMBER", description: "Montant maximum en euros." },
-        sens: { type: "STRING", enum: ["debit", "credit"], description: "debit = argent qui sort, credit = argent qui entre." },
+        sens: { type: "STRING", enum: ["debit", "credit"], description: "debit = argent qui sort, credit = argent qui entre. À ne remplir que si on demande explicitement un seul sens : sans lui, on voit aussi les remboursements." },
         poste: { type: "STRING", description: "Poste de dépense du QG (ex. « Posteurs », « Outils », « Publicité »)." },
         tri: { type: "STRING", enum: ["date", "montant"], description: "Ordre des mouvements rendus : les plus récents (défaut) ou les plus gros." },
         limite: { type: "INTEGER", description: "Nombre de mouvements détaillés à rendre (40 par défaut, 200 au plus). Les totaux portent toujours sur tout ce qui correspond." },
@@ -119,7 +119,7 @@ const TOOLS = [
 function systemPrompt(me: Who, data: string, page: Awaited<ReturnType<typeof openPage>>): string {
   return `${whoWeAre(me)}
 
-Pour toute question sur la banque (un paiement, un fournisseur, les dépenses d'une période, le solde, un prélèvement), appelle l'outil chercher_qonto plutôt que de répondre de mémoire : il donne le détail des mouvements, à jour. Affine avec ses filtres et rappelle-le si la première recherche ne suffit pas.
+Pour toute question sur la banque (un paiement, un fournisseur, les dépenses d'une période, le solde, un prélèvement), appelle l'outil chercher_qonto plutôt que de répondre de mémoire : il donne le détail des mouvements, à jour. Affine avec ses filtres et rappelle-le si la première recherche ne suffit pas. Pour « combien a-t-on payé à X », ne filtre pas par sens : donne le total sorti, les remboursements reçus et le net.
 
 Tu réponds à partir des données du QG fournies plus bas, et uniquement d'elles pour tout ce qui est chiffre, date ou fait sur la société. Si l'information n'y est pas, dis-le en une phrase et indique où elle pourrait se trouver, sans inventer. Quand un chiffre vient d'un relevé ancien, donne sa date.
 
@@ -285,7 +285,7 @@ export async function POST(request: Request) {
       return {
         result: JSON.stringify({
           fraicheur: fresh,
-          trouves: rows.length, total_sorties_eur: sum(rows, "debit"), total_entrees_eur: sum(rows, "credit"),
+          trouves: rows.length, total_sorties_eur: sum(rows, "debit"), total_entrees_eur: sum(rows, "credit"), net_sorti_eur: r2(sum(rows, "debit") - sum(rows, "credit")),
           periode_couverte: rows.length ? { du: rows.at(-1)!.date, au: rows[0].date } : null,
           par_mois: Object.fromEntries([...group((t) => t.date.slice(0, 7)).entries()].sort()),
           par_contrepartie: Object.fromEntries([...group((t) => t.counterparty).entries()].sort((a, b) => b[1].sorties + b[1].entrees - (a[1].sorties + a[1].entrees)).slice(0, 25)),
