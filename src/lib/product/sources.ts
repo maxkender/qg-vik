@@ -16,6 +16,7 @@ export type Source =
   /** Tables déjà agrégées par jour au format de Bovary et Calyra (par langue, étapes « NN nom »). */
   | { kind: "daily" };
 
+// Chaque clé doit aussi figurer dans PRODUCT_APPS (types.ts), pour apparaître dans le sélecteur.
 export const SOURCES: Record<string, Source> = {
   sophia: {
     kind: "aggregates",
