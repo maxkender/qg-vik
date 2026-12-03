@@ -16,7 +16,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Ce qui est branché, sans jamais montrer une clé. */
 export function agentStatus() {
-  return { "gmail:max": gmailReady("max"), "gmail:support": gmailReady("support"), app_store: ascReady(), play: playReady(), fal: falReady() };
+  return { "gmail:max": gmailReady("max"), "gmail:support": gmailReady("support"), "gmail:nutria": gmailReady("nutria"), app_store: ascReady(), play: playReady(), fal: falReady() };
 }
 
 // ------------------------------------------------------------- 1. Gmail + tri

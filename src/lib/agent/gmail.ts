@@ -8,9 +8,10 @@ import "server-only";
 export const BOXES = {
   max: { email: "maximilien@vikstudios.com", env: "GMAIL_REFRESH_TOKEN_MAX" },
   support: { email: "support@vikstudios.com", env: "GMAIL_REFRESH_TOKEN_SUPPORT" },
+  nutria: { email: "maximilien@nutriatech.com", env: "GMAIL_REFRESH_TOKEN_NUTRIA" },
 } as const;
 export type Box = keyof typeof BOXES;
-export const isBox = (v: unknown): v is Box => v === "max" || v === "support";
+export const isBox = (v: unknown): v is Box => typeof v === "string" && v in BOXES;
 export const GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose";
 export const googleClientReady = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 export const gmailReady = (box: Box) => googleClientReady() && Boolean(process.env[BOXES[box].env]);
