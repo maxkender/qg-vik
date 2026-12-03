@@ -7,7 +7,7 @@ import { AppLogo, NA, useApi } from "@/components/apps/shared";
 import { Bars, Lines, Panel } from "@/components/dashboard/charts";
 import { appsStore } from "@/lib/data";
 import { int, pct, shortDate } from "@/lib/format";
-import { RETENTION_DAYS, type Product, type ProductResponse, type Question, type RetentionKey } from "@/lib/product/types";
+import { PRODUCT_APPS, RETENTION_DAYS, type Product, type ProductResponse, type Question, type RetentionKey } from "@/lib/product/types";
 import { useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -242,7 +242,12 @@ export function ProduitView() {
   const router = useRouter();
   const params = useSearchParams();
   const all = useRows(appsStore);
-  const apps = useMemo(() => all.filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order), [all]);
+  // Les apps branchées d'abord (même si elles n'ont pas encore de fiche dans Apps), puis les autres apps actives.
+  const apps = useMemo(() => {
+    const active = all.filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
+    const known = Object.entries(PRODUCT_APPS).map(([slug, name]) => all.find((a) => a.slug === slug) ?? { slug, name, logo_url: null });
+    return [...known, ...active.filter((a) => !PRODUCT_APPS[a.slug])];
+  }, [all]);
   const slug = params.get("app") ?? apps[0]?.slug ?? "sophia";
   const days = PERIODS.includes(Number(params.get("jours"))) ? Number(params.get("jours")) : PERIODS[0];
   const go = (next: { app?: string; jours?: number }) => router.replace(`/produit?app=${next.app ?? slug}&jours=${next.jours ?? days}`);
