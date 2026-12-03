@@ -14,7 +14,9 @@ export type Source =
   /** Table app_events brute : assez petite pour être lue telle quelle. */
   | { kind: "events" }
   /** Calculs en SQL, en lecture seule, sur une connexion Postgres directe (APPDB_<APP>_DB_URL). Rien n'est créé dans la base. */
-  | { kind: "sql" };
+  | { kind: "sql" }
+  /** Tables déjà agrégées par jour au format de Bovary (par langue apprise, étapes « NN nom »). */
+  | { kind: "daily" };
 
 export const SOURCES: Record<string, Source> = {
   sophia: {
@@ -33,6 +35,7 @@ export const SOURCES: Record<string, Source> = {
   },
   artura: { kind: "events" },
   calyra: { kind: "sql" },
+  bovary: { kind: "daily" },
 };
 
 const OS_PROJECT_REF = "mbikecieskoobeizixig"; // projet de l'OS : jamais ici
