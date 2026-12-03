@@ -194,7 +194,6 @@ function AccountsReport({ p }: { p: Product }) {
           <Cohorts p={p} />
         </Panel>
       </div>
-      <p className="px-1 text-[12.5px] text-muted-foreground">L&apos;entonnoir écran par écran et les paywalls de cette app partent dans Mixpanel : ils ne sont pas lisibles ici.</p>
       <Answers p={p} />
     </div>
   );
