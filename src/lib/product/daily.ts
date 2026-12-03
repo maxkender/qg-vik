@@ -5,7 +5,7 @@ import type { Cohort, Product, Question, RetentionKey } from "@/lib/product/type
 import { RETENTION_DAYS } from "@/lib/product/types";
 
 /**
- * Bovary (repo Vocabulary) : l'app range déjà ses chiffres par jour (UTC), rafraîchis toutes les heures par pg_cron.
+ * Bovary (repo Vocabulary) et Calyra (repo nutria) : l'app range ses chiffres par jour (UTC), rafraîchis toutes les heures par pg_cron.
  * LECTURE SEULE de daily_onboarding_stats, daily_cohort_retention et daily_paywall_stats.
  * Les lignes sont détaillées par langue apprise et par version : on les additionne ici.
  * Une étape s'appelle « NN nom » (NN = sa place dans l'onboarding).
@@ -19,7 +19,7 @@ const parseStep = (key: string) => {
   return m ? { index: Number(m[1]), name: m[2] } : { index: Infinity, name: key };
 };
 
-export async function readBovary(db: SupabaseClient, days: number, today: string): Promise<Product> {
+export async function readDaily(db: SupabaseClient, app: string, days: number, today: string): Promise<Product> {
   const from = addDays(today, -(days - 1));
   const dayList: string[] = [];
   for (let d = from; d <= today; d = addDays(d, 1)) dayList.push(d);
@@ -39,10 +39,10 @@ export async function readBovary(db: SupabaseClient, days: number, today: string
     readAll<PaywallStat>((a, b, count) => db.from("daily_paywall_stats").select("paywall, viewers, purchases_started, buyers", count ? { count: "exact" } : undefined).gte("day", from)
       .order("day").order("language").order("app_version").order("source").order("paywall").range(a, b), "paywall"),
   ]);
-  return buildBovary(days, today, stats, cohortRows, paywalls);
+  return buildDaily(app, days, today, stats, cohortRows, paywalls);
 }
 
-export function buildBovary(days: number, today: string, stats: Stat[], cohortRows: CohortRow[], paywalls: PaywallStat[]): Product {
+export function buildDaily(app: string, days: number, today: string, stats: Stat[], cohortRows: CohortRow[], paywalls: PaywallStat[]): Product {
   const from = addDays(today, -(days - 1));
   // Étapes : par nom, à la plus petite place où on les a vues (une version peut en avoir ajouté ou déplacé).
   const steps = new Map<string, { users: number; index: number }>();
@@ -102,7 +102,7 @@ export function buildBovary(days: number, today: string, stats: Stat[], cohortRo
   const started = sum(daily, (d) => d.started);
 
   return {
-    app: "bovary", days, from, to: today, unit: "installs",
+    app, days, from, to: today, unit: "installs",
     updated_at: stats.reduce<string | null>((m, s) => (m === null || s.updated_at > m ? s.updated_at : m), null),
     onboarding: { started, completed: sum(daily, (d) => d.completed), steps: ordered.map(([key, x]) => ({ key, users: x.users })), daily },
     questions,
