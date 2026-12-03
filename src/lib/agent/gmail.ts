@@ -13,14 +13,23 @@ export const BOXES = {
 export type Box = keyof typeof BOXES;
 export const isBox = (v: unknown): v is Box => typeof v === "string" && v in BOXES;
 export const GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose";
-export const googleClientReady = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-export const gmailReady = (box: Box) => googleClientReady() && Boolean(process.env[BOXES[box].env]);
+/**
+ * Le client Google d'une boîte : le sien s'il existe (GOOGLE_CLIENT_ID_<BOÎTE>, pour une boîte d'une autre organisation
+ * Google, comme nutriatech.com), sinon celui du QG (GOOGLE_CLIENT_ID).
+ */
+export function googleClient(box?: Box): { id: string; secret: string } | null {
+  const own = box ? { id: process.env[`GOOGLE_CLIENT_ID_${box.toUpperCase()}`], secret: process.env[`GOOGLE_CLIENT_SECRET_${box.toUpperCase()}`] } : null;
+  const pick = own?.id && own.secret ? own : { id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET };
+  return pick.id && pick.secret ? { id: pick.id.trim(), secret: pick.secret.trim() } : null;
+}
+export const googleClientReady = (box?: Box) => Boolean(googleClient(box));
+export const gmailReady = (box: Box) => googleClientReady(box) && Boolean(process.env[BOXES[box].env]);
 export const gmailUrl = (box: Box, threadId: string) => `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(BOXES[box].email)}#all/${threadId}`;
 
-export async function googleToken(params: Record<string, string>): Promise<{ access_token?: string; refresh_token?: string; error?: string; error_description?: string }> {
+export async function googleToken(params: Record<string, string>, box?: Box): Promise<{ access_token?: string; refresh_token?: string; error?: string; error_description?: string }> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, ...params }),
+    body: new URLSearchParams({ client_id: googleClient(box)!.id, client_secret: googleClient(box)!.secret, ...params }),
   });
   return (await res.json().catch(() => ({ error: `réponse ${res.status}` }))) as never;
 }
@@ -29,7 +38,7 @@ const tokens = new Map<Box, { value: string; until: number }>();
 async function access(box: Box): Promise<string> {
   const cached = tokens.get(box);
   if (cached && cached.until > Date.now()) return cached.value;
-  const out = await googleToken({ grant_type: "refresh_token", refresh_token: process.env[BOXES[box].env]! });
+  const out = await googleToken({ grant_type: "refresh_token", refresh_token: process.env[BOXES[box].env]! }, box);
   if (!out.access_token) throw new Error(`Gmail ${box} : autorisation refusée (${out.error ?? "?"}), à redonner`);
   tokens.set(box, { value: out.access_token, until: Date.now() + 45 * 60_000 });
   return out.access_token;

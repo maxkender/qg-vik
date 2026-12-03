@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const box = state?.split(".")[0];
   if (!code || !state || state !== url.searchParams.get("state") || !isBox(box)) return page("Autorisation interrompue", "<p>Recommence depuis la page Santé de l'agent.</p>");
-  const out = await googleToken({ grant_type: "authorization_code", code, redirect_uri: `${url.origin}/api/gmail/callback` });
+  const out = await googleToken({ grant_type: "authorization_code", code, redirect_uri: `${url.origin}/api/gmail/callback` }, box);
   if (!out.refresh_token) return page("Google n'a pas donné d'autorisation durable", "<p>Retire l'accès du QG dans le compte Google (Sécurité → Accès tiers), puis recommence.</p>");
   return page(
     `Boîte ${BOXES[box].email}`,
