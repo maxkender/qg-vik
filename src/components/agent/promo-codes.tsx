@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Ticket, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
+import { useMe } from "@/components/session-provider";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -83,6 +84,14 @@ export function PromoCodes({ app }: { app: string }) {
   const [offre, setOffre] = useState("");
   const [busy, setBusy] = useState(false);
   const found = parseCodes(text);
+  const me = useMe();
+  // Un code à la demande (pour un message, un influenceur…) : il est marqué donné et copié.
+  async function give(s: Store) {
+    const got = await takeCode(app, s, me.short, `manuel:${new Date().toISOString()}`);
+    if (!got) return void toast.error(`Plus de code ${STORE_NAME[s]} disponible`);
+    await navigator.clipboard.writeText(got.text).catch(() => {});
+    toast(`Code ${STORE_NAME[s]} copié`, { description: got.text, duration: 15000 });
+  }
   const left = (s: Store) => stock?.[s].left ?? 0;
   const given = (s: Store) => stock?.[s].given ?? 0;
 
@@ -107,6 +116,7 @@ export function PromoCodes({ app }: { app: string }) {
         {(Object.keys(STORE_NAME) as Store[]).map((s) => (
           <div key={s}>
             <p className="text-[12px] text-muted-foreground">{STORE_NAME[s]}</p>
+            <button type="button" disabled={!left(s)} onClick={() => void give(s)} className="mt-1.5 mb-1 inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] font-medium hover:border-line-strong disabled:opacity-40"><Ticket className="size-3.5" aria-hidden /> Donner un code</button>
             <p className="num mt-1 text-[24px] leading-none font-medium">{stock === null ? "…" : left(s).toLocaleString("fr-FR")}<span className="font-sans text-[13px] text-muted-foreground"> disponible{left(s) > 1 ? "s" : ""}{stock !== null && given(s) > 0 && <> · <span className="num">{given(s)}</span> donné{given(s) > 1 ? "s" : ""}</>}</span></p>
           </div>
         ))}
