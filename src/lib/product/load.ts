@@ -1,5 +1,6 @@
 import "server-only";
 import { readAggregates } from "@/lib/product/aggregates";
+import { readBovary } from "@/lib/product/bovary";
 import { readCalyra } from "@/lib/product/calyra";
 import { readEvents } from "@/lib/product/events";
 import { SOURCES, appDb, isoDay, missingVars, sourceReady } from "@/lib/product/sources";
@@ -22,6 +23,7 @@ export function loadProduct(app: string, days: number): Promise<ProductResponse>
   if (!value) {
     const today = isoDay(new Date());
     value = source.kind === "sql" ? readCalyra(days, today)
+      : source.kind === "daily" ? readBovary(appDb(app), days, today)
       : source.kind === "aggregates" ? readAggregates(appDb(app), app, source, days, today)
       : readEvents(appDb(app), app, days, today);
     cache.set(key, { at: Date.now(), value });
