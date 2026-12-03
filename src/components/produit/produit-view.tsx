@@ -245,7 +245,10 @@ export function ProduitView() {
   // Les apps branchées d'abord (même si elles n'ont pas encore de fiche dans Apps), puis les autres apps actives.
   const apps = useMemo(() => {
     const active = all.filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
-    const known = Object.entries(PRODUCT_APPS).map(([slug, name]) => all.find((a) => a.slug === slug) ?? { slug, name, logo_url: null });
+    const known = Object.entries(PRODUCT_APPS).map(([slug, p]) => {
+      const row = all.find((a) => a.slug === slug);
+      return row ? { ...row, logo_url: row.logo_url ?? p.logo ?? null } : { slug, name: p.name, logo_url: p.logo ?? null };
+    });
     return [...known, ...active.filter((a) => !PRODUCT_APPS[a.slug])];
   }, [all]);
   const slug = params.get("app") ?? apps[0]?.slug ?? "sophia";

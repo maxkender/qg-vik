@@ -7,8 +7,13 @@ export type Option = { value: string; users: number };
 /** `multi` : plusieurs réponses possibles par personne, les parts ne font pas 100 %. */
 export type Question = { key: string; title?: string; answered: number; multi: boolean; options: Option[] };
 
-/** Les apps dont la page Produit sait lire les chiffres (clés de SOURCES), avec leur nom affiché. */
-export const PRODUCT_APPS: Record<string, string> = { sophia: "Sophia", artura: "Artura", bovary: "Bovary", calyra: "Calyra" };
+/** Les apps dont la page Produit sait lire les chiffres (clés de SOURCES) : nom affiché, et logo si l'app n'en a pas dans Apps. */
+export const PRODUCT_APPS: Record<string, { name: string; logo?: string }> = {
+  sophia: { name: "Sophia" },
+  artura: { name: "Artura" },
+  bovary: { name: "Bovary", logo: "/app-icons/bovary.png" },
+  calyra: { name: "Calyra", logo: "/app-icons/calyra.png" },
+};
 
 export const RETENTION_DAYS = [1, 3, 7, 14, 30] as const;
 export type RetentionKey = "d1" | "d3" | "d7" | "d14" | "d30";
