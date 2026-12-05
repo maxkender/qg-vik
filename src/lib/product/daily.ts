@@ -49,8 +49,9 @@ export function buildDaily(app: string, days: number, today: string, stats: Stat
   const byDay = new Map<string, { started: number; completed: number }>();
   const answered = new Map<string, number>();
   const options = new Map<string, Map<string, number>>();
-  let firstIndex = Infinity;
-  for (const s of stats) if (s.kind === "step") firstIndex = Math.min(firstIndex, parseStep(s.key).index);
+  // Onboardings démarrés d'un jour : l'écran le plus vu ce jour-là. Le premier écran ne suffit pas :
+  // une personne qui reprend son onboarding en cours de route ne le revoit pas.
+  const perDayStep = new Map<string, Map<string, number>>();
   for (const s of stats) {
     const d = byDay.get(s.day) ?? { started: 0, completed: 0 };
     byDay.set(s.day, d);
@@ -59,7 +60,9 @@ export function buildDaily(app: string, days: number, today: string, stats: Stat
       const x = steps.get(name) ?? { users: 0, index };
       x.users += s.installs; x.index = Math.min(x.index, index);
       steps.set(name, x);
-      if (index === firstIndex) d.started += s.installs;
+      const m = perDayStep.get(s.day) ?? new Map<string, number>();
+      m.set(name, (m.get(name) ?? 0) + s.installs);
+      perDayStep.set(s.day, m);
     } else if (s.kind === "completed") {
       d.completed += s.installs;
     } else if (s.kind === "answered") {
@@ -70,6 +73,7 @@ export function buildDaily(app: string, days: number, today: string, stats: Stat
       options.set(s.key, o);
     }
   }
+  for (const [day, m] of perDayStep) byDay.get(day)!.started = Math.max(0, ...m.values());
   const ordered = [...steps.entries()].sort((a, b) => a[1].index - b[1].index || b[1].users - a[1].users);
   const rank = (key: string) => { const i = ordered.findIndex(([name]) => name === key); return i < 0 ? Infinity : i; };
   const questions: Question[] = [...options.entries()].map(([key, o]) => {
