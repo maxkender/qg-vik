@@ -1,4 +1,5 @@
 "use client";
+import { toBitmap } from "@/lib/heic";
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Camera, CheckCircle2, FileText, Gavel, MessageSquare, PlusCircle, Send, X, type LucideIcon } from "lucide-react";
@@ -18,7 +19,7 @@ import { toast } from "sonner";
 /** Réduit la photo à un carré de 128 px et l'enregistre dans le profil. */
 async function savePhoto(file: File, userId: string) {
   try {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await toBitmap(file);
     const side = Math.min(bitmap.width, bitmap.height);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 128;
@@ -126,7 +127,7 @@ export default function ProfilesPage() {
                 <span className="absolute inset-0 grid place-items-center rounded-2xl bg-black/45 text-white opacity-0 transition-opacity duration-100 group-hover:opacity-100"><Camera className="size-5" aria-hidden /></span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.heic,.heif"
                   aria-label="Changer ma photo"
                   className="sr-only"
                   onChange={(e) => {

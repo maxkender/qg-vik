@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from "fflate";
+import { isHeic, toBitmap } from "@/lib/heic";
 
 /**
  * Un fichier joint à une demande pour l'assistant.
@@ -19,7 +20,7 @@ const base64 = (bytes: Uint8Array) => {
 
 /** Réduit une image (capture d'écran, photo) à 1 600 px de large au plus. */
 async function image(file: File): Promise<Attachment> {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await toBitmap(file).catch(() => { throw new Error(`Impossible de lire l'image « ${file.name} ».`); });
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
@@ -59,7 +60,7 @@ function office(bytes: Uint8Array, ext: string): string {
 /** Prépare un fichier pour l'assistant. Lève une erreur lisible s'il ne peut pas être lu. */
 export async function readAttachment(file: File): Promise<Attachment> {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (file.type.startsWith("image/") && file.type !== "image/svg+xml") return image(file);
+  if ((file.type.startsWith("image/") && file.type !== "image/svg+xml") || isHeic(file)) return image(file);
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const binary = file.type === "application/pdf" || ext === "pdf" ? "application/pdf" : file.type.startsWith("audio/") ? file.type : null;
