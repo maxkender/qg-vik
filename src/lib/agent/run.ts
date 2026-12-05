@@ -172,42 +172,84 @@ async function classify(db: SupabaseClient, apps: App[]) {
 }
 
 // ------------------------------------------------------------ 4. brouillons
+/** Version des brouillons : un brouillon plus ancien, pas encore envoyé, est réécrit (traduction, geste, J+14). */
+const DRAFT_VERSION = 2;
+const REFUND_DELAY = 14 * DAY;
+type Motif = "geste" | "remboursement" | null;
+/** Remboursement ou débit contesté : réponse à J+14 avec le lien du store. Accès payé perdu (mail seulement) : on offre un code. */
+const motifOf = (i: Item): Motif =>
+  i.demande === "remboursement" ? "remboursement"
+  : i.source === "mail" && (i.demande === "restaurer" || i.touche === "connexion" || i.touche === "paiement" || (i.categorie === "abonnement_remboursement" && i.demande !== "annuler")) ? "geste"
+  : null;
+
+/** Le code offert à ce retour : celui déjà réservé pour lui s'il existe, sinon le prochain code libre du bon store. */
+async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "play", feedbackId: string) {
+  const { data: mine } = await db.from("promo_codes").select("code, url, store").eq("feedback_id", feedbackId).limit(1);
+  let row = mine?.[0];
+  for (let attempt = 0; !row && attempt < 3; attempt++) {
+    const { data: free } = await db.from("promo_codes").select("id").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
+    if (!free?.length) return null;
+    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: "agent", feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code, url, store");
+    row = taken?.[0];
+  }
+  if (!row) return null;
+  const apple = row.store === "app_store";
+  return `${apple ? "App Store" : "Google Play"} : ${row.code}\n${row.url ?? (apple ? `https://apps.apple.com/redeem?code=${row.code}` : `https://play.google.com/redeem?code=${row.code}`)}`;
+}
+
 async function drafts(db: SupabaseClient, apps: App[]) {
-  const since = new Date(Date.now() - 14 * DAY).toISOString();
+  const since = new Date(Date.now() - 60 * DAY).toISOString();
   const [{ data: items }, { data: existing }, { data: faq }, { data: settings }] = await Promise.all([
-    db.from("feedback_items").select("*").not("classe_le", "is", null).not("app_slug", "is", null).gte("recu_le", since).order("recu_le", { ascending: false }).limit(300),
-    db.from("reply_drafts").select("feedback_id"),
+    db.from("feedback_items").select("*").not("classe_le", "is", null).not("app_slug", "is", null).gte("recu_le", since).order("recu_le", { ascending: false }).limit(1000),
+    db.from("reply_drafts").select("id, feedback_id, statut, version, gmail_draft_id, texte"),
     db.from("app_faq").select("app_slug, question, reponse").order("sort_order"),
     db.from("auto_send_settings").select("app_slug, categorie, auto_send_enabled"),
   ]);
-  const has = new Set((existing ?? []).map((d) => d.feedback_id as string));
-  // Tous les mails d'utilisateurs ; pour les avis, ceux qui appellent une réponse.
-  const todo = ((items ?? []) as Item[]).filter((i) => !has.has(i.id) && i.texte?.trim() && (i.source === "mail" || ["probleme", "abonnement_remboursement", "question", "feature"].includes(i.categorie ?? ""))).slice(0, 20);
+  const byItem = new Map((existing ?? []).map((d) => [d.feedback_id as string, d]));
+  // Tous les mails et tous les avis avec du texte ; les brouillons d'avant la version 2 sont réécrits.
+  const todo = ((items ?? []) as Item[]).filter((i) => {
+    const d = byItem.get(i.id);
+    // Un brouillon où un membre a déjà ajouté un code n'est pas réécrit.
+    return i.texte?.trim() && (!d || (d.statut === "brouillon" && (d.version as number) < DRAFT_VERSION && !/redeem/.test(d.texte as string)));
+  }).slice(0, 24);
   let written = 0, sent = 0;
   const one = async (item: Item) => {
     try {
       const canal = item.source === "mail" ? "gmail" : (item.source as "app_store" | "play");
       const app = apps.find((a) => a.slug === item.app_slug)!;
-      const d = await draftReply({ app: app.name, canal, langue: item.langue ?? "en", titre: item.titre, texte: item.texte!, note: item.note }, (faq ?? []).filter((f) => !f.app_slug || f.app_slug === app.slug));
-      const kind = canal === "gmail" ? autoPossible({ categorie: item.categorie, demande: item.demande, agressif: item.agressif, confiance: item.confiance ?? 0 }, d.sur) : null;
-      let gmailDraftId: string | null = null;
-      if (canal === "gmail" && isBox(item.box) && item.auteur_email && item.thread_id) {
-        // Le brouillon est aussi posé dans Gmail. S'il échoue, on garde quand même celui du QG.
-        gmailDraftId = await saveDraft(item.box, { to: item.auteur_email, subject: item.titre ?? "", text: d.texte, threadId: item.thread_id, inReplyTo: await messageIdOf(item.box, item.id.replace(/^mail:/, "")).catch(() => null) }).catch(() => null);
+      const motif = motifOf(item);
+      const d = await draftReply({ app: app.name, canal, langue: item.langue ?? "en", titre: item.titre, texte: item.texte!, note: item.note, motif }, (faq ?? []).filter((f) => !f.app_slug || f.app_slug === app.slug));
+      let texte = d.texte;
+      if (motif === "geste") {
+        const code = await codeFor(db, app.slug, d.plateforme === "google" ? "play" : "app_store", item.id);
+        if (code) texte = `${texte.trimEnd()}\n\n${code}`;
       }
-      const { data: draft, error } = await db.from("reply_drafts").insert({ feedback_id: item.id, app_slug: item.app_slug, canal, langue: item.langue, texte: d.texte, gmail_draft_id: gmailDraftId, auto_possible: Boolean(kind) }).select("*").single();
+      const old = byItem.get(item.id);
+      const kind = canal === "gmail" && !old ? autoPossible({ categorie: item.categorie, demande: item.demande, agressif: item.agressif, confiance: item.confiance ?? 0 }, d.sur) : null;
+      let gmailDraftId: string | null = (old?.gmail_draft_id as string | null) ?? null;
+      if (canal === "gmail" && isBox(item.box) && item.auteur_email && item.thread_id) {
+        // Le brouillon est aussi posé (ou mis à jour) dans Gmail. S'il échoue, on garde quand même celui du QG.
+        const reply = { to: item.auteur_email, subject: item.titre ?? "", text: texte, threadId: item.thread_id, inReplyTo: await messageIdOf(item.box, item.id.replace(/^mail:/, "")).catch(() => null) };
+        gmailDraftId = await saveDraft(item.box, reply, gmailDraftId).catch(() => saveDraft(item.box as Box, reply).catch(() => null));
+      }
+      const row = {
+        feedback_id: item.id, app_slug: item.app_slug, canal, langue: item.langue, texte, traduction: d.traduction, motif, version: DRAFT_VERSION,
+        envoyer_le: motif === "remboursement" ? new Date(new Date(item.recu_le).getTime() + REFUND_DELAY).toISOString() : null,
+        gmail_draft_id: gmailDraftId, auto_possible: Boolean(kind), updated_at: new Date().toISOString(),
+      };
+      const { data: draft, error } = old ? await db.from("reply_drafts").update(row).eq("id", old.id).select("*").single() : await db.from("reply_drafts").insert(row).select("*").single();
       if (error) throw new Error(error.message);
       written++;
       // Envoi automatique : seulement si le réglage de cette app et de cette catégorie est activé (tout est désactivé par défaut).
-      if (kind && (settings ?? []).some((s) => s.app_slug === item.app_slug && s.categorie === kind && s.auto_send_enabled)) {
-        await deliver(db, draft as DraftRow, item, d.texte, "agent", true);
+      if (kind && !motif && (settings ?? []).some((s) => s.app_slug === item.app_slug && s.categorie === kind && s.auto_send_enabled)) {
+        await deliver(db, draft as DraftRow, item, texte, "agent", true);
         sent++;
       }
     } catch (e) {
       console.error("agent brouillon:", message(e));
     }
   };
-  for (let at = 0; at < todo.length; at += 4) await Promise.all(todo.slice(at, at + 4).map(one));
+  for (let at = 0; at < todo.length; at += 6) await Promise.all(todo.slice(at, at + 6).map(one));
   return { brouillons: written, envois_auto: sent };
 }
 

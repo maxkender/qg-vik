@@ -31,7 +31,15 @@ export const MailClass = z.object({
   attend_reponse: z.boolean(),
   resume: text(200),
 });
-export const Draft = z.object({ texte: text(2500), sur: z.number().min(0).max(1) });
+export const Draft = z.object({
+  texte: text(2500),
+  /** La réponse en français, pour la relire ; null si elle est déjà en français. */
+  traduction: nullable(text(2500)),
+  /** Le store de l'utilisateur, s'il le dit ou si on le devine. */
+  plateforme: nullable(z.enum(["apple", "google"])),
+  sur: z.number().min(0).max(1),
+});
+export const REFUND_LINKS = { apple: "https://reportaproblem.apple.com", google: "https://support.google.com/googleplay/answer/2479637" };
 
 const APPS = (apps: { slug: string; name: string }[]) => apps.map((a) => `${a.slug} (${a.name})`).join(", ");
 
@@ -41,7 +49,7 @@ export function classifyFeedback(input: { source: string; app: string | null; ti
     `Tu classes les retours d'utilisateurs des apps mobiles de Vik Studios : ${APPS(apps)}.
 Champs : est_utilisateur (false si ce n'est pas un utilisateur d'une app), app (un des slugs, ou null), categorie (${CATEGORIES.join(", ")}), gravite (urgent, normal, faible),
 touche ("paiement" ou "connexion" si le retour touche à l'un des deux, sinon null), demande ("annuler", "restaurer", "remboursement", "juridique", "autre" ou null),
-agressif (true si le ton est agressif ou menaçant), langue (code ISO du message), pays (si on le devine, sinon null), resume (une phrase en français),
+agressif (true si le ton est agressif ou menaçant ; une demande d'être remboursé ou une plainte d'avoir été débité sans le vouloir = demande "remboursement"), langue (code ISO du message), pays (si on le devine, sinon null), resume (une phrase en français),
 citation (un court extrait du message, mot pour mot), sujet (titre court en français du problème ou de la demande, sans le nom de l'app), confiance (0 à 1).
 Sujets déjà connus : ${topics.length ? topics.map((t) => `« ${t} »`).join(", ") : "aucun"}. Si le retour parle du même sujet, reprends exactement ce titre.
 Une traduction mauvaise, un manque de contenu ou un onboarding confus sont des « feature » (améliorations demandées).`,
@@ -60,13 +68,22 @@ attend_reponse (true seulement si une personne attend une réponse de Max), resu
   );
 }
 
-export function draftReply(input: { app: string; canal: "gmail" | "app_store" | "play"; langue: string; titre: string | null; texte: string; note: number | null }, faq: { question: string; reponse: string }[]) {
+/** motif « geste » : on offre un code d'accès gratuit, ajouté sous la réponse. « remboursement » : on renvoie vers Apple ou Google. */
+export function draftReply(input: { app: string; canal: "gmail" | "app_store" | "play"; langue: string; titre: string | null; texte: string; note: number | null; motif: "geste" | "remboursement" | null }, faq: { question: string; reponse: string }[]) {
+  const motif =
+    input.motif === "remboursement"
+      ? `C'est une demande de remboursement ou un débit contesté. Nous ne pouvons pas rembourser nous-mêmes : explique, avec empathie, que le remboursement se demande directement au store. Donne le lien Apple ${REFUND_LINKS.apple} et/ou le lien Google Play ${REFUND_LINKS.google} (les deux si tu ne sais pas quel store il utilise).`
+      : input.motif === "geste"
+        ? "L'utilisateur n'arrive pas à accéder à ce qu'il a payé. On fait un geste : dis-lui que nous lui offrons un code d'accès gratuit, qui figure juste en dessous, et comment l'utiliser (ouvrir le lien). N'écris pas de code toi-même."
+        : "";
   return llmJson(
     Draft,
     `Tu écris la réponse du support de l'app ${input.app} (Vik Studios) à un utilisateur. Réponds dans la langue du message (${input.langue}).
 Appuie-toi uniquement sur cette FAQ ; si elle ne répond pas, dis que l'équipe regarde et demande les détails utiles. Ne promets jamais un remboursement : il passe par Apple ou Google.
 ${input.canal === "gmail" ? "Format : un mail court, poli, signé « L'équipe " + input.app + " »." : "Format : une réponse publique à un avis, 3 phrases au plus, sans donnée personnelle."}
-Champs : texte (la réponse), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
+${motif}
+${input.canal === "gmail" ? "" : "Ne mets jamais de code promo dans une réponse publique."}
+Champs : texte (la réponse), traduction (la même réponse en français, ou null si la réponse est déjà en français), plateforme ("apple", "google" ou null selon le store de l'utilisateur), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
 FAQ :\n${faq.map((f) => `Q : ${f.question}\nR : ${f.reponse}`).join("\n")}`,
     `${input.note ? `Note : ${input.note}/5\n` : ""}${input.titre ? `Objet : ${input.titre}\n` : ""}Message :\n${input.texte.slice(0, 3000)}`,
   );

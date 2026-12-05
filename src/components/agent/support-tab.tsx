@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, ExternalLink, Lock, Plus, Star, Ticket, Trash2 } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CalendarClock, ExternalLink, Gift, Languages, Lock, Plus, Send, Star, Ticket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PromoCodes, STORE_NAME, takeCode, usePromoCodes, type Store } from "@/components/agent/promo-codes";
 import { Panel } from "@/components/dashboard/charts";
@@ -19,6 +19,9 @@ const DAY = 864e5;
 const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
 const chip = (on: boolean) => cn("h-7 rounded-md px-2.5 text-[12.5px] font-medium transition-colors duration-100", on ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground");
 const one = (v: number) => v.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const dayMonth = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+/** Un brouillon prêt à partir : pas encore envoyé, et pas un remboursement avant J+14. */
+const ready = (d: ReplyDraft, now: number) => d.statut === "brouillon" && (!d.envoyer_le || new Date(d.envoyer_le).getTime() <= now);
 const STATUT: Record<AppTodo["statut"], string> = { a_faire: "À faire", en_cours: "En cours", fait: "Fait", refuse: "Refusé" };
 
 /** Une source en panne ou pas encore branchée : on le dit, on n'affiche pas de zéro. */
@@ -99,6 +102,9 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
   }
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fr, setFr] = useState(false);
+  const [now] = useState(() => Date.now());
+  const locked = Boolean(draft.envoyer_le && new Date(draft.envoyer_le).getTime() > now);
   const verb = draft.canal === "gmail" ? "Envoyer" : "Publier";
   async function send() {
     if (!window.confirm(draft.canal === "gmail" ? "Envoyer ce mail à l'utilisateur ?" : "Publier cette réponse sous l'avis ?")) return;
@@ -112,9 +118,16 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
   if (draft.statut !== "brouillon") return <p className="mt-2 text-[12px] text-muted-foreground">{draft.statut === "envoye" ? `Réponse ${draft.canal === "gmail" ? "envoyée" : "publiée"} le ${shortDate(draft.updated_at.slice(0, 10))}` : "Brouillon ignoré"}</p>;
   return (
     <div className="mt-2 rounded-xl border border-line bg-glass p-3">
-      {editing ? <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} aria-label="Réponse" className={cn(field, "w-full py-2")} /> : <p className="text-[13px] whitespace-pre-wrap">{text}</p>}
+      {(draft.motif || draft.traduction) && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
+          {draft.motif === "geste" && <span className="inline-flex items-center gap-1 rounded-md bg-good-soft px-1.5 py-0.5 text-good"><Gift className="size-3" aria-hidden /> Geste : code offert</span>}
+          {draft.motif === "remboursement" && <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5", locked ? "bg-warn-soft text-warn" : "bg-muted")}><CalendarClock className="size-3" aria-hidden /> Remboursement · {locked ? `part le ${dayMonth(draft.envoyer_le!)}` : "J+14 passé"}</span>}
+          {draft.traduction && <button type="button" aria-pressed={fr} onClick={() => setFr((v) => !v)} className={cn("ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-foreground", fr ? "bg-foreground text-background hover:text-background" : "text-muted-foreground")}><Languages className="size-3" aria-hidden /> {fr ? "Original" : "En français"}</button>}
+        </div>
+      )}
+      {fr && draft.traduction && !editing ? <p className="text-[13px] whitespace-pre-wrap text-muted-foreground">{draft.traduction}</p> : editing ? <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} aria-label="Réponse" className={cn(field, "w-full py-2")} /> : <p className="text-[13px] whitespace-pre-wrap">{text}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !text.trim()} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
+        <button type="button" disabled={busy || !text.trim() || locked} title={locked ? `Part à J+14, le ${dayMonth(draft.envoyer_le!)}` : undefined} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
         <button type="button" onClick={() => { if (editing) void draftsStore.update(draft.id, { texte: text }); setEditing((v) => !v); }} className="h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{editing ? "Enregistrer" : "Modifier"}</button>
         {draft.canal === "gmail" && (["app_store", "play"] as const).map((s) => {
           const left = stock?.[s].left ?? 0;
@@ -171,10 +184,31 @@ export function SupportTab({ app }: { app: AppRow }) {
   const [cat, setCat] = useState<string | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [limit, setLimit] = useState(15);
+  const [seg, setSeg] = useState<"tout" | "pret" | "j14" | "fait">("pret");
+  const [sending, setSending] = useState(false);
+  const draftOf = useMemo(() => new Map(drafts.map((d) => [d.feedback_id, d])), [drafts]);
+  const inSeg = (i: FeedbackItem) => {
+    const d = draftOf.get(i.id);
+    if (seg === "pret") return Boolean(d && ready(d, now));
+    if (seg === "j14") return Boolean(d && d.statut === "brouillon" && !ready(d, now));
+    if (seg === "fait") return Boolean(d && d.statut !== "brouillon");
+    return true;
+  };
+  const due = (canal: "mail" | "avis") => items.map((i) => draftOf.get(i.id)).filter((d): d is ReplyDraft => Boolean(d && ready(d, now) && (canal === "mail") === (d.canal === "gmail")));
+  async function sendAll(canal: "mail" | "avis") {
+    const list = due(canal);
+    if (!list.length || !window.confirm(canal === "mail" ? `Envoyer ${list.length} mail${list.length > 1 ? "s" : ""} aux utilisateurs ?` : `Publier ${list.length} réponse${list.length > 1 ? "s" : ""} sous les avis ?`)) return;
+    setSending(true);
+    const res = await fetch("/api/agent/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_ids: list.map((d) => d.id) }) }).then((r) => r.json() as Promise<{ ok?: number; errors?: string[]; error?: string }>).catch(() => ({ error: "Envoi impossible." }) as { ok?: number; errors?: string[]; error?: string });
+    setSending(false);
+    void draftsStore.load();
+    if (res.error) return void toast.error(res.error);
+    toast(`${res.ok ?? 0} ${canal === "mail" ? "mail(s) envoyé(s)" : "réponse(s) publiée(s)"}`, res.errors?.length ? { description: `${res.errors.length} en échec : ${res.errors[0]}` } : undefined);
+  }
 
   const urgent = todos.filter((t) => t.type === "urgent" && t.statut !== "fait" && t.statut !== "refuse").sort((a, b) => b.nombre - a.nombre);
   const ideas = todos.filter((t) => t.type === "proposition" && t.statut !== "refuse" && t.statut !== "fait").sort((a, b) => b.nombre - a.nombre);
-  const shown = items.filter((i) => i.classe_le && (!cat || i.categorie === cat) && (!src || i.source === src));
+  const shown = items.filter((i) => i.classe_le && (!cat || i.categorie === cat) && (!src || i.source === src) && inSeg(i));
   const waiting = items.filter((i) => !i.classe_le && !i.erreur).length;
   // Les mails d'utilisateurs dont l'app n'a pas été reconnue : ils ne sont dans aucune fiche tant qu'on ne les rattache pas.
   const orphans = all.filter((i) => i.source === "mail" && i.classe_le && !i.app_slug).length;
@@ -244,6 +278,20 @@ export function SupportTab({ app }: { app: AppRow }) {
       </div>
 
       <Panel title="Derniers retours" caption={waiting ? `${waiting} retour${waiting > 1 ? "s" : ""} en attente de classement.` : undefined}>
+        <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-line pb-3">
+          <div className="flex flex-wrap gap-1">
+            {([["pret", "À envoyer"], ["j14", "Remboursements J+14"], ["fait", "Traités"], ["tout", "Tout"]] as const).map(([k, v]) => {
+              const n = k === "tout" ? null : items.filter((i) => { const d = draftOf.get(i.id); return d && (k === "pret" ? ready(d, now) : k === "j14" ? d.statut === "brouillon" && !ready(d, now) : d.statut !== "brouillon"); }).length;
+              return <button key={k} type="button" aria-pressed={seg === k} onClick={() => setSeg(k)} className={chip(seg === k)}>{v}{n !== null && <span className="num ml-1.5 opacity-60">{n}</span>}</button>;
+            })}
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {(["mail", "avis"] as const).map((c) => {
+              const n = due(c).length;
+              return n ? <button key={c} type="button" disabled={sending} onClick={() => void sendAll(c)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40"><Send className="size-3.5" aria-hidden /> {c === "mail" ? (n > 1 ? `Envoyer les ${n} mails` : "Envoyer le mail") : n > 1 ? `Publier les ${n} réponses aux avis` : "Publier la réponse à l'avis"}</button> : null;
+            })}
+          </div>
+        </div>
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1.5">
           <div className="flex flex-wrap gap-1">
             <button type="button" aria-pressed={!cat} onClick={() => setCat(null)} className={chip(!cat)}>Tout</button>
@@ -255,7 +303,7 @@ export function SupportTab({ app }: { app: AppRow }) {
         </div>
         <ul className="divide-y divide-line">
           {shown.slice(0, limit).map((i) => {
-            const draft = drafts.find((d) => d.feedback_id === i.id);
+            const draft = draftOf.get(i.id);
             return (
               <li key={i.id} className="py-3">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
