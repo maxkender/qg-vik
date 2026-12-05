@@ -107,7 +107,7 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
   const locked = Boolean(draft.envoyer_le && new Date(draft.envoyer_le).getTime() > now);
   const verb = draft.canal === "gmail" ? "Envoyer" : "Publier";
   async function send() {
-    if (!window.confirm(draft.canal === "gmail" ? "Envoyer ce mail à l'utilisateur ?" : "Publier cette réponse sous l'avis ?")) return;
+    if (!window.confirm(`${locked ? `J+14 prévu le ${dayMonth(draft.envoyer_le!)}. ` : ""}${draft.canal === "gmail" ? "Envoyer ce mail à l'utilisateur maintenant ?" : "Publier cette réponse sous l'avis maintenant ?"}`)) return;
     setBusy(true);
     const res = await fetch("/api/agent/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draft.id, texte: text }) }).then(async (r) => ({ ok: r.ok, body: (await r.json()) as { error?: string } })).catch(() => ({ ok: false, body: { error: "Envoi impossible." } }));
     setBusy(false);
@@ -121,13 +121,13 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
       {(draft.motif || draft.traduction) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold">
           {draft.motif === "geste" && <span className="inline-flex items-center gap-1 rounded-md bg-good-soft px-1.5 py-0.5 text-good"><Gift className="size-3" aria-hidden /> Geste : code offert</span>}
-          {draft.motif === "remboursement" && <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5", locked ? "bg-warn-soft text-warn" : "bg-muted")}><CalendarClock className="size-3" aria-hidden /> Remboursement · {locked ? `part le ${dayMonth(draft.envoyer_le!)}` : "J+14 passé"}</span>}
+          {draft.motif === "remboursement" && <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5", locked ? "bg-warn-soft text-warn" : "bg-muted")}><CalendarClock className="size-3" aria-hidden /> Remboursement · {locked ? `J+14 le ${dayMonth(draft.envoyer_le!)}` : "J+14 passé"}</span>}
           {draft.traduction && <button type="button" aria-pressed={fr} onClick={() => setFr((v) => !v)} className={cn("ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:text-foreground", fr ? "bg-foreground text-background hover:text-background" : "text-muted-foreground")}><Languages className="size-3" aria-hidden /> {fr ? "Original" : "En français"}</button>}
         </div>
       )}
       {fr && draft.traduction && !editing ? <p className="text-[13px] whitespace-pre-wrap text-muted-foreground">{draft.traduction}</p> : editing ? <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} aria-label="Réponse" className={cn(field, "w-full py-2")} /> : <p className="text-[13px] whitespace-pre-wrap">{text}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !text.trim() || locked} title={locked ? `Part à J+14, le ${dayMonth(draft.envoyer_le!)}` : undefined} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
+        <button type="button" disabled={busy || !text.trim()} title={locked ? `J+14 prévu le ${dayMonth(draft.envoyer_le!)} : tu peux quand même envoyer maintenant` : undefined} onClick={() => void send()} className="h-8 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-40">{busy ? "…" : verb}</button>
         <button type="button" onClick={() => { if (editing) void draftsStore.update(draft.id, { texte: text }); setEditing((v) => !v); }} className="h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{editing ? "Enregistrer" : "Modifier"}</button>
         {draft.canal === "gmail" && (["app_store", "play"] as const).map((s) => {
           const left = stock?.[s].left ?? 0;
