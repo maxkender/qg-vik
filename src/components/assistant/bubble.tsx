@@ -40,6 +40,22 @@ export function AssistantBubble() {
   const [dropping, setDropping] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  // Un clic en dehors de l'assistant le ferme (la discussion est gardée).
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (panel.current?.contains(t) || toggle.current?.contains(t)) return;
+      // Une fenêtre au-dessus (menu, boîte de dialogue, toast) ne compte pas comme l'extérieur.
+      if ((t as Element).closest?.("[role=dialog],[role=menu],[data-sonner-toaster]")) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -112,6 +128,7 @@ export function AssistantBubble() {
     <>
       <button
         type="button"
+        ref={toggle}
         onClick={() => setOpen(!open)}
         aria-label={open ? "Fermer l'assistant" : "Ouvrir l'assistant"}
         aria-expanded={open}
@@ -122,6 +139,7 @@ export function AssistantBubble() {
 
       {open && (
         <section
+          ref={panel}
           aria-label="Assistant"
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
           onDragOver={(e) => {
