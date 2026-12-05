@@ -25,7 +25,7 @@ const UNIT: Record<Product["unit"], { column: string; who: string; retention: st
 const ratio = (a: number | null, b: number | null) => (a === null || !b ? null : a / b);
 /** « social_proof », « trialNotif » → « Social proof », « Trial notif ». */
 const human = (key: string) => {
-  const s = key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  const s = key.replace(/[_-]/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
@@ -45,10 +45,13 @@ function Empty({ children }: { children: ReactNode }) {
 
 /** Une ligne par écran : la part des personnes qui l'ont vu, et la perte par rapport à l'écran d'avant quand elle dépasse 3 %. */
 function Funnel({ p }: { p: Product }) {
-  const { steps, started } = p.onboarding!;
+  const { steps } = p.onboarding!;
+  // La base : l'écran le plus vu (une personne qui reprend son onboarding ne revoit pas les premiers écrans).
+  const started = Math.max(p.onboarding!.started, ...steps.map((s) => s.users));
   if (!steps.length || !started) return <Empty>Aucun onboarding sur la période.</Empty>;
-  // Un écran que tout le monde ne voit pas (une seule plateforme, un test) : plus de monde le dépasse qu'il n'en reçoit.
-  const partials = steps.map((s, i) => steps.slice(i + 1).some((x) => x.users > s.users * 1.1));
+  // Un écran que tout le monde ne voit pas (une plateforme, un objectif, un test) : nettement plus de monde le dépasse qu'il n'en reçoit.
+  // Les 2 personnes de marge évitent de le conclure sur une poignée d'appareils.
+  const partials = steps.map((s, i) => steps.slice(i + 1).some((x) => x.users > s.users * 1.1 + 2));
   return (
     <ol className="flex flex-col gap-[3px]">
       {steps.map((s, i) => {
@@ -245,11 +248,17 @@ export function ProduitView() {
   // Les apps branchées d'abord (même si elles n'ont pas encore de fiche dans Apps), puis les autres apps actives.
   const apps = useMemo(() => {
     const active = all.filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
+    // Une app branchée peut avoir une fiche Apps sous un autre slug (Calyra, ex-Nutria) : on la reconnaît aussi à son nom,
+    // et elle n'apparaît qu'une fois.
+    const norm = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, "").trim();
+    const used = new Set<string>();
     const known = Object.entries(PRODUCT_APPS).map(([slug, p]) => {
-      const row = all.find((a) => a.slug === slug);
-      return row ? { ...row, logo_url: row.logo_url ?? p.logo ?? null } : { slug, name: p.name, logo_url: p.logo ?? null };
+      const rows = all.filter((a) => a.slug === slug || (a.active && norm(a.name) === norm(p.name)));
+      rows.forEach((r) => used.add(r.slug));
+      const row = rows.find((r) => r.active && r.name.trim() === p.name) ?? rows.find((r) => r.slug === slug) ?? rows[0];
+      return { slug, name: p.name, logo_url: row?.logo_url ?? p.logo ?? null };
     });
-    return [...known, ...active.filter((a) => !PRODUCT_APPS[a.slug])];
+    return [...known, ...active.filter((a) => !PRODUCT_APPS[a.slug] && !used.has(a.slug))];
   }, [all]);
   const slug = params.get("app") ?? apps[0]?.slug ?? "sophia";
   const days = PERIODS.includes(Number(params.get("jours"))) ? Number(params.get("jours")) : PERIODS[0];
