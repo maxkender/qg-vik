@@ -92,6 +92,9 @@ export function readChart(data: Chart): { date: string; measure: string; segment
   });
 }
 
+/** Début du suivi propre à une app, quand il diffère du début général. */
+const APP_START: Record<string, string> = { nutria: "2026-12-01" };
+
 export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
   const { data: apps, error } = await db.from("apps").select("key:slug, rc_project_id:revenuecat_project_id").eq("active", true);
   if (error) throw new Error(error.message);
@@ -109,7 +112,9 @@ export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
       // (Et une fois tout l'historique pour une colonne ajoutée après coup : les nouveaux clients.)
       const { count: withCustomers } = await db.from("rc_daily").select("date", { count: "exact", head: true }).eq("app", app.key).not("new_customers", "is", null);
       const { count: withProceeds } = await db.from("rc_daily").select("date", { count: "exact", head: true }).eq("app", app.key).not("proceeds", "is", null);
-      const start = count && withCustomers && withProceeds ? daysAgo(10) : HISTORY_START;
+      // Calyra (fiche « nutria ») n'est suivie qu'à partir de décembre 2026 : avant, ce n'était pas une app du studio.
+      const since = APP_START[app.key] ?? HISTORY_START;
+      const start = count && withCustomers && withProceeds ? (daysAgo(10) > since ? daysAgo(10) : since) : since;
       // Les « Proceeds » : le même graphique de revenus, réglé sur ce que les stores reversent.
       // (L'API accepte le réglage sous l'une de ces deux formes selon la version : on essaie les deux.)
       const proceeds = async (params: Record<string, string>) => {
@@ -140,7 +145,7 @@ export async function syncRevenueCat(db: SupabaseClient): Promise<number> {
 
       // Par pays : on demande les chiffres PAR JOUR et on les regroupe nous-mêmes en semaines du lundi
       // au dimanche. (RevenueCat découpe les semaines selon le réglage de chaque projet, parfois le dimanche.)
-      const from = mondayOf(HISTORY_START);
+      const from = mondayOf(APP_START[app.key] ?? HISTORY_START);
       const seg = { start_date: from, end_date: today, resolution: "0", segment: "country", limit_num_segments: "250" };
       const weekly = new Map<string, { week: string; app: string; country: string; country_name: string; revenue: number; proceeds: number | null; new_users: number; trials: number }>();
       const put = (r: ReturnType<typeof readChart>[number], col: "revenue" | "proceeds" | "new_users" | "trials") => {
