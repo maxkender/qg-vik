@@ -7,8 +7,8 @@ export async function toBitmap(file: File): Promise<ImageBitmap> {
     return await createImageBitmap(file);
   } catch (e) {
     if (!isHeic(file)) throw e;
-    const { default: heic2any } = await import("heic2any");
-    const out = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
-    return createImageBitmap(Array.isArray(out) ? out[0] : out);
+    const { heicTo } = await import("heic-to/next");
+    const jpeg = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 });
+    return createImageBitmap(jpeg);
   }
 }
