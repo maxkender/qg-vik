@@ -65,7 +65,7 @@ async function ingestReviews(db: SupabaseClient, source: "app_store" | "play", a
       const account = await ascApps();
       for (const a of account) {
         const app = apps.find((x) => x.bundle_id === a.bundleId);
-        if (app) (await ascReviews(a.id, since)).forEach((review) => found.push({ app: app.slug, review }));
+        if (app) (await ascReviews(a.id, since, a.account)).forEach((review) => found.push({ app: app.slug, review }));
       }
     } else {
       for (const app of apps) {

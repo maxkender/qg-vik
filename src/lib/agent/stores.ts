@@ -23,24 +23,34 @@ async function call<T>(label: string, url: string, token: string, body?: unknown
 }
 
 // ------------------------------------------------------------------ App Store
-export const ascReady = () => Boolean(process.env.ASC_ISSUER_ID && process.env.ASC_KEY_ID && process.env.ASC_PRIVATE_KEY);
-const ascToken = () => {
+/**
+ * Un compte développeur Apple par jeu de variables : ASC_ISSUER_ID, ASC_KEY_ID, ASC_PRIVATE_KEY (Vik Studios),
+ * et le même jeu suffixé pour un autre compte, par exemple ASC_ISSUER_ID_NUTRIA… pour l'app Calyra.
+ */
+const ASC_ACCOUNTS = ["", "_NUTRIA"];
+const ascAccounts = () => ASC_ACCOUNTS.filter((x) => process.env[`ASC_ISSUER_ID${x}`] && process.env[`ASC_KEY_ID${x}`] && process.env[`ASC_PRIVATE_KEY${x}`]);
+export const ascReady = () => ascAccounts().length > 0;
+const ascToken = (x: string) => {
   const now = Math.floor(Date.now() / 1000);
-  return jwt({ alg: "ES256", kid: process.env.ASC_KEY_ID, typ: "JWT" }, { iss: process.env.ASC_ISSUER_ID, iat: now, exp: now + 900, aud: "appstoreconnect-v1" }, process.env.ASC_PRIVATE_KEY!, "ES256");
+  return jwt({ alg: "ES256", kid: process.env[`ASC_KEY_ID${x}`]!.trim(), typ: "JWT" }, { iss: process.env[`ASC_ISSUER_ID${x}`]!.trim(), iat: now, exp: now + 900, aud: "appstoreconnect-v1" }, process.env[`ASC_PRIVATE_KEY${x}`]!, "ES256");
 };
 const ASC = "https://api.appstoreconnect.apple.com/v1";
 
-/** Toutes les apps du compte : identifiant App Store Connect et bundle id. */
-export async function ascApps(): Promise<{ id: string; bundleId: string; name: string }[]> {
-  const out = await call<{ data: { id: string; attributes: { bundleId: string; name: string } }[] }>("App Store Connect", `${ASC}/apps?limit=200&fields[apps]=bundleId,name`, ascToken());
-  return out.data.map((a) => ({ id: a.id, bundleId: a.attributes.bundleId, name: a.attributes.name }));
+/** Toutes les apps de tous les comptes branchés : identifiant App Store Connect, bundle id, et le compte qui la voit. */
+export async function ascApps(): Promise<{ id: string; bundleId: string; name: string; account: string }[]> {
+  const out: { id: string; bundleId: string; name: string; account: string }[] = [];
+  for (const x of ascAccounts()) {
+    const res = await call<{ data: { id: string; attributes: { bundleId: string; name: string } }[] }>(`App Store Connect${x ? ` (${x.slice(1).toLowerCase()})` : ""}`, `${ASC}/apps?limit=200&fields[apps]=bundleId,name`, ascToken(x));
+    res.data.forEach((a) => out.push({ id: a.id, bundleId: a.attributes.bundleId, name: a.attributes.name, account: x }));
+  }
+  return out;
 }
-export async function ascReviews(appId: string, since: string): Promise<Review[]> {
+export async function ascReviews(appId: string, since: string, account = ""): Promise<Review[]> {
   type Page = { data: { id: string; attributes: { rating: number; title: string | null; body: string | null; reviewerNickname: string | null; createdDate: string; territory: string | null } }[]; links?: { next?: string } };
   const reviews: Review[] = [];
   let url: string | undefined = `${ASC}/apps/${appId}/customerReviews?sort=-createdDate&limit=200`;
   for (let page = 0; url && page < 5; page++) {
-    const out: Page = await call<Page>("App Store Connect", url, ascToken());
+    const out: Page = await call<Page>("App Store Connect", url, ascToken(account));
     for (const r of out.data) {
       if (r.attributes.createdDate <= since) return reviews;
       reviews.push({ id: r.id, store: "app_store", appRef: appId, author: r.attributes.reviewerNickname, title: r.attributes.title, text: r.attributes.body ?? "", rating: r.attributes.rating, at: r.attributes.createdDate, country: r.attributes.territory, lang: null, url: `https://appstoreconnect.apple.com/apps/${appId}/distribution/reviews` });
@@ -49,8 +59,18 @@ export async function ascReviews(appId: string, since: string): Promise<Review[]
   }
   return reviews;
 }
-export const ascPublish = (reviewId: string, text: string) =>
-  call("App Store Connect", `${ASC}/customerReviewResponses`, ascToken(), { data: { type: "customerReviewResponses", attributes: { responseBody: text }, relationships: { review: { data: { type: "customerReviews", id: reviewId } } } } });
+/** Publie la réponse avec le compte qui possède l'avis (on essaie chaque compte branché). */
+export async function ascPublish(reviewId: string, text: string) {
+  let last: unknown = new Error("App Store Connect non branché");
+  for (const x of ascAccounts()) {
+    try {
+      return await call("App Store Connect", `${ASC}/customerReviewResponses`, ascToken(x), { data: { type: "customerReviewResponses", attributes: { responseBody: text }, relationships: { review: { data: { type: "customerReviews", id: reviewId } } } } });
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
 
 // ---------------------------------------------------------------- Google Play
 export const playReady = () => Boolean(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
