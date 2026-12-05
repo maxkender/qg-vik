@@ -1,6 +1,7 @@
 import "server-only";
 import { readAggregates } from "@/lib/product/aggregates";
 import { readDaily } from "@/lib/product/daily";
+import { applyLabels } from "@/lib/product/labels";
 import { readEvents } from "@/lib/product/events";
 import { SOURCES, appDb, isoDay, missingVars, sourceReady } from "@/lib/product/sources";
 import type { Product, ProductResponse } from "@/lib/product/types";
@@ -28,5 +29,5 @@ export function loadProduct(app: string, days: number): Promise<ProductResponse>
     // Un échec ne reste pas en mémoire : le prochain appel réessaie.
     value.catch(() => cache.delete(key));
   }
-  return value.then((p) => ({ connected: true as const, ...p }));
+  return value.then((p) => ({ connected: true as const, ...applyLabels(p) }));
 }
