@@ -224,9 +224,12 @@ async function drafts(db: SupabaseClient, apps: App[]) {
       const motif = motifOf(item);
       const d = await draftReply({ app: app.name, canal, langue: item.langue ?? "en", titre: item.titre, texte: item.texte!, note: item.note, motif }, (faq ?? []).filter((f) => !f.app_slug || f.app_slug === app.slug));
       let texte = d.texte;
+      // Plus de code pour ce store : le brouillon sera réécrit au prochain passage, dès que le stock est refait.
+      let version = DRAFT_VERSION;
       if (motif === "geste") {
         const code = await codeFor(db, app.slug, d.plateforme === "google" ? "play" : "app_store", item.id);
         if (code) texte = `${texte.trimEnd()}\n\n${code}`;
+        else version = DRAFT_VERSION - 1;
       }
       const old = byItem.get(item.id);
       const kind = canal === "gmail" && !old ? autoPossible({ categorie: item.categorie, demande: item.demande, agressif: item.agressif, confiance: item.confiance ?? 0 }, d.sur) : null;
@@ -237,7 +240,7 @@ async function drafts(db: SupabaseClient, apps: App[]) {
         gmailDraftId = await saveDraft(item.box, reply, gmailDraftId).catch(() => saveDraft(item.box as Box, reply).catch(() => null));
       }
       const row = {
-        feedback_id: item.id, app_slug: item.app_slug, canal, langue: item.langue, texte, traduction: d.traduction, motif, version: DRAFT_VERSION,
+        feedback_id: item.id, app_slug: item.app_slug, canal, langue: item.langue, texte, traduction: d.traduction, motif, version,
         envoyer_le: motif === "remboursement" ? new Date(new Date(item.recu_le).getTime() + REFUND_DELAY).toISOString() : null,
         gmail_draft_id: gmailDraftId, auto_possible: Boolean(kind), updated_at: new Date().toISOString(),
       };
