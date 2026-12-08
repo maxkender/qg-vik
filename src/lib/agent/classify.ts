@@ -74,7 +74,7 @@ export function draftReply(input: { app: string; canal: "gmail" | "app_store" | 
     input.motif === "remboursement"
       ? `C'est une demande de remboursement ou un débit contesté. Nous ne pouvons pas rembourser nous-mêmes : explique, avec empathie, que le remboursement se demande directement au store. Donne le lien Apple ${REFUND_LINKS.apple} et/ou le lien Google Play ${REFUND_LINKS.google} (les deux si tu ne sais pas quel store il utilise).`
       : input.motif === "geste"
-        ? "L'utilisateur n'arrive pas à accéder à ce qu'il a payé. On fait un geste : dis-lui que nous lui offrons un code d'accès gratuit, qui figure juste en dessous, et comment l'utiliser (ouvrir le lien). N'écris pas de code toi-même."
+        ? "L'utilisateur n'arrive pas à accéder à ce qu'il a payé. On fait un geste : dis-lui que nous lui offrons un code d'accès gratuit pour son appareil actuel, qui figure juste en dessous, et comment l'utiliser (ouvrir le lien depuis ce téléphone). Un abonnement ne passe pas d'Apple à Google : s'il change d'appareil, le code est pour le nouveau. N'écris pas de code toi-même."
         : "";
   return llmJson(
     Draft,
@@ -83,7 +83,7 @@ Appuie-toi uniquement sur cette FAQ ; si elle ne répond pas, dis que l'équipe 
 ${input.canal === "gmail" ? "Format : un mail court, poli, signé « L'équipe " + input.app + " »." : "Format : une réponse publique à un avis, 3 phrases au plus, sans donnée personnelle."}
 ${motif}
 ${input.canal === "gmail" ? "" : "Ne mets jamais de code promo dans une réponse publique."}
-Champs : texte (la réponse), traduction (la même réponse en français, ou null si la réponse est déjà en français), plateforme ("apple", "google" ou null selon le store de l'utilisateur), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
+Champs : texte (la réponse), traduction (la même réponse en français, ou null si la réponse est déjà en français), plateforme (le store de l'appareil que l'utilisateur utilise MAINTENANT ou veut utiliser : "google" s'il parle d'Android, d'un téléphone Samsung, Pixel, Xiaomi…, de Google Play ou d'un passage vers Android ; "apple" s'il parle d'iPhone, iPad, iOS ou App Store sans parler d'Android ; null si on ne sait pas), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
 FAQ :\n${faq.map((f) => `Q : ${f.question}\nR : ${f.reponse}`).join("\n")}`,
     `${input.note ? `Note : ${input.note}/5\n` : ""}${input.titre ? `Objet : ${input.titre}\n` : ""}Message :\n${input.texte.slice(0, 3000)}`,
   );

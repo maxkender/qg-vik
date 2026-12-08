@@ -173,7 +173,7 @@ async function classify(db: SupabaseClient, apps: App[]) {
 
 // ------------------------------------------------------------ 4. brouillons
 /** Version des brouillons : un brouillon plus ancien, pas encore envoyé, est réécrit (traduction, geste, J+14). */
-const DRAFT_VERSION = 2;
+const DRAFT_VERSION = 3;
 const REFUND_DELAY = 14 * DAY;
 type Motif = "geste" | "remboursement" | null;
 /** Remboursement ou débit contesté : réponse à J+14 avec le lien du store. Accès payé perdu (mail seulement) : on offre un code. */
@@ -184,8 +184,10 @@ const motifOf = (i: Item): Motif =>
 
 /** Le code offert à ce retour : celui déjà réservé pour lui s'il existe, sinon le prochain code libre du bon store. */
 async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "play", feedbackId: string) {
-  const { data: mine } = await db.from("promo_codes").select("code, url, store").eq("feedback_id", feedbackId).limit(1);
-  let row = mine?.[0];
+  const { data: mine } = await db.from("promo_codes").select("id, code, url, store, used_by").eq("feedback_id", feedbackId);
+  // Un code de l'agent pour le mauvais store (jamais envoyé) est remis en stock.
+  for (const c of (mine ?? []).filter((c) => c.store !== store && c.used_by === "agent")) await db.from("promo_codes").update({ used_at: null, used_by: null, feedback_id: null }).eq("id", c.id);
+  let row = (mine ?? []).find((c) => c.store === store || c.used_by !== "agent");
   for (let attempt = 0; !row && attempt < 3; attempt++) {
     const { data: free } = await db.from("promo_codes").select("id").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
     if (!free?.length) return null;
@@ -205,12 +207,14 @@ async function drafts(db: SupabaseClient, apps: App[]) {
     db.from("app_faq").select("app_slug, question, reponse").order("sort_order"),
     db.from("auto_send_settings").select("app_slug, categorie, auto_send_enabled"),
   ]);
+  // Un brouillon où un membre a lui-même ajouté un code n'est pas réécrit.
+  const { data: manual } = await db.from("promo_codes").select("feedback_id").not("feedback_id", "is", null).neq("used_by", "agent").limit(5000);
+  const manualCode = new Set((manual ?? []).map((m) => m.feedback_id as string));
   const byItem = new Map((existing ?? []).map((d) => [d.feedback_id as string, d]));
   // Tous les mails et tous les avis avec du texte ; les brouillons d'avant la version 2 sont réécrits.
   const todo = ((items ?? []) as Item[]).filter((i) => {
     const d = byItem.get(i.id);
-    // Un brouillon où un membre a déjà ajouté un code n'est pas réécrit.
-    return i.texte?.trim() && (!d || (d.statut === "brouillon" && (d.version as number) < DRAFT_VERSION && !/redeem/.test(d.texte as string)));
+    return i.texte?.trim() && (!d || (d.statut === "brouillon" && (d.version as number) < DRAFT_VERSION && !manualCode.has(i.id)));
   }).slice(0, 24);
   let written = 0, sent = 0;
   const one = async (item: Item) => {
