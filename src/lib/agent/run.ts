@@ -191,7 +191,7 @@ async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "pl
   for (let attempt = 0; !row && attempt < 3; attempt++) {
     const { data: free } = await db.from("promo_codes").select("id").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
     if (!free?.length) return null;
-    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: "agent", feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("code, url, store");
+    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: "agent", feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("id, code, url, store, used_by");
     row = taken?.[0];
   }
   if (!row) return null;
