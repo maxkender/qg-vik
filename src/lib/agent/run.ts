@@ -180,15 +180,19 @@ type Motif = "geste" | "remboursement" | null;
 const isRefund = (i: Item) => i.demande === "remboursement";
 
 /** Le code offert à ce retour : celui déjà réservé pour lui s'il existe, sinon le prochain code libre du bon store. */
-async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "play", feedbackId: string) {
-  const { data: mine } = await db.from("promo_codes").select("id, code, url, store, used_by").eq("feedback_id", feedbackId);
+async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "play", feedbackId: string, email: string | null) {
+  // Une même personne (plusieurs mails dans la conversation) ne reçoit qu'un seul code : on reprend le sien.
+  const { data: same } = email ? await db.from("feedback_items").select("id").eq("auteur_email", email).limit(50) : { data: null };
+  const { data: mine } = await db.from("promo_codes").select("id, code, url, store, used_by, feedback_id").in("feedback_id", [feedbackId, ...(same ?? []).map((r) => r.id as string)]);
   // Un code de l'agent pour le mauvais store (jamais envoyé) est remis en stock.
-  for (const c of (mine ?? []).filter((c) => c.store !== store && c.used_by === "agent")) await db.from("promo_codes").update({ used_at: null, used_by: null, feedback_id: null }).eq("id", c.id);
+  for (const c of (mine ?? []).filter((c) => c.feedback_id === feedbackId && c.store !== store && c.used_by === "agent")) await db.from("promo_codes").update({ used_at: null, used_by: null, feedback_id: null }).eq("id", c.id);
   let row = (mine ?? []).find((c) => c.store === store || c.used_by !== "agent");
+  // Ses autres codes de l'agent, en trop pour ce même retour, retournent en stock.
+  for (const c of (mine ?? []).filter((c) => c.feedback_id === feedbackId && c.used_by === "agent" && c.id !== row?.id)) await db.from("promo_codes").update({ used_at: null, used_by: null, feedback_id: null }).eq("id", c.id);
   for (let attempt = 0; !row && attempt < 3; attempt++) {
     const { data: free } = await db.from("promo_codes").select("id").eq("app_slug", app).eq("store", store).is("used_at", null).order("created_at").limit(1);
     if (!free?.length) return null;
-    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: "agent", feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("id, code, url, store, used_by");
+    const { data: taken } = await db.from("promo_codes").update({ used_at: new Date().toISOString(), used_by: "agent", feedback_id: feedbackId }).eq("id", free[0].id).is("used_at", null).select("id, code, url, store, used_by, feedback_id");
     row = taken?.[0];
   }
   if (!row) return null;
@@ -224,7 +228,7 @@ async function drafts(db: SupabaseClient, apps: App[]) {
       // Plus de code pour ce store : le brouillon sera réécrit au prochain passage, dès que le stock est refait.
       let version = DRAFT_VERSION;
       if (motif === "geste") {
-        const code = await codeFor(db, app.slug, d.plateforme === "google" ? "play" : "app_store", item.id);
+        const code = await codeFor(db, app.slug, d.plateforme === "google" ? "play" : "app_store", item.id, item.auteur_email);
         if (code) texte = `${texte.trimEnd()}\n\n${code}`;
         else version = DRAFT_VERSION - 1;
       } else {
