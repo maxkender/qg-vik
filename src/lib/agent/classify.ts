@@ -35,11 +35,14 @@ export const Draft = z.object({
   texte: text(2500),
   /** La réponse en français, pour la relire ; null si elle est déjà en français. */
   traduction: nullable(text(2500)),
-  /** Le store de l'utilisateur, s'il le dit ou si on le devine. */
+  /** Le store de l'appareil que l'utilisateur utilise maintenant, s'il le dit ou si on le devine. */
   plateforme: nullable(z.enum(["apple", "google"])),
+  /** Vrai seulement si on offre un code (mail uniquement, cas graves : voir la consigne). */
+  geste: z.boolean().optional().transform((v) => v ?? false),
   sur: z.number().min(0).max(1),
 });
 export const REFUND_LINKS = { apple: "https://reportaproblem.apple.com", google: "https://support.google.com/googleplay/answer/2479637" };
+export const CANCEL_LINKS = { apple: "https://apps.apple.com/account/subscriptions", google: "https://play.google.com/store/account/subscriptions" };
 
 const APPS = (apps: { slug: string; name: string }[]) => apps.map((a) => `${a.slug} (${a.name})`).join(", ");
 
@@ -69,21 +72,27 @@ attend_reponse (true seulement si une personne attend une réponse de Max), resu
 }
 
 /** motif « geste » : on offre un code d'accès gratuit, ajouté sous la réponse. « remboursement » : on renvoie vers Apple ou Google. */
-export function draftReply(input: { app: string; canal: "gmail" | "app_store" | "play"; langue: string; titre: string | null; texte: string; note: number | null; motif: "geste" | "remboursement" | null }, faq: { question: string; reponse: string }[]) {
-  const motif =
-    input.motif === "remboursement"
-      ? `C'est une demande de remboursement ou un débit contesté. Nous ne pouvons pas rembourser nous-mêmes : explique, avec empathie, que le remboursement se demande directement au store. Donne le lien Apple ${REFUND_LINKS.apple} et/ou le lien Google Play ${REFUND_LINKS.google} (les deux si tu ne sais pas quel store il utilise).`
-      : input.motif === "geste"
-        ? "L'utilisateur n'arrive pas à accéder à ce qu'il a payé. On fait un geste : dis-lui que nous lui offrons un code d'accès gratuit pour son appareil actuel, qui figure juste en dessous, et comment l'utiliser (ouvrir le lien depuis ce téléphone). Un abonnement ne passe pas d'Apple à Google : s'il change d'appareil, le code est pour le nouveau. N'écris pas de code toi-même."
-        : "";
+/**
+ * La réponse du support. Les règles, dans l'ordre :
+ * - remboursement ou débit contesté : on renvoie vers Apple ou Google (la réponse part à J+14) ;
+ * - annulation (essai ou abonnement) : la marche à suivre dans les réglages du store, avec le lien ;
+ * - code offert (`geste`) : mail seulement, et seulement si l'utilisateur a déjà payé ET a un problème grave qui l'empêche d'en profiter,
+ *   ou change d'appareil / transfère son compte. Jamais pour une annulation, un essai gratuit, un remboursement, une question, un avis.
+ */
+export function draftReply(input: { app: string; canal: "gmail" | "app_store" | "play"; langue: string; titre: string | null; texte: string; note: number | null; remboursement: boolean }, faq: { question: string; reponse: string }[]) {
+  const mail = input.canal === "gmail";
   return llmJson(
     Draft,
     `Tu écris la réponse du support de l'app ${input.app} (Vik Studios) à un utilisateur. Réponds dans la langue du message (${input.langue}).
-Appuie-toi uniquement sur cette FAQ ; si elle ne répond pas, dis que l'équipe regarde et demande les détails utiles. Ne promets jamais un remboursement : il passe par Apple ou Google.
-${input.canal === "gmail" ? "Format : un mail court, poli, signé « L'équipe " + input.app + " »." : "Format : une réponse publique à un avis, 3 phrases au plus, sans donnée personnelle."}
-${motif}
-${input.canal === "gmail" ? "" : "Ne mets jamais de code promo dans une réponse publique."}
-Champs : texte (la réponse), traduction (la même réponse en français, ou null si la réponse est déjà en français), plateforme (le store de l'appareil que l'utilisateur utilise MAINTENANT ou veut utiliser : "google" s'il parle d'Android, d'un téléphone Samsung, Pixel, Xiaomi…, de Google Play ou d'un passage vers Android ; "apple" s'il parle d'iPhone, iPad, iOS ou App Store sans parler d'Android ; null si on ne sait pas), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
+${mail ? `Format : un mail court, clair, poli, signé « L'équipe ${input.app} ».` : "Format : une réponse publique à un avis, 3 phrases au plus, sans donnée personnelle, sans code promo."}
+Réfléchis d'abord à ce que veut vraiment l'utilisateur, puis applique la règle qui correspond :
+
+1. Remboursement, ou débit qu'il conteste${input.remboursement ? " (C'EST LE CAS ICI)" : ""} : nous ne pouvons pas rembourser nous-mêmes. Explique avec empathie que le remboursement se demande directement au store : Apple ${REFUND_LINKS.apple} ; Google Play ${REFUND_LINKS.google}. Donne seulement le lien de son store si on le sait, sinon les deux. Pas de code.
+2. Annuler un essai gratuit ou un abonnement, ou éviter d'être prélevé : supprimer l'app ou le compte n'annule rien. Donne la marche à suivre de son store : iPhone : Réglages > son nom > Abonnements > ${input.app} > Annuler, ou ${CANCEL_LINKS.apple} ; Android : Google Play > photo de profil > Paiements et abonnements > Abonnements > ${input.app} > Résilier, ou ${CANCEL_LINKS.google}. Seulement celui de son store si on le sait, sinon les deux. Pas de code.
+3. ${mail ? `Code offert (geste = true) UNIQUEMENT si l'utilisateur a DÉJÀ PAYÉ (abonnement actif, achat) ET : soit un problème grave l'empêche d'utiliser ce qu'il a payé (accès premium perdu, restauration des achats impossible, app inutilisable), soit il change d'appareil ou transfère son compte (par exemple d'iPhone vers Android). Alors dis-lui que nous lui offrons un code d'accès pour son appareil actuel, juste en dessous, à ouvrir depuis ce téléphone ; n'écris pas de code toi-même. Dans tous les autres cas (annulation, essai gratuit, remboursement, question, bug mineur, demande de fonctionnalité), geste = false et ne parle d'aucun code.` : "Jamais de code promo : geste = false."}
+4. Sinon : appuie-toi sur la FAQ ; si elle ne répond pas, dis que l'équipe regarde et demande les détails utiles (modèle du téléphone, e-mail du compte). Ne promets jamais un remboursement.
+
+Champs : texte (la réponse), traduction (la même réponse en français, ou null si elle est déjà en français), plateforme (le store de l'appareil qu'il utilise MAINTENANT ou veut utiliser : "google" s'il parle d'Android, Samsung, Pixel, Xiaomi, Google Play ou d'un passage vers Android ; "apple" s'il parle d'iPhone, iPad, iOS ou App Store sans parler d'Android ; null si on ne sait pas), geste (voir la règle 3), sur (0 à 1 : ta certitude que cette réponse est juste et suffisante).
 FAQ :\n${faq.map((f) => `Q : ${f.question}\nR : ${f.reponse}`).join("\n")}`,
     `${input.note ? `Note : ${input.note}/5\n` : ""}${input.titre ? `Objet : ${input.titre}\n` : ""}Message :\n${input.texte.slice(0, 3000)}`,
   );

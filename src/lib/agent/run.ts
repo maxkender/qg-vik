@@ -173,14 +173,11 @@ async function classify(db: SupabaseClient, apps: App[]) {
 
 // ------------------------------------------------------------ 4. brouillons
 /** Version des brouillons : un brouillon plus ancien, pas encore envoyé, est réécrit (traduction, geste, J+14). */
-const DRAFT_VERSION = 3;
+const DRAFT_VERSION = 4;
 const REFUND_DELAY = 14 * DAY;
 type Motif = "geste" | "remboursement" | null;
-/** Remboursement ou débit contesté : réponse à J+14 avec le lien du store. Accès payé perdu (mail seulement) : on offre un code. */
-const motifOf = (i: Item): Motif =>
-  i.demande === "remboursement" ? "remboursement"
-  : i.source === "mail" && (i.demande === "restaurer" || i.touche === "connexion" || i.touche === "paiement" || (i.categorie === "abonnement_remboursement" && i.demande !== "annuler")) ? "geste"
-  : null;
+/** Remboursement ou débit contesté : réponse à J+14 avec le lien du store. Le code offert, lui, est décidé avec la réponse (cas graves seulement). */
+const isRefund = (i: Item) => i.demande === "remboursement";
 
 /** Le code offert à ce retour : celui déjà réservé pour lui s'il existe, sinon le prochain code libre du bon store. */
 async function codeFor(db: SupabaseClient, app: string, store: "app_store" | "play", feedbackId: string) {
@@ -221,8 +218,8 @@ async function drafts(db: SupabaseClient, apps: App[]) {
     try {
       const canal = item.source === "mail" ? "gmail" : (item.source as "app_store" | "play");
       const app = apps.find((a) => a.slug === item.app_slug)!;
-      const motif = motifOf(item);
-      const d = await draftReply({ app: app.name, canal, langue: item.langue ?? "en", titre: item.titre, texte: item.texte!, note: item.note, motif }, (faq ?? []).filter((f) => !f.app_slug || f.app_slug === app.slug));
+      const d = await draftReply({ app: app.name, canal, langue: item.langue ?? "en", titre: item.titre, texte: item.texte!, note: item.note, remboursement: isRefund(item) }, (faq ?? []).filter((f) => !f.app_slug || f.app_slug === app.slug));
+      const motif: Motif = isRefund(item) ? "remboursement" : canal === "gmail" && d.geste ? "geste" : null;
       let texte = d.texte;
       // Plus de code pour ce store : le brouillon sera réécrit au prochain passage, dès que le stock est refait.
       let version = DRAFT_VERSION;
@@ -230,6 +227,9 @@ async function drafts(db: SupabaseClient, apps: App[]) {
         const code = await codeFor(db, app.slug, d.plateforme === "google" ? "play" : "app_store", item.id);
         if (code) texte = `${texte.trimEnd()}\n\n${code}`;
         else version = DRAFT_VERSION - 1;
+      } else {
+        // Plus de geste : un code que l'agent avait réservé (jamais envoyé) retourne en stock.
+        await db.from("promo_codes").update({ used_at: null, used_by: null, feedback_id: null }).eq("feedback_id", item.id).eq("used_by", "agent");
       }
       const old = byItem.get(item.id);
       const kind = canal === "gmail" && !old ? autoPossible({ categorie: item.categorie, demande: item.demande, agressif: item.agressif, confiance: item.confiance ?? 0 }, d.sur) : null;
