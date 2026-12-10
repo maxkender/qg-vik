@@ -106,7 +106,7 @@ export function DevView() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <ViewHeader title="Développement">
-        <button type="button" onClick={() => void scanAll()} disabled={Boolean(scanning)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-60">
+        <button type="button" onClick={() => void scanAll()} disabled={Boolean(scanning) || !apps.length} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-60">
           <RefreshCw className={cn("size-3.5", scanning && "animate-spin")} aria-hidden /> {scanning ? `Analyse de ${scanning}…` : "Tout analyser"}
         </button>
         <button type="button" onClick={() => setCreating(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13.5px] font-semibold text-background">
