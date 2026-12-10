@@ -36,24 +36,28 @@ const Draft = z.object({
 /** Rédige l'entrée de privacy.json, sur le modèle de celle d'une app déjà en ligne. */
 export async function draftSite(db: SupabaseClient, slug: string, notes?: string) {
   const [{ data: app }, { data: project }, { data: settings }, model] = await Promise.all([
-    db.from("apps").select("name").eq("slug", slug).single(),
+    db.from("apps").select("name, asc_app_id").eq("slug", slug).single(),
     db.from("dev_projects").select("spec, idee, fonctionnalites, monetisation").eq("app_slug", slug).maybeSingle(),
     db.from("dev_app_settings").select("pitch, scan").eq("app_slug", slug).maybeSingle(),
     fetch(`https://raw.githubusercontent.com/${SITE_REPO}/main/src/data/privacy.json`, { cache: "no-store" }).then((r) => r.json() as Promise<Record<string, SiteEntry>>).catch(() => null),
   ]);
   if (!app) throw new Error("App inconnue.");
-  const example = model?.bovary ?? model?.atala ?? Object.values(model ?? {}).find((e) => e.terms);
+  const existing = model?.[siteSlug(slug)];
+  const store = app.asc_app_id ? await fetch(`https://itunes.apple.com/lookup?id=${app.asc_app_id}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ results?: { description?: string }[] }>).then((r) => r.results?.[0]?.description ?? null).catch(() => null) : null;
+  const example = Object.entries(model ?? {}).find(([k, e]) => k !== siteSlug(slug) && e.terms && e.support)?.[1] ?? model?.bovary;
   const signals = (settings?.scan as { checks?: Record<string, { ok: boolean | null; detail: string }> } | null)?.checks ?? {};
   const facts = [
     project?.spec ? `Fiche produit : ${JSON.stringify(project.spec).slice(0, 4000)}` : null,
     project?.idee ? `Idée : ${project.idee}` : null,
     project?.monetisation ? `Abonnement : ${JSON.stringify(project.monetisation)}` : null,
     settings?.pitch ? `Ce que fait l'app : ${settings.pitch}` : null,
+    store ? `Description App Store : ${store.slice(0, 3000)}` : null,
+    existing ? `Pages actuelles de l'app sur le site (à mettre à jour, garder ce qui reste vrai) : ${JSON.stringify(existing).slice(0, 8000)}` : null,
     signals.code_siwa?.detail ? `Connexion : ${signals.code_siwa.detail}` : null,
     signals.code_att?.detail ? `Suivi publicitaire : ${signals.code_att.detail}` : null,
     notes?.trim() ? `Précisions de l'équipe : ${notes.trim()}` : null,
   ].filter(Boolean).join("\n");
-  if (!facts) throw new Error("Décris d'abord l'app (champ « Ce que fait l'app » dans Réglages, ou une fiche produit).");
+  if (!facts) throw new Error("Décris d'abord l'app (champ en haut de « Stores & site »).");
 
   const d = await llmJson(
     Draft,
