@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronLeft, Copy, ExternalLink, Lock, Minus, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, ExternalLink, Minus, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
@@ -14,38 +14,28 @@ import { Identity } from "@/components/dev/identity";
 import { Project } from "@/components/dev/project";
 import { Reviews } from "@/components/dev/reviews";
 import { Screens } from "@/components/dev/screens";
+import { SitePages } from "@/components/dev/site";
+import { NextVersion } from "@/components/dev/version";
 import { useMe } from "@/components/session-provider";
+import { ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
 import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
 import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const TABS = [["projet", "Projet"], ["checklist", "Checklist"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["identite", "Identité"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
+const TABS = [["lancement", "Lancement"], ["version", "Prochaine version"], ["validation", "Validation Apple"], ["stores", "Stores & site"], ["identite", "Identité"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
-const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
-const since = (iso: string) => {
-  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  return m < 60 ? `il y a ${Math.max(1, m)} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${shortDate(iso.slice(0, 10))}`;
-};
-async function post<T>(body: unknown): Promise<T & { error?: string }> {
-  return fetch("/api/dev", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "Réseau indisponible." }));
-}
-const ensureSettings = (slug: string, s: DevAppSettings | undefined, patch: Partial<DevAppSettings>) =>
-  s ? devSettingsStore.update(slug, patch) : devSettingsStore.insert({ app_slug: slug, repo: null, pitch: null, locales: [], auto_fiche: false, auto_rejets: false, scan: null, scan_at: null, scan_error: null, updated_at: new Date().toISOString(), ...patch });
-
-/** Désactivé pour l'instant : l'automatique est construit mais coupé. */
-const Locked = ({ label }: { label: string }) => (
-  <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-muted-foreground"><Lock className="size-3.5" aria-hidden /> {label} <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold">désactivé</span></span>
-);
-
+/** Les anciens noms d'onglets, pour les liens déjà partagés. */
+const OLD: Record<string, Tab> = { projet: "lancement", checklist: "validation", rejets: "validation", fiche: "stores", captures: "stores" };
 export function DevAppView() {
   const { slug } = useParams<{ slug: string }>();
   const params = useSearchParams();
   const router = useRouter();
   const hasProject = useRows(devProjectsStore).some((p) => p.app_slug === slug);
-  const tabs = TABS.filter(([k]) => k !== "projet" || hasProject);
-  const tab = (tabs.find(([k]) => k === params.get("onglet"))?.[0] ?? (hasProject ? "projet" : "checklist")) as Tab;
+  const tabs = TABS.filter(([k]) => k !== "lancement" || hasProject);
+  const asked = params.get("onglet") ?? "";
+  const tab = (tabs.find(([k]) => k === (OLD[asked] ?? asked))?.[0] ?? (hasProject ? "lancement" : "version")) as Tab;
   const app = useRows(appsStore).find((a) => a.slug === slug);
   const settings = useRows(devSettingsStore).find((s) => s.app_slug === slug);
   const rejections = useRows(devRejectionsStore).filter((r) => r.app_slug === slug);
@@ -78,19 +68,18 @@ export function DevAppView() {
       <nav className="mb-3 flex gap-1 overflow-x-auto px-4 md:px-6" aria-label="Onglets">
         {tabs.map(([k, label]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => router.replace(`/developpement/${slug}?onglet=${k}`, { scroll: false })} className={cn("h-8 shrink-0 rounded-lg px-3 text-[13px] font-medium transition-colors duration-100", tab === k ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
-            {label}{k === "rejets" && open > 0 && <span className="num ml-1.5 rounded bg-bad px-1 text-[11px] text-white">{open}</span>}
+            {label}{k === "validation" && open > 0 && <span className="num ml-1.5 rounded bg-bad px-1 text-[11px] text-white">{open}</span>}
           </button>
         ))}
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
-        {tab === "checklist" && <Checklist slug={slug} settings={settings} />}
-        {tab === "projet" && <Project app={app} settings={settings} />}
+        {tab === "lancement" && <Project app={app} settings={settings} />}
+        {tab === "version" && <NextVersion app={app} settings={settings} />}
+        {tab === "validation" && <><Checklist slug={slug} settings={settings} /><Rejections slug={slug} /></>}
+        {tab === "stores" && <><Listing slug={slug} name={app.name} settings={settings} /><SitePages app={app} settings={settings} /><Screens app={app} /></>}
         {tab === "avis" && <Reviews app={app} settings={settings} />}
         {tab === "concurrents" && <CompetitorsView appSlug={slug} />}
         {tab === "identite" && <Identity app={app} settings={settings} />}
-        {tab === "fiche" && <Listing slug={slug} name={app.name} settings={settings} />}
-        {tab === "captures" && <Screens app={app} />}
-        {tab === "rejets" && <Rejections slug={slug} />}
         {tab === "reglages" && <Settings slug={slug} settings={settings} repoUrl={app.repo_url} />}
       </div>
     </div>
@@ -215,7 +204,7 @@ function Listing({ slug, name, settings }: { slug: string; name: string; setting
   }
   return (
     <>
-      <Panel title="Ce que fait l'app" caption="La base de la fiche. Laisse vide pour partir de la description actuelle sur l'App Store.">
+      <Panel title="Fiches App Store et Google Play" caption="Décris l'app, choisis les langues : le QG rédige les deux fiches. Laisse vide pour partir de la description actuelle sur l'App Store.">
         <textarea key={settings?.updated_at ?? "new"} defaultValue={settings?.pitch ?? ""} rows={4} aria-label="Ce que fait l'app" placeholder={`${name} aide… Les fonctionnalités clés, à qui elle s'adresse, l'abonnement…`} onBlur={(e) => e.target.value !== (settings?.pitch ?? "") && void ensureSettings(slug, settings, { pitch: e.target.value })} className={cn(field, "w-full py-2")} />
         <div className="mt-3 flex flex-wrap gap-1.5">
           {[...new Set([...LOCALES, ...live])].map((l) => (
@@ -233,11 +222,12 @@ function Listing({ slug, name, settings }: { slug: string; name: string; setting
 }
 
 function ListingCard({ listing }: { listing: DevListing }) {
-  const fields: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 12]];
+  const fields: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 12], ["play_courte", "Google Play · description courte", 2], ["play_longue", "Google Play · description longue", 12]];
   return (
     <Panel title={<span className="num">{listing.locale}</span>} caption={`Rédigée ${since(listing.updated_at)}`}>
       <div className="grid gap-3">
         {fields.map(([k, label, rows]) => {
+          if (k.startsWith("play_") && listing[k] == null) return null;
           const value = listing[k] ?? "";
           const over = value.length > LIMITS[k];
           return (

@@ -1,6 +1,6 @@
 "use client";
 
-import type { DevAppCheck, DevAppSettings, DevCheckItem, DevListing, Competitor, DevBrand, DevIcon, DevProject, DevRejection } from "@/lib/dev/types";
+import type { DevAppCheck, DevAppSettings, DevCheckItem, DevListing, Competitor, DevBrand, DevIcon, DevProject, DevRejection, DevChange, DevRelease, DevWeb } from "@/lib/dev/types";
 import type { AppFaq, AppTodo, FeedbackItem, FeedbackTopic, MailDigestItem, MailPref, ReplyDraft, SyncStateRow } from "@/lib/agent/types";
 import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
@@ -73,3 +73,6 @@ export const devBrandStore = new TableStore<DevBrand>("dev_brand", "app_slug");
 export const devIconsStore = new TableStore<DevIcon>("dev_icons", "id");
 export const devProjectsStore = new TableStore<DevProject>("dev_projects", "app_slug");
 export const competitorsStore = new TableStore<Competitor>("competitors", "id");
+export const devChangesStore = new TableStore<DevChange>("dev_changes", "id");
+export const devReleasesStore = new TableStore<DevRelease>("dev_releases", "id");
+export const devWebStore = new TableStore<DevWeb>("dev_web", "app_slug");

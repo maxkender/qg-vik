@@ -17,6 +17,9 @@ export type Scan = {
   asc?: { app_id: string; version: string | null; etat: string | null; versions: { version: string; etat: string; date: string }[]; locales: AscLocale[]; privacy_url: string | null; erreur?: string };
 };
 
+/** Le nom de l'app sur vikstudios.com quand il diffère de celui du QG. */
+export const SITE_SLUG: Record<string, string> = { unswap: "unswipe", nutria: "calyra" };
+
 export const githubReady = () => Boolean(process.env.GITHUB_TOKEN);
 
 /** Les motifs cherchés dans le code (Swift, React Native, Expo, Flutter). */
@@ -28,7 +31,16 @@ const CODE: Record<string, { label: string; re: RegExp; file?: RegExp }> = {
   code_support: { label: "lien support", re: /support@vikstudios\.com|mailto:support|support@[a-z0-9-]+\.(com|app|io)/i },
   code_legal: { label: "CGU et confidentialité", re: /(terms|cgu|eula)[^\n]{0,120}(privacy|confidentialit)|(privacy|confidentialit)[^\n]{0,120}(terms|cgu|eula)/i },
   code_privacy_manifest: { label: "PrivacyInfo.xcprivacy", re: /$^/, file: /PrivacyInfo\.xcprivacy$/ },
+  code_delete: { label: "suppression du compte", re: /deleteAccount|delete_account|deleteUser|delete account|supprimer (mon|le) compte|Supprimer le compte|Delete Account/i },
   code_i18n: { label: "traductions", re: /$^/, file: /\.lproj\/|Localizable\.(strings|xcstrings)$|\/(locales|i18n|translations|l10n)\/|\.arb$/ },
+};
+/** Signaux lus dans le code pour les règles conditionnelles (connexion Apple, ATT). */
+const SIGNALS: Record<string, RegExp> = {
+  social: /GoogleSignIn|GIDSignIn|signInWithGoogle|@react-native-google-signin|google_sign_in|FBSDKLoginKit|LoginManager\(\)|flutter_facebook_auth/,
+  siwa: /ASAuthorizationAppleIDProvider|expo-apple-authentication|SignInWithAppleButton|sign_in_with_apple|AppleAuthentication/,
+  login: /signIn|sign_in|createUser|signUp|auth\.|Auth\.auth\(\)|supabase\.auth|firebase\/auth|FirebaseAuth/,
+  att: /requestTrackingAuthorization|expo-tracking-transparency|AppTrackingTransparency|requestTrackingPermissions/,
+  tracking: /FBSDKCoreKit|react-native-fbsdk|AppsFlyerLib|react-native-appsflyer|AdjustSdk|react-native-adjust|TikTokBusinessSDK|Branch\.getInstance|GoogleMobileAds|react-native-google-mobile-ads/,
 };
 const SOURCE = /\.(swift|m|mm|ts|tsx|js|jsx|dart|kt|java|json|plist|strings|xcstrings)$/;
 const SKIP = /(^|\/)(node_modules|Pods|build|dist|\.next|\.expo|ios\/Pods|android\/build|vendor|\.git)\//;
@@ -60,9 +72,12 @@ async function scanCode(repo: string, checks: Record<string, Check>): Promise<Sc
     if (hit) found[key] = hit.path;
   }
   const files = paths.filter((f) => SOURCE.test(f.path) && (f.size ?? 0) < 300_000).slice(0, 500);
-  for (let i = 0; i < files.length && Object.keys(found).length < Object.keys(CODE).length; i += 20) {
+  const signals: Record<string, string> = {};
+  const total = Object.keys(CODE).length + Object.keys(SIGNALS).length;
+  for (let i = 0; i < files.length && Object.keys(found).length + Object.keys(signals).length < total; i += 20) {
     const texts = await Promise.all(files.slice(i, i + 20).map((f) => gh<string>(`/repos/${repo}/git/blobs/${f.sha}`, true).catch(() => "")));
     texts.forEach((text, j) => {
+      for (const [key, re] of Object.entries(SIGNALS)) if (!signals[key] && re.test(text)) signals[key] = files[i + j].path;
       for (const [key, c] of Object.entries(CODE)) {
         if (found[key] || c.file) continue;
         const m = c.re.exec(text);
@@ -71,6 +86,9 @@ async function scanCode(repo: string, checks: Record<string, Check>): Promise<Sc
     });
   }
   for (const [key, c] of Object.entries(CODE)) checks[key] = found[key] ? { ok: true, detail: found[key] } : { ok: false, detail: `${c.label} introuvable dans ${repo}` };
+  if (!signals.login && !found.code_delete) checks.code_delete = { ok: null, detail: "pas de création de compte trouvée : sans doute pas concerné" };
+  checks.code_siwa = !signals.social ? { ok: true, detail: "pas de connexion Google ou Facebook : pas obligatoire" } : signals.siwa ? { ok: true, detail: signals.siwa } : { ok: false, detail: `connexion Google/Facebook dans ${signals.social}, mais pas de connexion Apple` };
+  checks.code_att = signals.tracking && !signals.att ? { ok: false, detail: `SDK de suivi dans ${signals.tracking}, sans demande ATT` } : signals.att && !signals.tracking ? { ok: null, detail: `demande ATT dans ${signals.att} : vérifie qu'il y a bien du suivi publicitaire` } : { ok: true, detail: signals.att ? `ATT dans ${signals.att}` : "pas de SDK de suivi publicitaire" };
   return { repo, fichiers: files.length };
 }
 
@@ -96,6 +114,11 @@ async function scanAsc(appId: string, account: string, checks: Record<string, Ch
   const few = locales.filter((l) => l.captures < 3);
   checks.asc_captures = locales.length ? { ok: !few.length, detail: few.length ? `moins de 3 captures : ${few.map((l) => l.locale).join(", ")}` : "au moins 3 captures partout" } : { ok: false, detail: "aucune capture" };
   checks.asc_urls = { ok: Boolean(privacy) && locales.every((l) => l.support_url), detail: [privacy ? null : "URL de confidentialité manquante", locales.some((l) => !l.support_url) ? "URL de support manquante" : null].filter(Boolean).join(" · ") || "support et confidentialité renseignés" };
+  if (current) {
+    const detail = await ascGet<{ data: { attributes: { contactEmail: string | null; notes: string | null; demoAccountRequired: boolean | null; demoAccountName: string | null } } | null }>(`/appStoreVersions/${current.id}/appStoreReviewDetail`, account).catch(() => ({ data: null }));
+    const a = detail.data?.attributes;
+    checks.asc_review = !a ? { ok: false, detail: "aucune info pour la review" } : { ok: Boolean(a.contactEmail && a.notes && (!a.demoAccountRequired || a.demoAccountName)), detail: [a.contactEmail ? null : "contact manquant", a.notes ? null : "notes pour la review vides", a.demoAccountRequired && !a.demoAccountName ? "compte de démo manquant" : null].filter(Boolean).join(" · ") || "contact, notes et démo renseignés" };
+  }
   const live = list.find((v) => v.etat === "READY_FOR_SALE" || v.etat === "READY_FOR_DISTRIBUTION");
   checks.asc_live = { ok: Boolean(live), detail: live ? `version ${live.version} en ligne` : "aucune version en ligne" };
   return { app_id: appId, version: current?.version ?? null, etat: current?.etat ?? null, versions: list.slice(0, 5).map(({ version, etat, date }) => ({ version, etat, date })), locales, privacy_url: privacy };
@@ -112,12 +135,13 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
 
   // Le code
   const repo = repoOf(settings?.repo ?? app.repo_url);
-  if (!repo) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "dépôt GitHub non renseigné" };
-  else if (!githubReady()) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "GitHub non branché (GITHUB_TOKEN)" };
+  const codeKeys = [...Object.keys(CODE), "code_siwa", "code_att"];
+  if (!repo) for (const k of codeKeys) checks[k] = { ok: null, detail: "dépôt GitHub non renseigné" };
+  else if (!githubReady()) for (const k of codeKeys) checks[k] = { ok: null, detail: "GitHub non branché (GITHUB_TOKEN)" };
   else scan.code = await scanCode(repo, checks).catch((e) => { for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e) }; return { repo, fichiers: 0, erreur: String(e) }; });
 
   // App Store Connect
-  const ascKeys = ["asc_fiche", "asc_captures", "asc_urls", "asc_live"];
+  const ascKeys = ["asc_fiche", "asc_captures", "asc_urls", "asc_live", "asc_review"];
   if (!ascReady()) ascKeys.forEach((k) => (checks[k] = { ok: null, detail: "App Store Connect non branché" }));
   else {
     const all = await ascApps().catch(() => []);
@@ -137,6 +161,11 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
   ]);
   checks.qg_support = { ok: (retours ?? 0) > 0, detail: retours ? `${retours} mails ou avis lus sur 60 jours` : "aucun mail ni avis lu par l'agent sur 60 jours" };
   checks.qg_codes = { ok: (apple ?? 0) > 0 && (play ?? 0) > 0, detail: `App Store : ${apple ?? 0} · Google Play : ${play ?? 0}` };
+
+  // Les pages sur vikstudios.com
+  const site = SITE_SLUG[slug] ?? slug;
+  const pages = await Promise.all(["", "/terms", "/support"].map((p) => fetch(`https://vikstudios.com/${site}${p}`, { method: "HEAD", cache: "no-store", redirect: "follow" }).then((r) => r.ok).catch(() => false)));
+  checks.site_pages = { ok: pages.every(Boolean), detail: pages.every(Boolean) ? `vikstudios.com/${site} · /terms · /support` : `manquant : ${["confidentialité", "CGU", "support"].filter((_, i) => !pages[i]).join(", ")} (vikstudios.com/${site})` };
 
   await db.from("dev_app_settings").upsert({ app_slug: slug, scan, scan_at: new Date().toISOString(), scan_error: null, updated_at: new Date().toISOString() }, { onConflict: "app_slug" });
   return scan;

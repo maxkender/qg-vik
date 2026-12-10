@@ -148,7 +148,7 @@ export function Project({ app, settings }: { app: AppRow; settings: DevAppSettin
             <Step n={2} done={icons.length > 0} title="Identité visuelle" action={<Link href={`/developpement/${app.slug}?onglet=identite`} className={linkBtn}>{chosen ? "Voir" : "Générer"}</Link>}>
               {chosen ? <span className="flex items-center gap-2"><Thumb url={chosen.url} />{icons.length} icône{icons.length > 1 ? "s" : ""}</span> : "Icône, palette, noms."}
             </Step>
-            <Step n={3} done={listings.length > 0} title="Fiche App Store" action={<Link href={`/developpement/${app.slug}?onglet=fiche`} className={linkBtn}>Voir</Link>}>
+            <Step n={3} done={listings.length > 0} title="Fiches App Store et Google Play" action={<Link href={`/developpement/${app.slug}?onglet=stores`} className={linkBtn}>Voir</Link>}>
               {listings.length ? `${listings.length} langue${listings.length > 1 ? "s" : ""} : ${listings.map((l) => l.locale).join(", ")}` : "Pas encore écrite."}
             </Step>
             <Step n={4} done={Boolean(settings?.repo)} title="Dépôt du code" action={settings?.repo ? <a href={`https://github.com/${settings.repo}`} target="_blank" rel="noreferrer" className={linkBtn}>{settings.repo.split("/")[1]} <ExternalLink className="size-3" aria-hidden /></a> : <Locked label="Créer depuis le modèle" />}>
@@ -178,7 +178,7 @@ export function Project({ app, settings }: { app: AppRow; settings: DevAppSettin
                 <p className="mt-1">Puis la clé dans Vercel : <button type="button" onClick={() => copy(`REVENUECAT_KEY_${app.slug.toUpperCase()}`)} className="num text-foreground underline underline-offset-2">REVENUECAT_KEY_{app.slug.toUpperCase()}</button></p>
               </Step>
             )}
-            <Step n={7} done={null} title="Checklist avant soumission" action={<Link href={`/developpement/${app.slug}?onglet=checklist`} className={linkBtn}>Voir</Link>}>Le QG vérifie le code et App Store Connect.</Step>
+            <Step n={7} done={null} title="Validation Apple" action={<Link href={`/developpement/${app.slug}?onglet=validation`} className={linkBtn}>Voir</Link>}>Le QG vérifie le code et App Store Connect.</Step>
           </ol>
         </Panel>
       </div>

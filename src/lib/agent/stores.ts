@@ -16,8 +16,8 @@ function jwt(header: object, payload: object, key: string, alg: "ES256" | "RS256
   const sig = alg === "ES256" ? signer.sign({ key: pem(key), dsaEncoding: "ieee-p1363" }) : signer.sign(pem(key));
   return `${data}.${sig.toString("base64url")}`;
 }
-async function call<T>(label: string, url: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, { method: body ? "POST" : "GET", cache: "no-store", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+async function call<T>(label: string, url: string, token: string, body?: unknown, verb?: "POST" | "PATCH" | "DELETE"): Promise<T> {
+  const res = await fetch(url, { method: verb ?? (body ? "POST" : "GET"), cache: "no-store", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok) throw new Error(`${label} : réponse ${res.status} (${(await res.text()).slice(0, 160)})`);
   return (res.status === 204 ? {} : await res.json()) as T;
 }
@@ -39,6 +39,10 @@ const ASC = "https://api.appstoreconnect.apple.com/v1";
 /** Toutes les apps de tous les comptes branchés : identifiant App Store Connect, bundle id, et le compte qui la voit. */
 /** Lecture App Store Connect (GET seulement), avec le compte qui voit l'app. */
 export const ascGet = <T>(path: string, account = "") => call<T>("App Store Connect", path.startsWith("http") ? path : `${ASC}${path}`, ascToken(account));
+/**
+ * Écriture App Store Connect : utilisée seulement par l'envoi d'une version en review, sur un clic d'un membre.
+ */
+export const ascSend = <T>(verb: "POST" | "PATCH" | "DELETE", path: string, body: unknown, account = "") => call<T>("App Store Connect", `${ASC}${path}`, ascToken(account), body, verb);
 export async function ascApps(): Promise<{ id: string; bundleId: string; name: string; account: string }[]> {
   const out: { id: string; bundleId: string; name: string; account: string }[] = [];
   for (const x of ascAccounts()) {

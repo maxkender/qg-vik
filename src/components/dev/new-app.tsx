@@ -83,7 +83,7 @@ export function NewApp() {
         else toast(`${name.trim()} est prête`, { description: r.echecs ? `${r.echecs} élément(s) à relancer.` : "Spec, fiche App Store et identité générées." });
         void devProjectsStore.load();
       }).catch(() => toast.error("Réseau indisponible."));
-    router.push(`/developpement/${slug}?onglet=projet`);
+    router.push(`/developpement/${slug}?onglet=lancement`);
   }
 
   return (
