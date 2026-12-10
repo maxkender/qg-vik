@@ -42,12 +42,22 @@ export type StoreData = Awaited<ReturnType<typeof storeData>>;
 
 const s = (max: number) => z.string().trim().transform((v) => v.slice(0, max));
 const list = (max: number, n: number) => z.array(s(max)).nullish().transform((a) => (a ?? []).slice(0, n));
-const num = z.union([z.number(), z.string()]).nullish().transform((v) => { const n = typeof v === "string" ? Number(v.replace(/[^\d.]/g, "")) : v; return n != null && Number.isFinite(n) ? n : null; });
+/** Un nombre propre : 12000, "12000", "12k", "1.5M". Une fourchette ou une phrase donne null (jamais de chiffres collés). */
+const parseNum = (v: unknown): number | null => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const m = /^\s*\$?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*\$?\s*$/.exec(v.replace(/[\s\u202f](?=\d{3}\b)/g, ""));
+  if (!m) return null;
+  const n = Number(m[1].replace(",", "."));
+  return m[2] ? n * (/m/i.test(m[2]) ? 1e6 : 1e3) : n;
+};
+const num = z.unknown().transform(parseNum);
+const capped = (max: number) => num.transform((n) => (n != null && n >= 0 && n <= max ? n : null));
 export const Marketing = z.object({
   resume: s(500),
   positionnement: s(300).nullish(),
   monetisation: z.object({ modele: s(120).nullish(), essai: s(120).nullish(), offres: z.array(z.object({ nom: s(60), prix: s(40) })).nullish().transform((a) => (a ?? []).slice(0, 6)), paywall: s(300).nullish() }).nullish(),
-  revenus: z.object({ mensuel_usd: num, telechargements_mois: num, source: s(200).nullish(), confiance: z.enum(["haute", "moyenne", "basse"]).nullish() }).nullish(),
+  revenus: z.object({ mensuel_usd: capped(250e6), telechargements_mois: capped(60e6), source: s(200).nullish(), confiance: z.enum(["haute", "moyenne", "basse"]).nullish() }).nullish(),
   canaux: z.array(z.object({ canal: s(40), detail: s(300), intensite: z.enum(["fort", "moyen", "faible"]).nullish() })).nullish().transform((a) => (a ?? []).slice(0, 8)),
   comptes: z.array(z.object({ reseau: s(30), compte: s(80), abonnes: num })).nullish().transform((a) => (a ?? []).slice(0, 10)),
   hooks: list(200, 8),
@@ -87,7 +97,7 @@ export async function analyseCompetitor(db: SupabaseClient, id: string) {
       `Concurrent : ${row.name}${store ? ` (${store.editeur}, App Store ${store.url}, catégorie ${store.categorie}, ${store.avis} notes, prix affiché ${store.prix})` : ""}.
 ${store?.description ? `Description App Store : ${store.description.slice(0, 800)}` : ""}
 Cherche : son modèle (abonnement, essai gratuit, prix des offres, type de paywall), ses revenus et téléchargements mensuels estimés (Sensor Tower, Appfigures, AppMagic, articles, interviews : cite la source), ses canaux d'acquisition (TikTok, Instagram, YouTube, Meta Ads, Apple Search Ads, influenceurs, UGC, SEO), ses comptes sociaux avec leur nombre d'abonnés, les hooks et formats de contenu qui marchent pour lui, ses pubs, ses forces, ses faiblesses, et ce qu'on devrait copier.
-JSON attendu : {"resume","positionnement","monetisation":{"modele","essai","offres":[{"nom","prix"}],"paywall"},"revenus":{"mensuel_usd","telechargements_mois","source","confiance":"haute|moyenne|basse"},"canaux":[{"canal","detail","intensite":"fort|moyen|faible"}],"comptes":[{"reseau","compte","abonnes"}],"hooks":[],"formats":[],"pubs","forces":[],"faiblesses":[],"a_copier":[]}`);
+JSON attendu : {"resume","positionnement","monetisation":{"modele","essai","offres":[{"nom","prix"}],"paywall"},"revenus":{"mensuel_usd": nombre entier en dollars (pas de fourchette : prends le milieu), "telechargements_mois": nombre entier,"source","confiance":"haute|moyenne|basse"},"canaux":[{"canal","detail","intensite":"fort|moyen|faible"}],"comptes":[{"reseau","compte","abonnes": nombre entier ou null}],"hooks":[],"formats":[],"pubs","forces":[],"faiblesses":[],"a_copier":[]}`);
     const reviews = row.store_id ? await storeReviews(row.store_id) : [];
     const avis = reviews.length >= 5 ? await llmJson(Reviews, "Tu résumes des avis App Store en français, en phrases courtes et concrètes.", `App : ${row.name}. ${reviews.length} avis récents :\n${reviews.slice(0, 80).map((r) => `[${r.note}★ ${r.pays}] ${r.titre} — ${r.texte}`).join("\n")}\nRends {"aime":[ce que les gens adorent],"deteste":[les plaintes qui reviennent, de la plus fréquente à la moins fréquente],"demandes":[fonctionnalités réclamées]}`).catch(() => null) : null;
     const recent = reviews.length ? { nombre: reviews.length, note: reviews.reduce((a, r) => a + r.note, 0) / reviews.length } : null;
