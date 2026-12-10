@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+
+const cut = (max: number) => z.string().trim().transform((v) => v.slice(0, max));
 import { ENDPOINT } from "@/lib/assistant/gemini";
 import { llmJson } from "@/lib/agent/fal";
 
@@ -18,11 +20,11 @@ export const STYLES: Record<string, string> = {
 };
 
 const Brand = z.object({
-  palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-fA-F]{6}$/), nom: z.string().max(40), role: z.string().max(40) })).min(3).max(6),
-  noms: z.array(z.string().max(30)).max(8),
-  slogans: z.array(z.string().max(90)).max(5),
-  ton: z.string().max(400),
-  prompts: z.array(z.string().max(600)).min(1).max(6),
+  palette: z.array(z.object({ hex: z.string().regex(/^#[0-9a-fA-F]{6}$/), nom: cut(40), role: cut(60) })).min(3).transform((a) => a.slice(0, 6)),
+  noms: z.array(cut(30)).transform((a) => a.slice(0, 8)),
+  slogans: z.array(cut(90)).transform((a) => a.slice(0, 5)),
+  ton: cut(500),
+  prompts: z.array(cut(1200)).min(1),
 });
 export type BrandOut = z.infer<typeof Brand>;
 
