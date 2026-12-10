@@ -40,6 +40,20 @@ async function gh<T>(path: string, raw = false): Promise<T> {
 }
 export const repoOf = (v: string | null | undefined) => (v ? /github\.com[/:]([^/]+\/[^/.#?]+)/.exec(v)?.[1] ?? (/^[\w.-]+\/[\w.-]+$/.test(v) ? v : null) : null);
 
+const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+/** Sans dépôt renseigné, cherche parmi les dépôts que le token voit celui qui porte le nom de l'app. */
+async function findRepo(app: { slug: string; name: string; bundle_id: string | null }): Promise<string | null> {
+  const repos: { full_name: string; name: string; pushed_at: string }[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const batch = await gh<{ full_name: string; name: string; pushed_at: string }[]>(`/user/repos?per_page=100&page=${page}&sort=pushed`).catch(() => []);
+    repos.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const keys = [norm(app.name.replace(/\(.*\)/, "")), norm(app.slug), app.bundle_id ? norm(app.bundle_id.split(".").pop() ?? "") : ""].filter((k) => k.length >= 3);
+  const exact = repos.find((r) => keys.includes(norm(r.name)));
+  return (exact ?? repos.find((r) => keys.some((k) => norm(r.name).includes(k))))?.full_name ?? null;
+}
+
 async function scanCode(repo: string, checks: Record<string, Check>): Promise<Scan["code"]> {
   const tree = await gh<{ tree: { path: string; type: string; sha: string; size?: number }[] }>(`/repos/${repo}/git/trees/HEAD?recursive=1`);
   const paths = tree.tree.filter((f) => f.type === "blob" && !SKIP.test(`/${f.path}`));
@@ -100,7 +114,11 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
   const scan: Scan = { checks };
 
   // Le code
-  const repo = repoOf(settings?.repo ?? app.repo_url);
+  let repo = repoOf(settings?.repo ?? app.repo_url);
+  if (!repo && githubReady()) {
+    repo = await findRepo(app);
+    if (repo) await db.from("dev_app_settings").upsert({ app_slug: slug, repo, updated_at: new Date().toISOString() }, { onConflict: "app_slug" });
+  }
   if (!repo) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "dépôt GitHub non renseigné" };
   else if (!githubReady()) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "GitHub non branché (GITHUB_TOKEN)" };
   else scan.code = await scanCode(repo, checks).catch((e) => { for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e) }; return { repo, fichiers: 0, erreur: String(e) }; });
@@ -110,7 +128,8 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
   if (!ascReady()) ascKeys.forEach((k) => (checks[k] = { ok: null, detail: "App Store Connect non branché" }));
   else {
     const all = await ascApps().catch(() => []);
-    const hit = all.find((a) => a.id === app.asc_app_id) ?? all.find((a) => a.bundleId === app.bundle_id);
+    const hit = all.find((a) => a.id === app.asc_app_id) ?? (app.bundle_id ? all.find((a) => a.bundleId === app.bundle_id) : undefined) ?? all.find((a) => norm(a.name).startsWith(norm(app.name.replace(/\(.*\)/, ""))));
+    if (hit && (!app.asc_app_id || !app.bundle_id)) await db.from("apps").update({ asc_app_id: app.asc_app_id ?? hit.id, bundle_id: app.bundle_id ?? hit.bundleId }).eq("slug", slug);
     if (!hit) ascKeys.forEach((k) => (checks[k] = { ok: null, detail: "app introuvable dans App Store Connect (bundle id ?)" }));
     else scan.asc = await scanAsc(hit.id, hit.account, checks).catch((e) => { ascKeys.forEach((k) => (checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e).slice(0, 160) })); return { app_id: hit.id, version: null, etat: null, versions: [], locales: [], privacy_url: null, erreur: String(e) }; });
   }

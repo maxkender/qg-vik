@@ -34,3 +34,8 @@ do $$ declare t text; begin
 end $$;
 -- Icônes : bucket public en lecture (des images de marque, rien de secret), écriture par le serveur.
 insert into storage.buckets (id, name, public, file_size_limit) values ('identite', 'identite', true, 10485760) on conflict (id) do nothing;
+
+-- Bovary dans les apps, et les apps archivées de la page Développement.
+insert into public.apps (slug, name, active, phase, sort_order, owner) values ('bovary', 'Bovary', true, 'preparation', 8, 'both') on conflict (slug) do nothing;
+alter table public.dev_app_settings add column if not exists archived boolean not null default false;
+insert into public.dev_app_settings (app_slug, archived) values ('micabo', true), ('unswap', true) on conflict (app_slug) do update set archived = true;

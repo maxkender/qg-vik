@@ -302,6 +302,7 @@ function Settings({ slug, settings, repoUrl }: { slug: string; settings: DevAppS
         <Locked label="Fiche App Store automatique" />
         <Locked label="Rejets : correction et resoumission automatiques" />
       </div>
+      <button type="button" onClick={() => void ensureSettings(slug, settings, { archived: !settings?.archived })} className="mt-4 inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{settings?.archived ? "Désarchiver l'app" : "Archiver l'app"}</button>
     </Panel>
   );
 }

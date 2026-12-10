@@ -2,7 +2,7 @@ import type { Scan } from "@/lib/dev/scan";
 
 export type DevCheckItem = { id: string; titre: string; etape: "avant" | "lancement" | "apres"; auto_key: string | null; aide: string | null; sort_order: number; created_at: string };
 export type DevAppCheck = { id: string; app_slug: string; item_id: string; statut: "a_faire" | "fait" | "na"; qui: string | null; updated_at: string };
-export type DevAppSettings = { app_slug: string; repo: string | null; pitch: string | null; locales: string[]; auto_fiche: boolean; auto_rejets: boolean; scan: Scan | null; scan_at: string | null; scan_error: string | null; updated_at: string };
+export type DevAppSettings = { app_slug: string; repo: string | null; pitch: string | null; locales: string[]; auto_fiche: boolean; auto_rejets: boolean; archived?: boolean; scan: Scan | null; scan_at: string | null; scan_error: string | null; updated_at: string };
 export type DevListing = { id: string; app_slug: string; locale: string; nom: string | null; sous_titre: string | null; mots_cles: string | null; promo: string | null; description: string | null; nouveautes: string | null; updated_at: string };
 export type DevRejection = {
   id: string; app_slug: string | null; box: string | null; url: string | null; recu_le: string; objet: string | null; texte: string | null; version: string | null; guideline: string | null; resume: string | null;
