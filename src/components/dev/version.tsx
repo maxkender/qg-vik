@@ -115,7 +115,7 @@ export function NextVersion({ app, settings }: { app: AppRow; settings: DevAppSe
       "- Donne-moi la liste des changements, une ligne chacun, pour les notes de version.",
     ];
     return lines.join("\n");
-  }, [app.name, repo, project?.stack, next, chosen]);
+  }, [app.name, repo, project?.stack, chosen]);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
