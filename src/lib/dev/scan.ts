@@ -41,17 +41,21 @@ async function gh<T>(path: string, raw = false): Promise<T> {
 export const repoOf = (v: string | null | undefined) => (v ? /github\.com[/:]([^/]+\/[^/.#?]+)/.exec(v)?.[1] ?? (/^[\w.-]+\/[\w.-]+$/.test(v) ? v : null) : null);
 
 const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-/** Sans dépôt renseigné, cherche parmi les dépôts que le token voit celui qui porte le nom de l'app. */
-async function findRepo(app: { slug: string; name: string; bundle_id: string | null }): Promise<string | null> {
+/** Les dépôts que le token GitHub voit, les plus récents d'abord. */
+export async function listRepos(): Promise<{ full_name: string; name: string; pushed_at: string }[]> {
   const repos: { full_name: string; name: string; pushed_at: string }[] = [];
   for (let page = 1; page <= 5; page++) {
     const batch = await gh<{ full_name: string; name: string; pushed_at: string }[]>(`/user/repos?per_page=100&page=${page}&sort=pushed`).catch(() => []);
     repos.push(...batch);
     if (batch.length < 100) break;
   }
-  const keys = [norm(app.name.replace(/\(.*\)/, "")), norm(app.slug), app.bundle_id ? norm(app.bundle_id.split(".").pop() ?? "") : ""].filter((k) => k.length >= 3);
-  const exact = repos.find((r) => keys.includes(norm(r.name)));
-  return (exact ?? repos.find((r) => keys.some((k) => norm(r.name).includes(k))))?.full_name ?? null;
+  return repos;
+}
+/** Sans dépôt renseigné, prend le dépôt qui porte exactement le nom de l'app (jamais un dépôt « -os » ou voisin). */
+async function findRepo(app: { slug: string; name: string; bundle_id: string | null }): Promise<string | null> {
+  const keys = new Set([norm(app.name.replace(/\(.*\)/, "")), norm(app.slug)].filter((k) => k.length >= 3));
+  const hits = (await listRepos()).filter((r) => [...keys].some((k) => [k, `${k}app`, `${k}ios`, `app${k}`].includes(norm(r.name))));
+  return hits.length === 1 ? hits[0].full_name : null;
 }
 
 async function scanCode(repo: string, checks: Record<string, Check>): Promise<Scan["code"]> {

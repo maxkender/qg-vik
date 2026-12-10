@@ -39,15 +39,16 @@ function useStats() {
   const rc = useRows(rcDailyStore);
   const feedback = useRows(feedbackStore);
   return useMemo(() => {
-    // Ancré sur le dernier jour synchronisé (pas l'heure de l'écran).
+    // Ancré sur le dernier jour complet : le dernier jour synchronisé est encore en cours.
     const lastDay = rc.reduce((m, r) => (r.date > m ? r.date : m), "2000-01-01");
-    const now = new Date(`${lastDay}T12:00:00Z`).getTime() + DAY;
-    const d7 = iso(now - 7 * DAY), d14 = iso(now - 14 * DAY), d30 = iso(now - 30 * DAY), d90 = iso(now - 90 * DAY);
+    const now = new Date(`${lastDay}T12:00:00Z`).getTime();
+    const d7 = iso(now - 8 * DAY), d14 = iso(now - 15 * DAY), d30 = iso(now - 31 * DAY), d90 = iso(now - 90 * DAY);
     const by = new Map<string, { rev7: number; prev7: number; mrr: number | null; actives: number | null; last: string; spark: Map<string, number>; notes: number[] }>();
     const get = (app: string) => by.get(app) ?? by.set(app, { rev7: 0, prev7: 0, mrr: null, actives: null, last: "", spark: new Map(), notes: [] }).get(app)!;
     for (const r of rc) {
       const s = get(r.app);
       const v = r.revenue ?? 0;
+      if (r.date >= iso(now)) { if (r.date >= s.last) { s.last = r.date; s.mrr = r.mrr; s.actives = r.actives; } continue; }
       if (r.date > d7) s.rev7 += v;
       else if (r.date > d14) s.prev7 += v;
       if (r.date > d30) s.spark.set(r.date, (s.spark.get(r.date) ?? 0) + v);

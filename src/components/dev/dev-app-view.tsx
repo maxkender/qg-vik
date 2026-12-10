@@ -292,11 +292,13 @@ function Rejections({ slug }: { slug: string }) {
 
 // ------------------------------------------------------------------ réglages
 function Settings({ slug, settings, repoUrl }: { slug: string; settings: DevAppSettings | undefined; repoUrl: string | null }) {
+  const [repos, setRepos] = useState<string[] | null>(null);
   return (
     <Panel title="Réglages" caption="Le dépôt sert à vérifier le code (lecture seule, avec GITHUB_TOKEN dans Vercel).">
       <label className="grid gap-1 text-[12.5px] text-muted-foreground">
         Dépôt GitHub
-        <input key={settings?.updated_at ?? "new"} defaultValue={settings?.repo ?? repoUrl ?? ""} placeholder="adrienmrtn/Vocabulary" aria-label="Dépôt GitHub" onBlur={(e) => e.target.value.trim() !== (settings?.repo ?? "") && void ensureSettings(slug, settings, { repo: e.target.value.trim() || null })} className={cn(field, "h-9 max-w-md text-foreground")} />
+        <input key={settings?.updated_at ?? "new"} list="dev-repos" defaultValue={settings?.repo ?? repoUrl ?? ""} placeholder="propriétaire/dépôt" aria-label="Dépôt GitHub" onFocus={() => repos === null && void post<{ repos?: string[] }>({ action: "repos" }).then((r) => setRepos(r.repos ?? []))} onBlur={(e) => e.target.value.trim() !== (settings?.repo ?? "") && void ensureSettings(slug, settings, { repo: e.target.value.trim() || null })} className={cn(field, "h-9 max-w-md text-foreground")} />
+        <datalist id="dev-repos">{repos?.map((r) => <option key={r} value={r} />)}</datalist>
       </label>
       <div className="mt-4 flex flex-wrap gap-2">
         <Locked label="Fiche App Store automatique" />

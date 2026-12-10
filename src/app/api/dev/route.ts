@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ascGet, ascApps } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
-import { scanApp } from "@/lib/dev/scan";
+import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
 import { brandBrief, makeIcon } from "@/lib/dev/identity";
 import { adminDb } from "@/lib/sync/admin";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok, error: ok ? undefined : fail ? String(fail.reason instanceof Error ? fail.reason.message : fail.reason) : undefined });
     }
     if (body.action === "icone" && body.app && body.prompt?.trim()) return NextResponse.json(await makeIcon(db, { app: body.app, prompt: body.prompt.trim(), parentId: body.parent ?? null, who: profile.short }));
+    if (body.action === "repos") return NextResponse.json(githubReady() ? { repos: (await listRepos()).map((r) => r.full_name) } : { error: "GitHub non branché (GITHUB_TOKEN)." });
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([
