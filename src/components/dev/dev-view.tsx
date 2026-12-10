@@ -5,7 +5,6 @@ import Link from "next/link";
 import { AlertTriangle, ChevronRight, GitBranch, Plus, RefreshCw, Star } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
-import { AppForm } from "@/components/apps/app-form";
 import { AppLogo } from "@/components/apps/shared";
 import { appsStore, devChecksStore, devItemsStore, devRejectionsStore, devSettingsStore, feedbackStore, rcDailyStore } from "@/lib/data";
 import { eur } from "@/lib/format";
@@ -83,7 +82,6 @@ export function DevView() {
   const settings = useRows(devSettingsStore);
   const rejections = useRows(devRejectionsStore);
   const stats = useStats();
-  const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [scanning, setScanning] = useState<string | null>(null);
   const archived = (slug: string) => settings.find((x) => x.app_slug === slug)?.archived === true;
@@ -109,9 +107,9 @@ export function DevView() {
         <button type="button" onClick={() => void scanAll()} disabled={Boolean(scanning) || !apps.length} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-60">
           <RefreshCw className={cn("size-3.5", scanning && "animate-spin")} aria-hidden /> {scanning ? `Analyse de ${scanning}…` : "Tout analyser"}
         </button>
-        <button type="button" onClick={() => setCreating(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13.5px] font-semibold text-background">
+        <Link href="/developpement/nouvelle" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13.5px] font-semibold text-background">
           <Plus className="size-4" aria-hidden /> Nouvelle app
-        </button>
+        </Link>
       </ViewHeader>
       <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 md:px-6 xl:grid-cols-3">
         {apps.map((app) => {
@@ -177,7 +175,6 @@ export function DevView() {
           )}
         </div>
       )}
-      {creating && <AppForm onClose={() => setCreating(false)} base="/developpement" />}
     </div>
   );
 }

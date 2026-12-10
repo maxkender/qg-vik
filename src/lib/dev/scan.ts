@@ -51,13 +51,6 @@ export async function listRepos(): Promise<{ full_name: string; name: string; pu
   }
   return repos;
 }
-/** Sans dépôt renseigné, prend le dépôt qui porte exactement le nom de l'app (jamais un dépôt « -os » ou voisin). */
-async function findRepo(app: { slug: string; name: string; bundle_id: string | null }): Promise<string | null> {
-  const keys = new Set([norm(app.name.replace(/\(.*\)/, "")), norm(app.slug)].filter((k) => k.length >= 3));
-  const hits = (await listRepos()).filter((r) => [...keys].some((k) => [k, `${k}app`, `${k}ios`, `app${k}`].includes(norm(r.name))));
-  return hits.length === 1 ? hits[0].full_name : null;
-}
-
 async function scanCode(repo: string, checks: Record<string, Check>): Promise<Scan["code"]> {
   const tree = await gh<{ tree: { path: string; type: string; sha: string; size?: number }[] }>(`/repos/${repo}/git/trees/HEAD?recursive=1`);
   const paths = tree.tree.filter((f) => f.type === "blob" && !SKIP.test(`/${f.path}`));
@@ -118,11 +111,7 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
   const scan: Scan = { checks };
 
   // Le code
-  let repo = repoOf(settings?.repo ?? app.repo_url);
-  if (!repo && githubReady()) {
-    repo = await findRepo(app);
-    if (repo) await db.from("dev_app_settings").upsert({ app_slug: slug, repo, updated_at: new Date().toISOString() }, { onConflict: "app_slug" });
-  }
+  const repo = repoOf(settings?.repo ?? app.repo_url);
   if (!repo) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "dépôt GitHub non renseigné" };
   else if (!githubReady()) for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: "GitHub non branché (GITHUB_TOKEN)" };
   else scan.code = await scanCode(repo, checks).catch((e) => { for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e) }; return { repo, fichiers: 0, erreur: String(e) }; });

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { ascGet, ascApps } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
 import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
-import { brandBrief, makeIcon } from "@/lib/dev/identity";
+import { makeIcon, runIdentity } from "@/lib/dev/identity";
+import { generateProject } from "@/lib/dev/project";
 import { adminDb } from "@/lib/sync/admin";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -28,15 +29,9 @@ export async function POST(request: Request) {
     if (body.action === "identite" && body.app && body.brief?.trim()) {
       const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
       if (!app) return NextResponse.json({ error: "App inconnue." }, { status: 404 });
-      const n = Math.min(Math.max(body.n ?? 4, 1), 6);
-      const style = body.style || "minimal";
-      const b = await brandBrief({ app: app.name, brief: body.brief.trim(), style, couleur: body.couleur || null, n });
-      await db.from("dev_brand").upsert({ app_slug: body.app, brief: body.brief.trim(), style, couleur: body.couleur || null, palette: b.palette, noms: b.noms, slogans: b.slogans, ton: b.ton, updated_at: new Date().toISOString() });
-      const icons = await Promise.allSettled(b.prompts.slice(0, n).map((prompt) => makeIcon(db, { app: body.app!, prompt, who: profile.short })));
-      const ok = icons.filter((r) => r.status === "fulfilled").length;
-      const fail = icons.find((r): r is PromiseRejectedResult => r.status === "rejected");
-      return NextResponse.json({ ok, error: ok ? undefined : fail ? String(fail.reason instanceof Error ? fail.reason.message : fail.reason) : undefined });
+      return NextResponse.json(await runIdentity(db, { app: body.app, name: app.name, brief: body.brief.trim(), style: body.style || "minimal", couleur: body.couleur || null, n: Math.min(Math.max(body.n ?? 4, 1), 6), who: profile.short }));
     }
+    if (body.action === "projet" && body.app) return NextResponse.json(await generateProject(db, body.app, profile.short));
     if (body.action === "icone" && body.app && body.prompt?.trim()) return NextResponse.json(await makeIcon(db, { app: body.app, prompt: body.prompt.trim(), parentId: body.parent ?? null, who: profile.short }));
     if (body.action === "repos") return NextResponse.json(githubReady() ? { repos: (await listRepos()).map((r) => r.full_name) } : { error: "GitHub non branché (GITHUB_TOKEN)." });
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));

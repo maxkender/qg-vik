@@ -9,16 +9,19 @@ import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
 import { Panel } from "@/components/dashboard/charts";
 import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
+import { CompetitorsView } from "@/components/competitors/competitors-view";
 import { Identity } from "@/components/dev/identity";
+import { Project } from "@/components/dev/project";
+import { Reviews } from "@/components/dev/reviews";
 import { Screens } from "@/components/dev/screens";
 import { useMe } from "@/components/session-provider";
-import { appsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
+import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
 import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const TABS = [["checklist", "Checklist"], ["identite", "Identité"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
+const TABS = [["projet", "Projet"], ["checklist", "Checklist"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["identite", "Identité"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
 const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
 const since = (iso: string) => {
@@ -40,7 +43,9 @@ export function DevAppView() {
   const { slug } = useParams<{ slug: string }>();
   const params = useSearchParams();
   const router = useRouter();
-  const tab = (TABS.find(([k]) => k === params.get("onglet"))?.[0] ?? "checklist") as Tab;
+  const hasProject = useRows(devProjectsStore).some((p) => p.app_slug === slug);
+  const tabs = TABS.filter(([k]) => k !== "projet" || hasProject);
+  const tab = (tabs.find(([k]) => k === params.get("onglet"))?.[0] ?? (hasProject ? "projet" : "checklist")) as Tab;
   const app = useRows(appsStore).find((a) => a.slug === slug);
   const settings = useRows(devSettingsStore).find((s) => s.app_slug === slug);
   const rejections = useRows(devRejectionsStore).filter((r) => r.app_slug === slug);
@@ -71,7 +76,7 @@ export function DevAppView() {
         </button>
       </ViewHeader>
       <nav className="mb-3 flex gap-1 overflow-x-auto px-4 md:px-6" aria-label="Onglets">
-        {TABS.map(([k, label]) => (
+        {tabs.map(([k, label]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => router.replace(`/developpement/${slug}?onglet=${k}`, { scroll: false })} className={cn("h-8 shrink-0 rounded-lg px-3 text-[13px] font-medium transition-colors duration-100", tab === k ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
             {label}{k === "rejets" && open > 0 && <span className="num ml-1.5 rounded bg-bad px-1 text-[11px] text-white">{open}</span>}
           </button>
@@ -79,6 +84,9 @@ export function DevAppView() {
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
         {tab === "checklist" && <Checklist slug={slug} settings={settings} />}
+        {tab === "projet" && <Project app={app} settings={settings} />}
+        {tab === "avis" && <Reviews app={app} settings={settings} />}
+        {tab === "concurrents" && <CompetitorsView appSlug={slug} />}
         {tab === "identite" && <Identity app={app} settings={settings} />}
         {tab === "fiche" && <Listing slug={slug} name={app.name} settings={settings} />}
         {tab === "captures" && <Screens app={app} />}

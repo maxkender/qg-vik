@@ -88,3 +88,13 @@ export async function makeIcon(db: SupabaseClient, input: { app: string; prompt:
   if (e2) throw new Error(e2.message);
   return { id, url };
 }
+
+/** Brief + palette + n icônes, rangés dans dev_brand et dev_icons. */
+export async function runIdentity(db: SupabaseClient, input: { app: string; name: string; brief: string; style: string; couleur: string | null; n: number; who: string }) {
+  const b = await brandBrief({ app: input.name, brief: input.brief, style: input.style, couleur: input.couleur, n: input.n });
+  await db.from("dev_brand").upsert({ app_slug: input.app, brief: input.brief, style: input.style, couleur: input.couleur, palette: b.palette, noms: b.noms, slogans: b.slogans, ton: b.ton, updated_at: new Date().toISOString() });
+  const icons = await Promise.allSettled(b.prompts.slice(0, input.n).map((prompt) => makeIcon(db, { app: input.app, prompt, who: input.who })));
+  const ok = icons.filter((r) => r.status === "fulfilled").length;
+  const fail = icons.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  return { ok, error: ok ? undefined : fail ? String(fail.reason instanceof Error ? fail.reason.message : fail.reason) : undefined };
+}
