@@ -9,6 +9,7 @@ import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
 import { Panel } from "@/components/dashboard/charts";
 import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
+import { Identity } from "@/components/dev/identity";
 import { Screens } from "@/components/dev/screens";
 import { useMe } from "@/components/session-provider";
 import { appsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
@@ -17,7 +18,7 @@ import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const TABS = [["checklist", "Checklist"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
+const TABS = [["checklist", "Checklist"], ["identite", "Identité"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
 const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
 const since = (iso: string) => {
@@ -78,6 +79,7 @@ export function DevAppView() {
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
         {tab === "checklist" && <Checklist slug={slug} settings={settings} />}
+        {tab === "identite" && <Identity app={app} settings={settings} />}
         {tab === "fiche" && <Listing slug={slug} name={app.name} settings={settings} />}
         {tab === "captures" && <Screens app={app} />}
         {tab === "rejets" && <Rejections slug={slug} />}

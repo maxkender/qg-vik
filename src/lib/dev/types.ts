@@ -15,3 +15,5 @@ export const ETAPES: { key: DevCheckItem["etape"]; label: string }[] = [
 ];
 export const LOCALES = ["en-US", "fr-FR", "es-ES", "de-DE", "it", "pt-BR", "nl-NL", "pl", "tr", "ja", "ko", "zh-Hans", "ro", "hu", "sv", "ar-SA"];
 export const LIMITS = { nom: 30, sous_titre: 30, mots_cles: 100, promo: 170, description: 4000 } as const;
+export type DevBrand = { app_slug: string; brief: string | null; style: string | null; couleur: string | null; palette: { hex: string; nom: string; role: string }[]; noms: string[]; slogans: string[]; ton: string | null; updated_at: string };
+export type DevIcon = { id: string; app_slug: string; path: string; url: string; prompt: string | null; parent_id: string | null; chosen: boolean; created_by: string | null; created_at: string };

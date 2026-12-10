@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ascGet, ascApps } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
 import { scanApp } from "@/lib/dev/scan";
+import { brandBrief, makeIcon } from "@/lib/dev/identity";
 import { adminDb } from "@/lib/sync/admin";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -11,17 +12,32 @@ export const maxDuration = 300;
  * Page Développement, côté serveur (membres seulement, lecture seule à l'extérieur) :
  * - { action: "scan", app } : analyse le code, App Store Connect et le QG ;
  * - { action: "rejets" } : lit les messages d'App Review d'Apple ;
- * - { action: "fiche", app, locales } : rédige la fiche App Store dans ces langues (gardée dans le QG).
+ * - { action: "fiche", app, locales } : rédige la fiche App Store dans ces langues (gardée dans le QG) ;
+ * - { action: "identite", app, brief, style, couleur, n } : palette, noms, slogans et n icônes ;
+ * - { action: "icone", app, prompt, parent } : une icône de plus, ou une retouche de « parent ».
  */
 export async function POST(request: Request) {
   const supabase = await supabaseServer();
   const { data: auth } = await supabase.auth.getUser();
   const { data: profile } = auth.user ? await supabase.from("profiles").select("short").eq("id", auth.user.id).maybeSingle() : { data: null };
   if (!profile) return NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[] };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string };
   const db = adminDb();
   try {
     if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
+    if (body.action === "identite" && body.app && body.brief?.trim()) {
+      const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
+      if (!app) return NextResponse.json({ error: "App inconnue." }, { status: 404 });
+      const n = Math.min(Math.max(body.n ?? 4, 1), 6);
+      const style = body.style || "minimal";
+      const b = await brandBrief({ app: app.name, brief: body.brief.trim(), style, couleur: body.couleur || null, n });
+      await db.from("dev_brand").upsert({ app_slug: body.app, brief: body.brief.trim(), style, couleur: body.couleur || null, palette: b.palette, noms: b.noms, slogans: b.slogans, ton: b.ton, updated_at: new Date().toISOString() });
+      const icons = await Promise.allSettled(b.prompts.slice(0, n).map((prompt) => makeIcon(db, { app: body.app!, prompt, who: profile.short })));
+      const ok = icons.filter((r) => r.status === "fulfilled").length;
+      const fail = icons.find((r): r is PromiseRejectedResult => r.status === "rejected");
+      return NextResponse.json({ ok, error: ok ? undefined : fail ? String(fail.reason instanceof Error ? fail.reason.message : fail.reason) : undefined });
+    }
+    if (body.action === "icone" && body.app && body.prompt?.trim()) return NextResponse.json(await makeIcon(db, { app: body.app, prompt: body.prompt.trim(), parentId: body.parent ?? null, who: profile.short }));
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([
