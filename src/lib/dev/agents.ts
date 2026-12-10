@@ -70,7 +70,8 @@ export function writeListing(input: { app: string; locale: string; pitch: string
     Listing,
     `Tu rédiges la fiche App Store de l'app ${input.app} (Vik Studios) pour la langue ${input.locale}, en optimisant le référencement (ASO).
 Écris dans la langue ${input.locale}, naturellement, comme un natif. Respecte strictement les limites : nom ${LIMITS.nom} caractères, sous-titre ${LIMITS.sous_titre}, mots-clés ${LIMITS.mots_cles} (séparés par des virgules, sans espace, sans répéter les mots du nom ni du sous-titre), texte promotionnel ${LIMITS.promo}, description ${LIMITS.description}.
-Description : une accroche forte, puis les bénéfices en courtes listes, puis une section abonnement claire (essai, renouvellement automatique, annulation dans les réglages) et les liens « Terms of Use » et « Privacy Policy ». Pas de promesse fausse ni de prix inventé.`,
+Description : une accroche forte, puis les bénéfices en courtes listes, puis une section abonnement claire (essai, renouvellement automatique, annulation dans les réglages) et les liens « Terms of Use » et « Privacy Policy ». Pas de promesse fausse ni de prix inventé.
+Rends exactement ces clés (noms en français, valeurs dans la langue ${input.locale}) : {"nom","sous_titre","mots_cles","promo","description"}.`,
     `Ce que fait l'app :\n${input.pitch}${input.current ? `\n\nDescription actuelle (à améliorer) :\n${input.current.slice(0, 3000)}` : ""}`,
   );
 }
