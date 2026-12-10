@@ -92,7 +92,7 @@ export function NextVersion({ app, settings }: { app: AppRow; settings: DevAppSe
   const prompt = useMemo(() => {
     const lines = [
       `Tu travailles sur l'app iOS ${app.name} de Vik Studios${repo ? ` (dépôt ${repo})` : ""}${project?.stack ? `, stack ${project.stack === "swift" ? "Swift / SwiftUI" : "Expo / React Native"}` : ""}.`,
-      `Prépare la version ${next}.`,
+      "Prépare la prochaine version.",
       "",
       "## À faire dans cette version",
       ...chosen.map((c, i) => [
@@ -108,7 +108,7 @@ export function NextVersion({ app, settings }: { app: AppRow; settings: DevAppSe
       "- Aucun placeholder, aucun écran vide, aucun crash ; textes des demandes d'autorisation clairs.",
       "",
       "## Quand tu as fini",
-      `- Passe la version à ${next} et augmente le numéro de build.`,
+      "- Augmente le numéro de version (ex. 2.6 → 2.7) et le numéro de build.",
       project?.stack === "swift"
         ? "- Compile, puis Product > Archive et envoie sur App Store Connect (TestFlight)."
         : "- Lance `eas build --platform ios --profile production --auto-submit` pour envoyer le build sur TestFlight.",
@@ -119,7 +119,7 @@ export function NextVersion({ app, settings }: { app: AppRow; settings: DevAppSe
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
-      <Panel title={<>Changements <span className="num ml-1 font-normal text-muted-foreground">{chosen.length} dans la v{next}</span></>} caption="Coche ce qui entre dans la prochaine version. Les rejets et la validation Apple d'abord, puis ce que demandent les clients.">
+      <Panel title={<>Changements <span className="num ml-1 font-normal text-muted-foreground">{chosen.length} coché{chosen.length > 1 ? "s" : ""}</span></>} caption="Coche ce qui entre dans la prochaine version. Les rejets et la validation Apple d'abord, puis ce que demandent les clients.">
         {!candidates.length && <p className="py-2 text-[13px] text-muted-foreground">Rien en attente. Ajoute un changement à la main.</p>}
         <ul className="divide-y divide-line">
           {shown.map((c) => {
