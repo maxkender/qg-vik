@@ -7,7 +7,9 @@ import { runIdentity } from "@/lib/dev/identity";
 import type { ProjectSpec } from "@/lib/dev/project-types";
 import type { Monetisation } from "@/lib/dev/types";
 
-const s = (max: number) => z.string().trim().transform((v) => v.slice(0, max));
+/** Texte : accepte aussi un objet ou un nombre (le modèle varie), ramené à une phrase. */
+const flat = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v).filter((x) => typeof x === "string" || typeof x === "number").join(" — ") : typeof v === "number" ? String(v) : v);
+const s = (max: number) => z.preprocess(flat, z.string().trim().transform((v) => v.slice(0, max)));
 const arr = <T extends z.ZodTypeAny>(t: T, n: number) => z.array(t).nullish().transform((a) => (a ?? []).slice(0, n));
 const Spec = z.object({
   resume: s(600), promesse: s(200), cible: s(300),

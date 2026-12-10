@@ -40,7 +40,8 @@ export async function storeData(id: string) {
 }
 export type StoreData = Awaited<ReturnType<typeof storeData>>;
 
-const s = (max: number) => z.string().trim().transform((v) => v.slice(0, max));
+const flat = (v: unknown): unknown => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v).filter((x) => typeof x === "string" || typeof x === "number").join(" — ") : typeof v === "number" ? String(v) : v);
+const s = (max: number) => z.preprocess(flat, z.string().trim().transform((v) => v.slice(0, max)));
 const list = (max: number, n: number) => z.array(s(max)).nullish().transform((a) => (a ?? []).slice(0, n));
 /** Un nombre propre : 12000, "12000", "12k", "1.5M". Une fourchette ou une phrase donne null (jamais de chiffres collés). */
 const parseNum = (v: unknown): number | null => {
