@@ -1,5 +1,6 @@
 "use client";
 
+import type { DevAppCheck, DevAppSettings, DevCheckItem, DevListing, DevRejection } from "@/lib/dev/types";
 import type { AppFaq, AppTodo, FeedbackItem, FeedbackTopic, MailDigestItem, MailPref, ReplyDraft, SyncStateRow } from "@/lib/agent/types";
 import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
@@ -61,3 +62,10 @@ export type TimeSlot = { who: "max" | "adrien"; date: string; slot: string; plan
 export type TimeCategory = { name: string; color: string; sort_order: number };
 export const timeSlotsStore = new TableStore<TimeSlot>("time_slots", "who,date,slot" as never, (r) => `${r.who}|${r.date}|${r.slot}`);
 export const timeCategoriesStore = new TableStore<TimeCategory>("time_categories", "name");
+
+// Développement des apps
+export const devItemsStore = new TableStore<DevCheckItem>("dev_check_items", "id");
+export const devChecksStore = new TableStore<DevAppCheck>("dev_app_checks", "id");
+export const devSettingsStore = new TableStore<DevAppSettings>("dev_app_settings", "app_slug");
+export const devListingsStore = new TableStore<DevListing>("dev_listings", "id");
+export const devRejectionsStore = new TableStore<DevRejection>("dev_rejections", "id");

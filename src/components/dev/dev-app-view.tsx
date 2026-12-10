@@ -1,0 +1,305 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Check, ChevronLeft, Copy, ExternalLink, Lock, Minus, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { ViewHeader } from "@/components/app/shell";
+import { AppLogo } from "@/components/apps/shared";
+import { Panel } from "@/components/dashboard/charts";
+import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
+import { Screens } from "@/components/dev/screens";
+import { useMe } from "@/components/session-provider";
+import { appsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
+import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
+import { shortDate } from "@/lib/format";
+import { newId, useRows } from "@/lib/store";
+import { cn } from "@/lib/utils";
+
+const TABS = [["checklist", "Checklist"], ["fiche", "Fiche App Store"], ["captures", "Captures"], ["rejets", "Rejets Apple"], ["reglages", "Réglages"]] as const;
+type Tab = (typeof TABS)[number][0];
+const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
+const since = (iso: string) => {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 60 ? `il y a ${Math.max(1, m)} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${shortDate(iso.slice(0, 10))}`;
+};
+async function post<T>(body: unknown): Promise<T & { error?: string }> {
+  return fetch("/api/dev", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "Réseau indisponible." }));
+}
+const ensureSettings = (slug: string, s: DevAppSettings | undefined, patch: Partial<DevAppSettings>) =>
+  s ? devSettingsStore.update(slug, patch) : devSettingsStore.insert({ app_slug: slug, repo: null, pitch: null, locales: [], auto_fiche: false, auto_rejets: false, scan: null, scan_at: null, scan_error: null, updated_at: new Date().toISOString(), ...patch });
+
+/** Désactivé pour l'instant : l'automatique est construit mais coupé. */
+const Locked = ({ label }: { label: string }) => (
+  <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] text-muted-foreground"><Lock className="size-3.5" aria-hidden /> {label} <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold">désactivé</span></span>
+);
+
+export function DevAppView() {
+  const { slug } = useParams<{ slug: string }>();
+  const params = useSearchParams();
+  const router = useRouter();
+  const tab = (TABS.find(([k]) => k === params.get("onglet"))?.[0] ?? "checklist") as Tab;
+  const app = useRows(appsStore).find((a) => a.slug === slug);
+  const settings = useRows(devSettingsStore).find((s) => s.app_slug === slug);
+  const rejections = useRows(devRejectionsStore).filter((r) => r.app_slug === slug);
+  const [scanning, setScanning] = useState(false);
+
+  async function scan() {
+    setScanning(true);
+    const res = await post<{ checks?: unknown }>({ action: "scan", app: slug });
+    setScanning(false);
+    if (res.error) return void toast.error(res.error);
+    void devSettingsStore.load();
+    toast("Analyse terminée");
+  }
+  if (!app) return <div className="p-6 text-[14px] text-muted-foreground">{appsStore.loaded ? "App introuvable." : ""}</div>;
+  const asc = settings?.scan?.asc;
+  const open = rejections.filter((r) => r.statut === "a_traiter").length;
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <ViewHeader
+        eyebrow={<Link href="/developpement" className="inline-flex items-center gap-0.5 hover:text-foreground"><ChevronLeft className="size-3.5" aria-hidden /> Développement</Link>}
+        title={<span className="flex items-center gap-3"><AppLogo app={app} size={36} /> {app.name}</span>}
+      >
+        {asc?.etat && <span className={cn("rounded-md px-2 py-1 text-[12px] font-semibold", stateTone(asc.etat))}>{asc.version && `v${asc.version} · `}{stateLabel(asc.etat)}</span>}
+        <span className="text-[12px] text-muted-foreground">{settings?.scan_at ? `Analysée ${since(settings.scan_at)}` : "Jamais analysée"}</span>
+        <button type="button" onClick={() => void scan()} disabled={scanning} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-50">
+          <RefreshCw className={cn("size-3.5", scanning && "animate-spin")} aria-hidden /> {scanning ? "Analyse…" : "Analyser"}
+        </button>
+      </ViewHeader>
+      <nav className="mb-3 flex gap-1 overflow-x-auto px-4 md:px-6" aria-label="Onglets">
+        {TABS.map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={tab === k} onClick={() => router.replace(`/developpement/${slug}?onglet=${k}`, { scroll: false })} className={cn("h-8 shrink-0 rounded-lg px-3 text-[13px] font-medium transition-colors duration-100", tab === k ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+            {label}{k === "rejets" && open > 0 && <span className="num ml-1.5 rounded bg-bad px-1 text-[11px] text-white">{open}</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
+        {tab === "checklist" && <Checklist slug={slug} settings={settings} />}
+        {tab === "fiche" && <Listing slug={slug} name={app.name} settings={settings} />}
+        {tab === "captures" && <Screens app={app} />}
+        {tab === "rejets" && <Rejections slug={slug} />}
+        {tab === "reglages" && <Settings slug={slug} settings={settings} repoUrl={app.repo_url} />}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ checklist
+function Checklist({ slug, settings }: { slug: string; settings: DevAppSettings | undefined }) {
+  const me = useMe();
+  const items = useRows(devItemsStore).sort((a, b) => a.sort_order - b.sort_order);
+  const checks = useRows(devChecksStore).filter((c) => c.app_slug === slug);
+  const scan = settings?.scan;
+  const set = (item: DevCheckItem, statut: "a_faire" | "fait" | "na") => {
+    const id = `${slug}:${item.id}`;
+    const row = { id, app_slug: slug, item_id: item.id, statut, qui: me.short, updated_at: new Date().toISOString() };
+    void (checks.some((c) => c.id === id) ? devChecksStore.update(id, row) : devChecksStore.insert(row));
+  };
+  function add(e: FormEvent<HTMLFormElement>, etape: DevCheckItem["etape"]) {
+    e.preventDefault();
+    const input = e.currentTarget.elements.namedItem("t") as HTMLInputElement;
+    const titre = input.value.trim();
+    if (!titre) return;
+    void devItemsStore.insert({ id: newId(), titre, etape, auto_key: null, aide: null, sort_order: Math.max(0, ...items.map((i) => i.sort_order)) + 1, created_at: new Date().toISOString() });
+    input.value = "";
+  }
+  const ascVersions = scan?.asc?.versions ?? [];
+  return (
+    <>
+      {(scan?.code?.erreur || scan?.asc?.erreur) && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-muted-foreground">{[scan.code?.erreur, scan.asc?.erreur].filter(Boolean).join(" · ")}</p>}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {ETAPES.map((etape) => {
+            const list = items.filter((i) => i.etape === etape.key);
+            const states = list.map((i) => pointState(i, checks.find((c) => c.item_id === i.id), settings));
+            return (
+              <Panel key={etape.key} title={<>{etape.label} <span className="num ml-1 font-normal text-muted-foreground">{states.filter((s) => s === "ok").length}/{states.filter((s) => s !== "na").length}</span></>}>
+                <ul className="divide-y divide-line">
+                  {list.map((item, i) => {
+                    const state = states[i];
+                    const auto = item.auto_key ? scan?.checks?.[item.auto_key] : undefined;
+                    const manual = checks.find((c) => c.item_id === item.id);
+                    return (
+                      <li key={item.id} className="group/check flex items-start gap-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => set(item, manual?.statut === "fait" ? "na" : manual?.statut === "na" ? "a_faire" : "fait")}
+                          title="Fait → Pas concerné → À faire"
+                          aria-label={`${item.titre} : ${state === "ok" ? "fait" : state === "na" ? "pas concerné" : "à faire"}`}
+                          className={cn("mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] transition-colors duration-100",
+                            state === "ok" ? "border-good bg-good text-white" : state === "ko" ? "border-warn bg-warn-soft text-warn" : state === "na" ? "border-line bg-muted text-faint" : "border-line-strong hover:border-foreground")}
+                        >
+                          {state === "ok" ? <Check className="size-3" strokeWidth={3} aria-hidden /> : state === "ko" ? <X className="size-3" strokeWidth={3} aria-hidden /> : state === "na" ? <Minus className="size-3" aria-hidden /> : null}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className={cn("text-[13.5px]", state === "na" && "text-muted-foreground line-through")}>
+                            {item.titre}
+                            {item.auto_key && <span className="ml-2 rounded bg-muted px-1 py-px align-middle text-[10.5px] font-semibold text-muted-foreground">auto</span>}
+                          </p>
+                          {(auto?.detail || item.aide) && <p className={cn("num mt-0.5 truncate text-[11.5px]", auto?.ok === false ? "text-warn" : "text-muted-foreground")}>{auto?.detail ?? item.aide}</p>}
+                        </div>
+                        <button type="button" aria-label={`Retirer « ${item.titre} » de la checklist de toutes les apps`} onClick={() => window.confirm("Retirer ce point de la checklist de toutes les apps ?") && void devItemsStore.remove(item.id)} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/check:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <form onSubmit={(e) => add(e, etape.key)} className="mt-1 flex items-center gap-2 rounded-lg px-1 py-1.5 focus-within:bg-glass">
+                  <Plus className="size-4 shrink-0 text-faint" aria-hidden />
+                  <input name="t" placeholder="Ajouter un point (pour toutes les apps)" aria-label={`Nouveau point : ${etape.label}`} className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
+                </form>
+              </Panel>
+            );
+          })}
+        </div>
+        <div className="flex min-w-0 flex-col gap-3">
+          <Panel title="App Store Connect">
+            {ascVersions.length ? (
+              <ul className="divide-y divide-line">
+                {ascVersions.map((v) => (
+                  <li key={v.version + v.date} className="flex items-center gap-2 py-2 text-[13px]">
+                    <span className="num w-14 font-medium">v{v.version}</span>
+                    <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", stateTone(v.etat))}>{stateLabel(v.etat)}</span>
+                    <span className="num ml-auto text-[11.5px] text-muted-foreground">{shortDate(v.date.slice(0, 10))}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[13px] text-muted-foreground">{settings?.scan_at ? "Aucune version trouvée." : "Lance une analyse."}</p>}
+          </Panel>
+          {scan?.asc?.locales?.length ? (
+            <Panel title="Fiche en ligne, par langue">
+              <ul className="divide-y divide-line">
+                {scan.asc.locales.map((l) => (
+                  <li key={l.locale} className="py-2 text-[12.5px]">
+                    <p className="flex items-center gap-2"><span className="num w-12 font-semibold">{l.locale}</span><span className="truncate">{l.nom ?? <span className="text-warn">sans nom</span>}</span></p>
+                    <p className="num mt-0.5 text-[11.5px] text-muted-foreground">
+                      <span className={cn(!l.sous_titre && "text-warn")}>sous-titre {l.sous_titre ? "✓" : "✗"}</span> · <span className={cn(l.mots_cles < 20 && "text-warn")}>{l.mots_cles}/100 mots-clés</span> · <span className={cn(l.description < 100 && "text-warn")}>{l.description} car.</span> · <span className={cn(l.captures < 3 && "text-warn")}>{l.captures} captures</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------ fiche App Store
+function Listing({ slug, name, settings }: { slug: string; name: string; settings: DevAppSettings | undefined }) {
+  const listings = useRows(devListingsStore).filter((l) => l.app_slug === slug).sort((a, b) => a.locale.localeCompare(b.locale));
+  const live = settings?.scan?.asc?.locales.map((l) => l.locale) ?? [];
+  const chosen = settings?.locales?.length ? settings.locales : live.length ? live : ["en-US", "fr-FR"];
+  const [busy, setBusy] = useState(false);
+  const toggle = (l: string) => void ensureSettings(slug, settings, { locales: chosen.includes(l) ? chosen.filter((x) => x !== l) : [...chosen, l] });
+  async function write() {
+    setBusy(true);
+    const res = await post<{ ok?: string[] }>({ action: "fiche", app: slug, locales: chosen });
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    void devListingsStore.load();
+    toast(`Fiche rédigée en ${res.ok?.length ?? 0} langue${(res.ok?.length ?? 0) > 1 ? "s" : ""}`, { description: "Relis-la, puis copie chaque champ dans App Store Connect." });
+  }
+  return (
+    <>
+      <Panel title="Ce que fait l'app" caption="La base de la fiche. Laisse vide pour partir de la description actuelle sur l'App Store.">
+        <textarea key={settings?.updated_at ?? "new"} defaultValue={settings?.pitch ?? ""} rows={4} aria-label="Ce que fait l'app" placeholder={`${name} aide… Les fonctionnalités clés, à qui elle s'adresse, l'abonnement…`} onBlur={(e) => e.target.value !== (settings?.pitch ?? "") && void ensureSettings(slug, settings, { pitch: e.target.value })} className={cn(field, "w-full py-2")} />
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {[...new Set([...LOCALES, ...live])].map((l) => (
+            <button key={l} type="button" aria-pressed={chosen.includes(l)} onClick={() => toggle(l)} className={cn("num h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", chosen.includes(l) ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground")}>{l}</button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => void write()} disabled={busy || !chosen.length} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13px] font-semibold text-background disabled:opacity-40"><Sparkles className="size-3.5" aria-hidden /> {busy ? "Rédaction…" : `Rédiger en ${chosen.length} langue${chosen.length > 1 ? "s" : ""}`}</button>
+          <Locked label="Envoyer vers App Store Connect" />
+        </div>
+      </Panel>
+      {listings.map((l) => <ListingCard key={l.id} listing={l} />)}
+    </>
+  );
+}
+
+function ListingCard({ listing }: { listing: DevListing }) {
+  const fields: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 12]];
+  return (
+    <Panel title={<span className="num">{listing.locale}</span>} caption={`Rédigée ${since(listing.updated_at)}`}>
+      <div className="grid gap-3">
+        {fields.map(([k, label, rows]) => {
+          const value = listing[k] ?? "";
+          const over = value.length > LIMITS[k];
+          return (
+            <label key={k} className="grid gap-1">
+              <span className="flex items-center justify-between text-[12px] text-muted-foreground">
+                {label}
+                <span className="flex items-center gap-2">
+                  <span className={cn("num", over && "font-semibold text-bad")}>{value.length}/{LIMITS[k]}</span>
+                  <button type="button" aria-label={`Copier ${label}`} onClick={(e) => { e.preventDefault(); void navigator.clipboard.writeText(value).then(() => toast(`${label} copié`)); }} className="grid size-6 place-items-center rounded-md hover:bg-accent hover:text-foreground"><Copy className="size-3.5" aria-hidden /></button>
+                </span>
+              </span>
+              <textarea key={listing.updated_at} defaultValue={value} rows={rows} onBlur={(e) => e.target.value !== value && void devListingsStore.update(listing.id, { [k]: e.target.value, updated_at: new Date().toISOString() })} className={cn(field, "w-full resize-y py-1.5", over && "border-bad")} />
+            </label>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+// --------------------------------------------------------------- rejets Apple
+const CAT: Record<string, [string, string]> = {
+  fiche: ["Fiche App Store", "bg-muted"], code: ["Code à modifier", "bg-warn-soft text-warn"], reponse: ["Réponse à Apple", "bg-muted"], bizarre: ["À regarder", "bg-bad-soft text-bad"],
+};
+function Rejections({ slug }: { slug: string }) {
+  const all = useRows(devRejectionsStore);
+  const list = all.filter((r) => r.app_slug === slug).sort((a, b) => b.recu_le.localeCompare(a.recu_le));
+  const orphans = all.filter((r) => !r.app_slug && r.statut === "a_traiter").length;
+  const [busy, setBusy] = useState(false);
+  async function read() {
+    setBusy(true);
+    const res = await post<{ lus?: number; erreurs?: string[] }>({ action: "rejets" });
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    void devRejectionsStore.load();
+    toast(`${res.lus ?? 0} nouveau${(res.lus ?? 0) > 1 ? "x" : ""} message${(res.lus ?? 0) > 1 ? "s" : ""} d'Apple`, res.erreurs?.length ? { description: res.erreurs[0] } : undefined);
+  }
+  return (
+    <>
+      <Panel title="Rejets Apple" caption="L'agent lit les messages d'App Review dans les boîtes branchées et propose la correction. Il ne modifie rien, ne répond pas à Apple et ne resoumet rien." action={<button type="button" onClick={() => void read()} disabled={busy} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong disabled:opacity-50"><RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden /> Lire les messages</button>}>
+        <div className="flex flex-wrap gap-2">
+          <Locked label="Corriger la fiche et resoumettre" />
+          <Locked label="Corriger le code, rebuild et resoumettre" />
+        </div>
+        {orphans > 0 && <p className="mt-3 text-[12.5px] text-warn">{orphans} message{orphans > 1 ? "s" : ""} d&apos;Apple sans app reconnue.</p>}
+      </Panel>
+      {!list.length && <p className="px-1 text-[13px] text-muted-foreground">Aucun rejet pour cette app.</p>}
+      {list.map((r) => (
+        <Panel key={r.id} title={<span className="flex flex-wrap items-center gap-2">{r.guideline ? `Règle ${r.guideline}` : "Message d'Apple"}{r.version && <span className="num font-normal text-muted-foreground">v{r.version}</span>}{r.categorie && <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", CAT[r.categorie][1])}>{CAT[r.categorie][0]}</span>}</span>} caption={`${shortDate(r.recu_le.slice(0, 10))}${r.confiance !== null ? ` · confiance ${Math.round(r.confiance * 100)} %` : ""}`}
+          action={<select value={r.statut} aria-label="Statut" onChange={(e) => void devRejectionsStore.update(r.id, { statut: e.target.value as typeof r.statut })} className="h-8 shrink-0 rounded-lg border border-line bg-transparent px-2 text-[12.5px] outline-none"><option value="a_traiter">À traiter</option><option value="corrige">Corrigé</option><option value="ignore">Ignoré</option></select>}>
+          {r.resume && <p className="text-[13.5px]">{r.resume}</p>}
+          {r.correction && <div className="mt-3 rounded-xl border border-line bg-glass p-3"><p className="mb-1 text-[11.5px] font-semibold text-muted-foreground uppercase">Correction proposée</p><p className="text-[13px] whitespace-pre-wrap">{r.correction}</p></div>}
+          {r.reponse && <div className="mt-2 rounded-xl border border-line bg-glass p-3"><p className="mb-1 flex items-center justify-between text-[11.5px] font-semibold text-muted-foreground uppercase">Réponse à Apple <button type="button" onClick={() => void navigator.clipboard.writeText(r.reponse!).then(() => toast("Réponse copiée"))} className="inline-flex items-center gap-1 normal-case hover:text-foreground"><Copy className="size-3" aria-hidden /> Copier</button></p><p className="text-[13px] whitespace-pre-wrap">{r.reponse}</p></div>}
+          {r.url && <a href={r.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground">Ouvrir le message <ExternalLink className="size-3" aria-hidden /></a>}
+        </Panel>
+      ))}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ réglages
+function Settings({ slug, settings, repoUrl }: { slug: string; settings: DevAppSettings | undefined; repoUrl: string | null }) {
+  return (
+    <Panel title="Réglages" caption="Le dépôt sert à vérifier le code (lecture seule, avec GITHUB_TOKEN dans Vercel).">
+      <label className="grid gap-1 text-[12.5px] text-muted-foreground">
+        Dépôt GitHub
+        <input key={settings?.updated_at ?? "new"} defaultValue={settings?.repo ?? repoUrl ?? ""} placeholder="adrienmrtn/Vocabulary" aria-label="Dépôt GitHub" onBlur={(e) => e.target.value.trim() !== (settings?.repo ?? "") && void ensureSettings(slug, settings, { repo: e.target.value.trim() || null })} className={cn(field, "h-9 max-w-md text-foreground")} />
+      </label>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Locked label="Fiche App Store automatique" />
+        <Locked label="Rejets : correction et resoumission automatiques" />
+      </div>
+    </Panel>
+  );
+}

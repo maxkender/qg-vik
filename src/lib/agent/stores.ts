@@ -37,6 +37,8 @@ const ascToken = (x: string) => {
 const ASC = "https://api.appstoreconnect.apple.com/v1";
 
 /** Toutes les apps de tous les comptes branchés : identifiant App Store Connect, bundle id, et le compte qui la voit. */
+/** Lecture App Store Connect (GET seulement), avec le compte qui voit l'app. */
+export const ascGet = <T>(path: string, account = "") => call<T>("App Store Connect", path.startsWith("http") ? path : `${ASC}${path}`, ascToken(account));
 export async function ascApps(): Promise<{ id: string; bundleId: string; name: string; account: string }[]> {
   const out: { id: string; bundleId: string; name: string; account: string }[] = [];
   for (const x of ascAccounts()) {

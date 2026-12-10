@@ -1,5 +1,5 @@
 import {
-  Activity, Calendar, CalendarCheck, CalendarClock, Filter, Gauge, HeartPulse, LayoutGrid, Timer,
+  Activity, Calendar, Hammer, CalendarCheck, CalendarClock, Filter, Gauge, HeartPulse, LayoutGrid, Timer,
   Images, CalendarDays, CalendarRange, ChartColumn, Columns3, ListTodo, Milestone, Receipt, Users,
   type LucideIcon,
 } from "lucide-react";
@@ -22,6 +22,7 @@ export const NAV_PLANNING: NavItem[] = [
 export const NAV_PILOTAGE: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: ChartColumn, key: "7" },
   { href: "/apps", label: "Apps", icon: LayoutGrid },
+  { href: "/developpement", label: "Développement", icon: Hammer },
   { href: "/produit", label: "Produit", icon: Filter },
   { href: "/control", label: "Control", icon: Gauge },
   { href: "/depenses", label: "Dépenses", icon: Receipt, key: "8" },

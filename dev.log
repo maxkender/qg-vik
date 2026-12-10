@@ -1,0 +1,39 @@
+
+> qg-vik@0.1.0 dev /home/user/qg-vik
+> next dev
+
+▲ Next.js 16.4.6 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.0.2.2:3000
+- Environments: .env.local
+✓ Ready in 1954ms
+✓ Running next.config.ts took 3.6s
+⚠ Slow filesystem detected. The benchmark took 368ms. If /home/user/qg-vik/.next/dev is a network drive, consider moving it to a local folder.
+See more: https://nextjs.org/docs/app/guides/local-development
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  · instantInsights
+  ⨯ turbopackFileSystemCacheForBuild
+
+○ Compiling /connexion ...
+ GET /connexion 200 in 6.5s (next.js: 6.1s, proxy.ts: 3ms, application-code: 375ms)
+ POST /connexion 200 in 616ms (next.js: 7ms, proxy.ts: 10ms, application-code: 600ms)
+  └─ ƒ enter("max") in 545ms src/app/connexion/actions.ts
+ GET / 200 in 1850ms (next.js: 1196ms, proxy.ts: 386ms, application-code: 268ms)
+ GET /api/control 200 in 1827ms (next.js: 203ms, proxy.ts: 10ms, application-code: 1614ms)
+ GET /developpement 200 in 1278ms (next.js: 1217ms, proxy.ts: 5ms, application-code: 56ms)
+ GET /api/control 200 in 1391ms (next.js: 10ms, proxy.ts: 11ms, application-code: 1370ms)
+ GET /developpement/sophia 200 in 1902ms (next.js: 1390ms, proxy.ts: 8ms, generate-params: 409ms, application-code: 94ms)
+ GET /api/control 200 in 1240ms (next.js: 26ms, proxy.ts: 18ms, application-code: 1196ms)
+⨯ Error: SUPABASE_SECRET_KEY manquante
+    at adminDb (src/lib/sync/admin.ts:10:27)
+    at POST (src/app/api/dev/route.ts:22:21)
+   8 |   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+   9 |   const key = process.env.SUPABASE_SECRET_KEY;
+> 10 |   if (!url || !key) throw new Error("SUPABASE_SECRET_KEY manquante");
+     |                           ^
+  11 |   if (url.includes(OS_PROJECT_REF)) throw new Error("Refusé : c'est la base de l'OS, pas celle du QG.");
+  12 |   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  13 | }
+ POST /api/dev 500 in 1585ms (next.js: 671ms, proxy.ts: 7ms, application-code: 907ms)

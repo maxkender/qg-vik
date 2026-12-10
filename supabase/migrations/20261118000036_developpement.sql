@@ -1,0 +1,3 @@
+-- Appliquée via MCP (« developpement » puis « dev_app_checks_id »). Voir la base pour la checklist initiale.
+-- Tables : dev_check_items, dev_app_checks (id = app_slug:item_id), dev_app_settings (auto_fiche, auto_rejets : désactivés),
+-- dev_listings, dev_rejections. RLS « membres : tout » et temps réel sur chacune.

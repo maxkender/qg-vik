@@ -90,6 +90,16 @@ export async function newMails(box: Box, sinceMs: number, known: Set<string>, ma
   return mails.filter((m) => m.fromEmail !== BOXES[box].email).sort((a, b) => a.at - b.at);
 }
 
+/** Les mails qui répondent à une recherche Gmail (ex. les messages d'App Review d'Apple), du plus ancien au plus récent. */
+export async function searchMails(box: Box, query: string, known: Set<string>, max = 20): Promise<Mail[]> {
+  const q = new URLSearchParams({ q: query, maxResults: "50" });
+  const page = await api<{ messages?: { id: string }[] }>(box, `messages?${q}`);
+  const fresh = (page.messages ?? []).map((m) => m.id).filter((id) => !known.has(id)).slice(0, max);
+  const mails: Mail[] = [];
+  for (const id of fresh) mails.push(readMail(await api<Raw>(box, `messages/${id}?format=full`)));
+  return mails.sort((a, b) => a.at - b.at);
+}
+
 /** Relit un mail précis dans la boîte (pour renvoyer vers le support un mail mal trié). */
 export const fetchMail = async (box: Box, id: string): Promise<Mail> => readMail(await api<Raw>(box, `messages/${id}?format=full`));
 

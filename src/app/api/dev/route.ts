@@ -1,0 +1,57 @@
+import { NextResponse } from "next/server";
+import { ascGet, ascApps } from "@/lib/agent/stores";
+import { readRejections, writeListing } from "@/lib/dev/agents";
+import { scanApp } from "@/lib/dev/scan";
+import { adminDb } from "@/lib/sync/admin";
+import { supabaseServer } from "@/lib/supabase/server";
+
+export const maxDuration = 300;
+
+/**
+ * Page Développement, côté serveur (membres seulement, lecture seule à l'extérieur) :
+ * - { action: "scan", app } : analyse le code, App Store Connect et le QG ;
+ * - { action: "rejets" } : lit les messages d'App Review d'Apple ;
+ * - { action: "fiche", app, locales } : rédige la fiche App Store dans ces langues (gardée dans le QG).
+ */
+export async function POST(request: Request) {
+  const supabase = await supabaseServer();
+  const { data: auth } = await supabase.auth.getUser();
+  const { data: profile } = auth.user ? await supabase.from("profiles").select("short").eq("id", auth.user.id).maybeSingle() : { data: null };
+  if (!profile) return NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 });
+  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[] };
+  const db = adminDb();
+  try {
+    if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
+    if (body.action === "rejets") return NextResponse.json(await readRejections(db));
+    if (body.action === "fiche" && body.app && body.locales?.length) {
+      const [{ data: app }, { data: settings }] = await Promise.all([
+        db.from("apps").select("name, bundle_id, asc_app_id").eq("slug", body.app).single(),
+        db.from("dev_app_settings").select("pitch").eq("app_slug", body.app).maybeSingle(),
+      ]);
+      if (!app) return NextResponse.json({ error: "App inconnue." }, { status: 404 });
+      // La description actuelle sur l'App Store, pour partir de l'existant.
+      let current: Record<string, string> = {};
+      try {
+        const hit = (await ascApps()).find((a) => a.id === app.asc_app_id || a.bundleId === app.bundle_id);
+        if (hit) {
+          const v = await ascGet<{ data: { id: string }[] }>(`/apps/${hit.id}/appStoreVersions?limit=1&filter[platform]=IOS`, hit.account);
+          if (v.data[0]) {
+            const locs = await ascGet<{ data: { attributes: { locale: string; description: string | null } }[] }>(`/appStoreVersions/${v.data[0].id}/appStoreVersionLocalizations?limit=50`, hit.account);
+            current = Object.fromEntries(locs.data.map((l) => [l.attributes.locale, l.attributes.description ?? ""]));
+          }
+        }
+      } catch {}
+      const pitch = settings?.pitch?.trim() || current["en-US"] || current["fr-FR"] || Object.values(current)[0] || "";
+      if (!pitch) return NextResponse.json({ error: "Décris d'abord ce que fait l'app (champ « Ce que fait l'app »)." }, { status: 400 });
+      const out = await Promise.all(body.locales.slice(0, 12).map(async (locale) => {
+        const l = await writeListing({ app: app.name, locale, pitch, current: current[locale] ?? null });
+        await db.from("dev_listings").upsert({ app_slug: body.app, locale, ...l, updated_at: new Date().toISOString() }, { onConflict: "app_slug,locale" });
+        return locale;
+      }));
+      return NextResponse.json({ ok: out });
+    }
+    return NextResponse.json({ error: "Action inconnue." }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 300) : "Erreur." }, { status: 502 });
+  }
+}

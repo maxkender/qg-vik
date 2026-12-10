@@ -45,7 +45,7 @@ function shrink(file: File): Promise<string | null> {
 }
 
 /** « Nouvelle app », ou la modification d'une fiche si `app` est donné. */
-export function AppForm({ app, onClose }: { app?: AppRow; onClose: () => void }) {
+export function AppForm({ app, onClose, base = "/apps" }: { app?: AppRow; onClose: () => void; base?: string }) {
   const me = useMe();
   const router = useRouter();
   const apps = useRows(appsStore);
@@ -90,7 +90,7 @@ export function AppForm({ app, onClose }: { app?: AppRow; onClose: () => void })
     // La fiche est en base : on peut y rattacher la checklist.
     NEW_APP_CHECKLIST.forEach((t, i) => createItem({ title: t.title(fields.name), owner: t.owner, category: t.category, bucket: "inbox", app_slug: finalSlug, created_by: me.id, sort_order: Date.now() + i }));
     toast(`${fields.name} créée`, { description: `${NEW_APP_CHECKLIST.length} tâches ajoutées. Clé à mettre dans Vercel : REVENUECAT_KEY_${finalSlug.toUpperCase()}` , duration: 10000 });
-    router.push(`/apps/${finalSlug}`);
+    router.push(`${base}/${finalSlug}`);
   }
 
   return (
