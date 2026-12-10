@@ -115,13 +115,17 @@ export async function addCompetitor(db: SupabaseClient, input: { query: string; 
 /** Trouve les concurrents connus d'une de nos apps : mots-clés, recherche App Store dans 3 pays, filtre sur le nombre de notes. */
 export async function discoverCompetitors(db: SupabaseClient, input: { app: string; who: string }) {
   const [{ data: app }, { data: settings }, { data: listing }, { data: project }] = await Promise.all([
-    db.from("apps").select("name, bundle_id").eq("slug", input.app).single(),
-    db.from("dev_app_settings").select("pitch").eq("app_slug", input.app).maybeSingle(),
+    db.from("apps").select("name, bundle_id, asc_app_id").eq("slug", input.app).single(),
+    db.from("dev_app_settings").select("pitch, scan").eq("app_slug", input.app).maybeSingle(),
     db.from("dev_listings").select("description, mots_cles").eq("app_slug", input.app).eq("locale", "en-US").maybeSingle(),
     db.from("dev_projects").select("idee").eq("app_slug", input.app).maybeSingle(),
   ]);
   if (!app) throw new Error("App inconnue.");
-  const pitch = settings?.pitch || project?.idee || listing?.description?.slice(0, 600) || "";
+  // La vraie fiche App Store de notre app : la meilleure description de ce qu'elle fait.
+  const storeId = (settings?.scan as { asc?: { app_id?: string } } | null)?.asc?.app_id ?? app.asc_app_id;
+  const own = storeId ? await storeData(storeId).catch(() => null) : null;
+  const pitch = [settings?.pitch, project?.idee, own ? `Catégorie App Store : ${own.categorie}. ${own.description?.slice(0, 900)}` : null, listing?.description?.slice(0, 600)].filter(Boolean).join("\n");
+  if (!pitch) throw new Error("Décris d'abord l'app (Fiche App Store → « Ce que fait l'app ») : sans description, l'agent chercherait au hasard.");
   const { termes } = await llmJson(z.object({ termes: z.array(s(40)).min(1).transform((a) => a.slice(0, 6)) }),
     "Tu fais de l'ASO. Tu donnes les recherches App Store en anglais que tapent les utilisateurs qui veulent ce type d'app.",
     `App : ${app.name}. ${pitch ? `Ce qu'elle fait : ${pitch}` : ""} ${listing?.mots_cles ? `Mots-clés : ${listing.mots_cles}` : ""}\nRends {"termes": [6 recherches courtes, de la plus générique à la plus précise]}.`);
@@ -130,8 +134,10 @@ export async function discoverCompetitors(db: SupabaseClient, input: { app: stri
   const { data: existing } = await db.from("competitors").select("store_id").eq("app_slug", input.app);
   const known = new Set((existing ?? []).map((e) => e.store_id));
   const ours = /vik ?studios|maxkender/i;
-  const picks = [...found.values()]
-    .filter((a) => (a.userRatingCount ?? 0) >= MIN_RATINGS && !ours.test(a.sellerName) && a.bundleId !== app.bundle_id && !known.has(String(a.trackId)))
+  const pool = [...found.values()]
+    .filter((a) => (a.userRatingCount ?? 0) >= MIN_RATINGS && !ours.test(a.sellerName) && a.bundleId !== app.bundle_id && String(a.trackId) !== storeId && !known.has(String(a.trackId)));
+  const sameCategory = pool.filter((a) => own?.categorie && (a.primaryGenreName === own.categorie || (a.genres ?? []).includes(own.categorie)));
+  const picks = (sameCategory.length >= 3 ? sameCategory : pool)
     .sort((a, b) => (b.userRatingCount ?? 0) - (a.userRatingCount ?? 0))
     .slice(0, 6);
   if (!picks.length) return { ajoutes: 0, termes };
