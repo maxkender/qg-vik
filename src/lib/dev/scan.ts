@@ -138,7 +138,7 @@ export async function scanApp(db: SupabaseClient, slug: string): Promise<Scan> {
   const codeKeys = [...Object.keys(CODE), "code_siwa", "code_att"];
   if (!repo) for (const k of codeKeys) checks[k] = { ok: null, detail: "dépôt GitHub non renseigné" };
   else if (!githubReady()) for (const k of codeKeys) checks[k] = { ok: null, detail: "GitHub non branché (GITHUB_TOKEN)" };
-  else scan.code = await scanCode(repo, checks).catch((e) => { for (const k of Object.keys(CODE)) checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e) }; return { repo, fichiers: 0, erreur: String(e) }; });
+  else scan.code = await scanCode(repo, checks).catch((e) => { for (const k of codeKeys) checks[k] = { ok: null, detail: String(e instanceof Error ? e.message : e) }; return { repo, fichiers: 0, erreur: String(e) }; });
 
   // App Store Connect
   const ascKeys = ["asc_fiche", "asc_captures", "asc_urls", "asc_live", "asc_review"];
