@@ -15,8 +15,8 @@ const RUNNERS = { revenuecat: syncRevenueCat, qonto: syncQonto, meta: syncMeta, 
 /** Ce qui est configuré, sans jamais renvoyer une clé. */
 export function syncStatus() {
   const base = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
-  const rc = ["sophia", "artura", "micabo", "unswap", "atala", "nutria"].filter((a) => rcKey(a));
-  return { base, revenuecat: rc.length > 0, revenuecat_apps: rc, revenuecat_forme: Object.fromEntries(["sophia", "artura", "micabo", "unswap", "atala", "nutria"].map((a) => [a, rcHint(a)])), qonto: qontoReady(), qonto_forme: qontoHint(), meta: metaReady(), os: osReady(), apps: base };
+  const rc = ["sophia", "artura", "micabo", "unswap", "atala", "nutria", "bovary"].filter((a) => rcKey(a));
+  return { base, revenuecat: rc.length > 0, revenuecat_apps: rc, revenuecat_forme: Object.fromEntries(["sophia", "artura", "micabo", "unswap", "atala", "nutria", "bovary"].map((a) => [a, rcHint(a)])), qonto: qontoReady(), qonto_forme: qontoHint(), meta: metaReady(), os: osReady(), apps: base };
 }
 
 export type RunResult = { source: Source; ok: boolean; rows: number; error: string | null; skipped?: boolean };
