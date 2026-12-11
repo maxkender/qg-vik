@@ -129,4 +129,10 @@ export async function playCheck(pkgs: { slug: string; pkg: string }[]) {
  */
 export const playApi = async <T>(verb: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) =>
   call<T>("Google Play", `${PLAY}/${path}`, await playToken(), verb === "GET" ? undefined : (body ?? {}), verb === "GET" ? undefined : verb);
+/** Envoi d'une image sur Google Play (capture), dans une modification ouverte. Sur clic seulement. */
+export async function playUpload(path: string, bytes: Uint8Array, type: string) {
+  const res = await fetch(`https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${path}?uploadType=media`, { method: "POST", cache: "no-store", headers: { Authorization: `Bearer ${await playToken()}`, "Content-Type": type }, body: bytes as BodyInit });
+  if (!res.ok) throw new Error(`Google Play : réponse ${res.status} (${(await res.text()).slice(0, 200)})`);
+  return res.json() as Promise<unknown>;
+}
 export const playPublish = async (pkg: string, reviewId: string, text: string) => call("Google Play", `${PLAY}/${pkg}/reviews/${encodeURIComponent(reviewId)}:reply`, await playToken(), { replyText: text.slice(0, 350) });

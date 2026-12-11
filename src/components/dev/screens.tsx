@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { zipSync } from "fflate";
-import { Download, ImagePlus, Lock, Trash2 } from "lucide-react";
+import { Download, ImagePlus, Rocket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
+import { devListingsStore } from "@/lib/data";
 import { toBitmap } from "@/lib/heic";
+import { useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +16,8 @@ const SIZES = [
   { key: "6.9", label: "6,9 pouces", w: 1320, h: 2868 },
   { key: "6.5", label: "6,5 pouces", w: 1242, h: 2688 },
 ] as const;
+/** Google Play refuse un format plus allongé que 2:1 : on envoie du 9:16. */
+const PLAY_SIZE = { w: 1080, h: 1920 } as const;
 type Shot = { id: string; name: string; bitmap: ImageBitmap; caption: string };
 
 /** Dessine une capture au format Vik : fond de la couleur de l'app, titre en haut, écran arrondi avec une ombre. */
@@ -75,13 +79,66 @@ function Preview({ shot, color, text }: { shot: Shot; color: string; text: strin
 
 /**
  * Captures d'écran : on dépose les captures brutes du simulateur (PNG, JPEG ou HEIC), on écrit un titre par capture,
- * et le QG les met au format Vik aux tailles d'Apple. Le ZIP se télécharge ; l'envoi vers App Store Connect est désactivé.
+ * et le QG les met au format Vik aux tailles d'Apple. Le ZIP se télécharge, ou le QG les envoie sur App Store Connect et Google Play sur un clic.
  */
 export function Screens({ app }: { app: AppRow }) {
   const [shots, setShots] = useState<Shot[]>([]);
   const [color, setColor] = useState(app.color ?? "#111111");
   const [dropping, setDropping] = useState(false);
   const text = luminance(color) > 0.6 ? "#111111" : "#ffffff";
+  const locales = [...new Set(["en-US", ...useRows(devListingsStore).filter((l) => l.app_slug === app.slug).map((l) => l.locale)])].sort();
+  const [locale, setLocale] = useState("en-US");
+  const [sending, setSending] = useState<string | null>(null);
+
+  async function render(shot: Shot, w: number, h: number) {
+    const canvas = document.createElement("canvas");
+    draw(canvas, shot, w, h, color, text);
+    return new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), "image/jpeg", 0.92));
+  }
+  async function send(form: Record<string, string | Blob>) {
+    const body = new FormData();
+    body.set("app", app.slug);
+    for (const [k, v] of Object.entries(form)) body.set(k, v);
+    const r = await fetch("/api/dev/captures", { method: "POST", body }).then((x) => x.json()).catch(() => ({ error: "Réseau indisponible." })) as { error?: string; edit?: string };
+    if (r.error) throw new Error(r.error);
+    return r;
+  }
+  async function sendAsc() {
+    if (!window.confirm(`Remplacer les captures ${locale} (6,9 et 6,5 pouces) sur App Store Connect par ces ${shots.length} captures ?`)) return;
+    try {
+      for (const size of SIZES) {
+        for (const [i, shot] of shots.entries()) {
+          setSending(`App Store ${size.label} : ${i + 1}/${shots.length}`);
+          await send({ store: "asc", locale, size: size.key, reset: i === 0 ? "1" : "0", name: `${app.slug}-${size.key}-${i + 1}.jpg`, file: await render(shot, size.w, size.h) });
+        }
+      }
+      toast("Captures envoyées sur App Store Connect", { description: `${locale}, ${shots.length} par taille.` });
+    } catch (e) {
+      toast.error("Envoi des captures bloqué", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSending(null);
+    }
+  }
+  async function sendPlay() {
+    if (!window.confirm(`Remplacer les captures téléphone ${locale} sur Google Play par ces ${shots.length} captures ?`)) return;
+    let edit = "";
+    try {
+      setSending("Google Play : préparation");
+      edit = (await send({ store: "play", step: "debut", locale })).edit ?? "";
+      for (const [i, shot] of shots.entries()) {
+        setSending(`Google Play : ${i + 1}/${shots.length}`);
+        await send({ store: "play", step: "image", edit, locale, file: await render(shot, PLAY_SIZE.w, PLAY_SIZE.h) });
+      }
+      setSending("Google Play : validation");
+      await send({ store: "play", step: "fin", edit, commit: "1" });
+      toast("Captures envoyées sur Google Play", { description: `${locale}, ${shots.length} captures.` });
+    } catch (e) {
+      if (edit) void send({ store: "play", step: "fin", edit, commit: "0" }).catch(() => null);
+      toast.error("Envoi des captures bloqué", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSending(null);
+    }
+  }
 
   async function add(files: Iterable<File>) {
     const next: Shot[] = [];
@@ -144,7 +201,16 @@ export function Screens({ app }: { app: AppRow }) {
           </label>
         )}
       </div>
-      <p className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"><Lock className="size-3.5" aria-hidden /> Envoi vers App Store Connect : désactivé</p>
+      {shots.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select value={locale} onChange={(e) => setLocale(e.target.value)} aria-label="Langue des captures" className="num h-8 rounded-lg border border-line bg-glass px-2 text-[12.5px]">
+            {locales.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <button type="button" disabled={Boolean(sending)} onClick={() => void sendAsc()} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong disabled:opacity-50"><Rocket className="size-3.5" aria-hidden /> Envoyer sur l&apos;App Store</button>
+          <button type="button" disabled={Boolean(sending)} onClick={() => void sendPlay()} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong disabled:opacity-50"><Rocket className="size-3.5" aria-hidden /> Envoyer sur Google Play</button>
+          {sending && <span className="num text-[12px] text-muted-foreground">{sending}…</span>}
+        </div>
+      )}
     </Panel>
   );
 }

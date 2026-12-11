@@ -10,7 +10,13 @@ import { playApi, playReady } from "@/lib/agent/stores";
 export type PlayRelease = { canal: string; nom: string | null; codes: string[]; statut: string; part: number | null; notes: Record<string, string> };
 
 /** Langues du QG (codes App Store) → codes Google Play. */
-const PLAY_LANG: Record<string, string> = { "en-US": "en-US", "fr-FR": "fr-FR", "es-ES": "es-ES", "de-DE": "de-DE", it: "it-IT", "pt-BR": "pt-BR", "nl-NL": "nl-NL", pl: "pl-PL", tr: "tr-TR", ja: "ja-JP", ko: "ko-KR", "zh-Hans": "zh-CN", ro: "ro", hu: "hu-HU", sv: "sv-SE", "ar-SA": "ar" };
+const PLAY_LANG: Record<string, string> = {
+  "en-US": "en-US", "en-GB": "en-GB", "en-AU": "en-AU", "en-CA": "en-CA", "fr-FR": "fr-FR", "fr-CA": "fr-CA", "es-ES": "es-ES", "es-MX": "es-419", "de-DE": "de-DE",
+  it: "it-IT", "pt-BR": "pt-BR", "pt-PT": "pt-PT", "nl-NL": "nl-NL", pl: "pl-PL", tr: "tr-TR", ja: "ja-JP", ko: "ko-KR", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW",
+  ro: "ro", hu: "hu-HU", sv: "sv-SE", "ar-SA": "ar", da: "da-DK", cs: "cs-CZ", el: "el-GR", fi: "fi-FI", he: "iw-IL", no: "no-NO", ru: "ru-RU", "sl-SI": "sl",
+  sk: "sk", hr: "hr", uk: "uk", vi: "vi", th: "th", id: "id", ms: "ms", hi: "hi-IN", ca: "ca", bg: "bg", et: "et",
+};
+export const PLAY_CODES = Object.values(PLAY_LANG);
 export const playLang = (l: string) => PLAY_LANG[l] ?? l;
 /** Code Google Play → code du QG (App Store). */
 export const qgLang = (l: string) => Object.entries(PLAY_LANG).find(([, v]) => v === l)?.[0] ?? l;

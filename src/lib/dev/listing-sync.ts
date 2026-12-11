@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ascGet, ascSend, playApi, playReady } from "@/lib/agent/stores";
-import { pkgOf, playLang, qgLang, withEdit } from "@/lib/dev/play";
+import { PLAY_CODES, pkgOf, playLang, qgLang, withEdit } from "@/lib/dev/play";
 import { ascAppOf } from "@/lib/dev/release";
 
 /**
@@ -65,6 +65,9 @@ export async function importListings(db: SupabaseClient, slug: string) {
     const { error } = await db.from("dev_listings").upsert(list, { onConflict: "app_slug,locale" });
     if (error) throw new Error(error.message);
   }
+  // Anciennes lignes au code Google (da-DK…) quand la langue a un code App Store (da) : fusionnées ci-dessus.
+  const stale = PLAY_CODES.filter((c) => qgLang(c) !== c);
+  if (stale.length) await db.from("dev_listings").delete().eq("app_slug", slug).in("locale", stale);
   return { langues: list.length, erreurs: errors };
 }
 
