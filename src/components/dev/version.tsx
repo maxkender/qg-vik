@@ -204,8 +204,11 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
   }
   async function dismiss(c: Candidate) {
     const now = new Date().toISOString();
-    if (c.row) return void devChangesStore.update(c.row.id, { statut: "refuse", updated_at: now });
-    await devChangesStore.insert({ id: newId(), app_slug: slug, titre: c.titre.slice(0, 300), detail: c.detail?.slice(0, 2000) ?? null, source: c.source, source_id: c.source_id, nombre: c.nombre, prioritaire: false, dans_version: false, version: null, statut: "refuse", created_by: who, created_at: now, updated_at: now });
+    const row = c.row;
+    if (row) await devChangesStore.update(row.id, { statut: "refuse", updated_at: now });
+    const id = row?.id ?? newId();
+    if (!row) await devChangesStore.insert({ id, app_slug: slug, titre: c.titre.slice(0, 300), detail: c.detail?.slice(0, 2000) ?? null, source: c.source, source_id: c.source_id, nombre: c.nombre, prioritaire: false, dans_version: false, version: null, statut: "refuse", created_by: who, created_at: now, updated_at: now });
+    toast("Proposition retirée", { description: c.titre.slice(0, 80), action: { label: "Annuler", onClick: () => void (row ? devChangesStore.update(id, { statut: row.statut, updated_at: new Date().toISOString() }) : devChangesStore.remove(id)) } });
   }
   const remove = (r: DevChange) => void (r.source === "manuel" ? devChangesStore.remove(r.id) : devChangesStore.update(r.id, { version: null, updated_at: new Date().toISOString() }));
 
@@ -284,7 +287,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
                     {c.detail && <p className="line-clamp-1 text-[12px] text-muted-foreground">{c.detail}</p>}
                     {c.exemples[0] && <p className="truncate text-[12px] text-faint italic">« {c.exemples[0]} »</p>}
                   </div>
-                  <button type="button" title="Pas maintenant" aria-label={`Écarter « ${c.titre} »`} onClick={() => void dismiss(c)} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/pr:opacity-100 hover:text-bad focus-visible:opacity-100"><X className="size-3.5" aria-hidden /></button>
+                  <button type="button" title="Retirer cette proposition" aria-label={`Retirer « ${c.titre} »`} onClick={() => void dismiss(c)} className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] text-muted-foreground hover:bg-bad-soft hover:text-bad"><X className="size-3" aria-hidden />Retirer</button>
                 </li>
               ))}
             </ul>

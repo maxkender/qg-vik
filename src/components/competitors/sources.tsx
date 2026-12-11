@@ -94,7 +94,13 @@ export function AdsPanel({ c }: { c: Competitor }) {
     void competitorsStore.load();
     if (r.error) toast.error(r.error);
   }
-  if (!ads && !ready) return null;
+  if (!s) return null;
+  if (!ads && !ready) return (
+    <section className="flex items-center gap-2 rounded-xl border border-dashed border-line p-3">
+      <p className="flex-1 text-[13px] font-semibold">Pubs Facebook <span className="font-normal text-muted-foreground">· pas encore branché</span></p>
+      <span className="text-[12px] text-muted-foreground">« Brancher » en haut de la page</span>
+    </section>
+  );
   return (
     <section className="rounded-xl border border-line p-3">
       <div className="flex items-center gap-2">
@@ -159,7 +165,14 @@ export function ScreensPanel({ c }: { c: Competitor }) {
   const [section, setSection] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [screens, setScreens] = useState<Screen[]>([]);
-  if (!s?.appllama.ready || !c.store_id) return null;
+  if (!s) return null;
+  if (!s.appllama.ready) return (
+    <section className="flex items-center gap-2 rounded-xl border border-dashed border-line p-3">
+      <p className="flex-1 text-[13px] font-semibold">Écrans Appllama <span className="font-normal text-muted-foreground">· onboarding et paywall du concurrent</span></p>
+      <a href="/api/appllama/connect" className="inline-flex h-7 items-center rounded-md bg-foreground px-2.5 text-[12px] font-semibold text-background">Connecter Appllama</a>
+    </section>
+  );
+  if (!c.store_id) return null;
   async function load(key: string) {
     setSection(key);
     setBusy(true);
