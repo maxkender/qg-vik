@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { blocksToText, buildContext } from "@/lib/assistant/context";
 import { attachmentParts, callGemini, geminiError, type Content, type Part } from "@/lib/assistant/gemini";
 import { assistantSession, openPage, whoWeAre, WRITING_FORMAT } from "@/lib/assistant/session";
+import { addChanges } from "@/lib/dev/changes";
 import { CATEGORY_KEYS } from "@/lib/categories";
 import { markdownToBlocks } from "@/lib/markdown-blocks";
 import { MEMBERS, isWho, type Who } from "@/lib/members";
@@ -19,6 +20,19 @@ const REPEATS = ["daily", "weekdays", "weekly", "biweekly", "monthly"];
 const ECHEANCE = "inbox (sans date), life, d:AAAA-MM-JJ (un jour), w:AAAA-Wnn (une semaine ISO), m:AAAA-MM (un mois) ou y:AAAA.";
 
 const TOOLS = [
+  {
+    name: "ajouter_changement_app",
+    description: "Ajoute des changements à faire dans une app (bug, fonctionnalité qui manque, texte à corriger) à la version en préparation de cette app, dans Développement > Versions. À utiliser dès que la personne dit qu'il manque quelque chose dans une app, qu'il faut changer ou corriger quelque chose dans Sophia, Bovary, Atala, Artura, Calyra, etc. Pas pour une tâche générale.",
+    parameters: {
+      type: "OBJECT",
+      required: ["app", "changements"],
+      properties: {
+        app: { type: "STRING", description: "Nom ou identifiant de l'app (ex. Sophia)." },
+        changements: { type: "ARRAY", items: { type: "STRING" }, description: "Un changement par élément, titre court à l'infinitif ou nom clair, en français (ex. « Ajouter le bouton Restaurer sur le paywall »)." },
+        version: { type: "STRING", description: "Numéro de version seulement si la personne le précise (ex. 2.7). Sinon la version en préparation." },
+      },
+    },
+  },
   {
     name: "ajouter_tache",
     description: "Crée une tâche ou une réunion dans le QG. À utiliser dès que la personne demande d'ajouter, de noter ou d'assigner quelque chose à faire. Plusieurs tâches = plusieurs appels.",
@@ -127,6 +141,8 @@ Pour les conseils (« que devrait-on faire », « où recruter »), appuie-toi s
 
 Les réunions sont les tâches de catégorie « reunion » (avec leur heure, leur lien Meet et leur répétition), plus la semaine type ; l'agenda Google n'est pas relié. Pour créer une réunion, utilise ajouter_tache avec la catégorie reunion, un jour précis et l'heure. Tu ne peux pas créer de lien Meet : si aucun n'est donné, dis qu'il reste à l'ajouter dans la tâche.
 
+Quand la personne dit qu'il manque quelque chose dans une app, qu'il faut corriger ou ajouter quelque chose dans Sophia, Bovary, Atala, Artura ou une autre app du studio, utilise ajouter_changement_app (un élément par idée) : ça va dans la version en préparation de l'app, pas dans les tâches.
+
 Le QG ne contient aucun mot de passe ni clé API, seulement l'endroit où ils sont rangés : donne cet endroit si on te le demande.
 
 Tu agis toi-même dans le QG : créer ou modifier une tâche, envoyer un message, écrire dans une page, créer une page. Quand la demande est claire, fais-le sans demander de confirmation, puis confirme en une ligne ce qui a été fait.
@@ -171,6 +187,22 @@ export async function POST(request: Request) {
   async function runTool(name: string, input: Record<string, unknown>): Promise<Out> {
     if (containsSecret(input)) return fail(`Refusé : ${SECRET_MESSAGE}.`);
     const now = new Date().toISOString();
+
+    if (name === "ajouter_changement_app") {
+      const wanted = String(input.app ?? "").trim().toLowerCase();
+      const { data: apps } = await db.from("apps").select("slug, name");
+      const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+      const app = (apps ?? []).find((a) => a.slug === wanted || norm(a.name) === norm(wanted)) ?? (apps ?? []).find((a) => norm(a.name).startsWith(norm(wanted)) && norm(wanted).length >= 3);
+      if (!app) return fail(`App inconnue : ${input.app}. Apps : ${(apps ?? []).map((a) => a.name).join(", ")}.`);
+      const items = (Array.isArray(input.changements) ? input.changements : [input.changements]).map((t) => ({ titre: String(t ?? "").trim() })).filter((t) => t.titre).slice(0, 20);
+      if (!items.length) return fail("Aucun changement.");
+      try {
+        const out = await addChanges(db, app.slug, items, me, typeof input.version === "string" ? input.version.trim() : null);
+        return { result: `Ajouté à ${app.name} v${out.version} : ${out.titres.join(" ; ")}.`, label: `${app.name} v${out.version} : ${out.titres.length} changement${out.titres.length > 1 ? "s" : ""} ajouté${out.titres.length > 1 ? "s" : ""}`, href: `/developpement/${app.slug}?onglet=version&v=${out.version}` };
+      } catch (e) {
+        return fail(`Échec : ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
 
     if (name === "ajouter_tache") {
       const title = String(input.titre ?? "").trim();

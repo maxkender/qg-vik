@@ -117,7 +117,6 @@ export async function submitRelease(db: SupabaseClient, slug: string, input: { v
     steps.push("envoyée en review");
 
     await save({ statut: "envoye", erreur: null, envoye_le: new Date().toISOString(), envoye_par: who });
-    if (input.changes.length) await db.from("dev_changes").update({ statut: "fait", dans_version: false, updated_at: new Date().toISOString() }).in("id", input.changes);
     return { ok: true, steps };
   } catch (e) {
     const erreur = `${steps.length ? `${steps.join(" · ")} · ` : ""}bloqué : ${e instanceof Error ? e.message : String(e)}`.slice(0, 600);

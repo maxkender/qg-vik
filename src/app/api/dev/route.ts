@@ -4,6 +4,7 @@ import { readRejections, writeListing } from "@/lib/dev/agents";
 import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
 import { makeIcon, runIdentity } from "@/lib/dev/identity";
 import { generateProject } from "@/lib/dev/project";
+import { addChanges, splitChanges } from "@/lib/dev/changes";
 import { releaseState, submitRelease, writeNotes } from "@/lib/dev/release";
 import { draftSite, publishSite } from "@/lib/dev/site";
 import { adminDb } from "@/lib/sync/admin";
@@ -18,6 +19,7 @@ export const maxDuration = 300;
  * - { action: "fiche", app, locales } : rédige la fiche App Store dans ces langues (gardée dans le QG) ;
  * - { action: "identite", app, brief, style, couleur, n } : palette, noms, slogans et n icônes ;
  * - { action: "icone", app, prompt, parent } : une icône de plus, ou une retouche de « parent ».
+ * - { action: "ajouter", app, texte, version } : texte libre découpé en changements, ajoutés à la version ;
  * - { action: "builds", app } : builds TestFlight et versions App Store (lecture) ;
  * - { action: "notes", app, changes, locales } : notes de version ;
  * - { action: "envoyer", app, version, build, notes, changes } : envoi en review Apple, sur un clic d'un membre ;
@@ -28,7 +30,7 @@ export async function POST(request: Request) {
   const { data: auth } = await supabase.auth.getUser();
   const { data: profile } = auth.user ? await supabase.from("profiles").select("short").eq("id", auth.user.id).maybeSingle() : { data: null };
   if (!profile) return NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown; texte?: string };
   const db = adminDb();
   try {
     if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
@@ -40,6 +42,10 @@ export async function POST(request: Request) {
     if (body.action === "projet" && body.app) return NextResponse.json(await generateProject(db, body.app, profile.short));
     if (body.action === "icone" && body.app && body.prompt?.trim()) return NextResponse.json(await makeIcon(db, { app: body.app, prompt: body.prompt.trim(), parentId: body.parent ?? null, who: profile.short }));
     if (body.action === "repos") return NextResponse.json(githubReady() ? { repos: (await listRepos()).map((r) => r.full_name) } : { error: "GitHub non branché (GITHUB_TOKEN)." });
+    if (body.action === "ajouter" && body.app && body.texte?.trim()) {
+      const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
+      return NextResponse.json(await addChanges(db, body.app, await splitChanges(app?.name ?? body.app, body.texte), profile.short, body.version));
+    }
     if (body.action === "builds" && body.app) return NextResponse.json(await releaseState(db, body.app));
     if (body.action === "notes" && body.app) return NextResponse.json({ notes: await writeNotes(db, body.app, body.changes ?? [], body.locales ?? []) });
     if (body.action === "envoyer" && body.app && body.build && /^\d+(\.\d+){0,2}$/.test(body.version ?? "")) {

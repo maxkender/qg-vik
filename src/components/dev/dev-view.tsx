@@ -6,7 +6,8 @@ import { AlertTriangle, ChevronRight, GitBranch, Plus, RefreshCw, Star } from "l
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
-import { appsStore, devChecksStore, devItemsStore, devRejectionsStore, devSettingsStore, feedbackStore, rcDailyStore } from "@/lib/data";
+import { appsStore, devChangesStore, devChecksStore, devReleasesStore, devItemsStore, devRejectionsStore, devSettingsStore, feedbackStore, rcDailyStore } from "@/lib/data";
+import { cmpVersion } from "@/lib/dev/versions";
 import { eur } from "@/lib/format";
 import type { DevCheckItem } from "@/lib/dev/types";
 import type { DevAppCheck, DevAppSettings } from "@/lib/dev/types";
@@ -81,6 +82,8 @@ export function DevView() {
   const checks = useRows(devChecksStore);
   const settings = useRows(devSettingsStore);
   const rejections = useRows(devRejectionsStore);
+  const releases = useRows(devReleasesStore);
+  const changes = useRows(devChangesStore);
   const stats = useStats();
   const [showArchived, setShowArchived] = useState(false);
   const [scanning, setScanning] = useState<string | null>(null);
@@ -118,8 +121,11 @@ export function DevView() {
           const counted = states.filter((x) => x !== "na");
           const done = counted.filter((x) => x === "ok").length;
           const ko = states.filter((x) => x === "ko").length;
-          const open = rejections.filter((r) => r.app_slug === app.slug && r.statut === "a_traiter").length;
+          const open = rejections.filter((r) => r.app_slug === app.slug && r.statut === "a_traiter" && r.categorie !== "bizarre").length;
           const asc = s?.scan?.asc;
+          const next = releases.filter((r) => r.app_slug === app.slug && r.statut !== "envoye").map((r) => r.version).sort(cmpVersion).at(-1);
+          const nextList = next ? changes.filter((c) => c.app_slug === app.slug && c.version === next && c.statut !== "refuse") : [];
+          const nextDone = nextList.filter((c) => c.statut === "fait").length;
           const pct = counted.length ? Math.round((done / counted.length) * 100) : 0;
           const st = stats.get(app.slug);
           const delta = st && st.prev7 > 0 ? Math.round(((st.rev7 - st.prev7) / st.prev7) * 100) : null;
@@ -141,9 +147,18 @@ export function DevView() {
                 <Stat label="Note App Store" value={note ? <span className="inline-flex items-center gap-0.5">{note.toFixed(1).replace(".", ",")}<Star className="size-3.5 fill-current text-now" aria-hidden /></span> : "–"} sub={st?.notes.length ? `${st.notes.length} avis · 90 j` : " "} tone={note && note < 4 ? "text-bad" : undefined} />
               </div>
               <Spark points={spark} />
+              {next && (
+                <div>
+                  <div className="flex items-baseline justify-between text-[12px] text-muted-foreground">
+                    <span>Prochaine version <span className="num font-medium text-now">v{next}</span></span>
+                    <span className="num">{nextList.length ? `${nextDone}/${nextList.length}` : "vide"}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-now transition-[width] duration-150" style={{ width: `${nextList.length ? Math.round((nextDone / nextList.length) * 100) : 0}%` }} /></div>
+                </div>
+              )}
               <div>
                 <div className="flex items-baseline justify-between text-[12px] text-muted-foreground">
-                  <span>Checklist</span>
+                  <span>Validation Apple</span>
                   <span className="num">{done}/{counted.length}</span>
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-foreground transition-[width] duration-150" style={{ width: `${pct}%` }} /></div>

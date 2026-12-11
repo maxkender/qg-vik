@@ -15,7 +15,7 @@ import { Project } from "@/components/dev/project";
 import { Reviews } from "@/components/dev/reviews";
 import { Screens } from "@/components/dev/screens";
 import { SitePages } from "@/components/dev/site";
-import { NextVersion } from "@/components/dev/version";
+import { Versions } from "@/components/dev/version";
 import { useMe } from "@/components/session-provider";
 import { ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
 import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
@@ -24,7 +24,7 @@ import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const TABS = [["lancement", "Lancement"], ["version", "Prochaine version"], ["validation", "Validation Apple"], ["stores", "Stores & site"], ["identite", "Identité"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["reglages", "Réglages"]] as const;
+const TABS = [["lancement", "Lancement"], ["version", "Versions"], ["validation", "Validation Apple"], ["stores", "Stores & site"], ["identite", "Identité"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
 /** Les anciens noms d'onglets, pour les liens déjà partagés. */
 const OLD: Record<string, Tab> = { projet: "lancement", checklist: "validation", rejets: "validation", fiche: "stores", captures: "stores" };
@@ -51,7 +51,7 @@ export function DevAppView() {
   }
   if (!app) return <div className="p-6 text-[14px] text-muted-foreground">{appsStore.loaded ? "App introuvable." : ""}</div>;
   const asc = settings?.scan?.asc;
-  const open = rejections.filter((r) => r.statut === "a_traiter").length;
+  const open = rejections.filter((r) => r.statut === "a_traiter" && r.categorie !== "bizarre").length;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -74,7 +74,7 @@ export function DevAppView() {
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
         {tab === "lancement" && <Project app={app} settings={settings} />}
-        {tab === "version" && <NextVersion app={app} settings={settings} />}
+        {tab === "version" && <Versions app={app} settings={settings} />}
         {tab === "validation" && <><Checklist slug={slug} settings={settings} /><Rejections slug={slug} /></>}
         {tab === "stores" && <><Listing slug={slug} name={app.name} settings={settings} /><SitePages app={app} settings={settings} /><Screens app={app} /></>}
         {tab === "avis" && <Reviews app={app} settings={settings} />}
