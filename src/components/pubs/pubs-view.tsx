@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ImageOff, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { ImageOff, Languages, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
@@ -17,6 +17,8 @@ import type { AdsCrea, AdsDaily, AdsTest } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const BUCKET = "creas";
+const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
+const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
 const TABS = [["resultats", "Résultats"], ["creas", "Créas"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -249,6 +251,25 @@ function Creas({ slug, days }: { slug: string; days: number }) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const [picking, setPicking] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [working, setWorking] = useState<string | null>(null);
+  const [langFilter, setLangFilter] = useState<string>("");
+  const [styleFilter, setStyleFilter] = useState<string>("");
+  const styles = [...new Set(creas.map((c) => c.style).filter((x): x is string => Boolean(x)))].sort();
+  const langs = [...new Set(creas.map((c) => c.langue).filter((x): x is string => Boolean(x)))].sort();
+  const shown = creas.filter((c) => (!langFilter || (langFilter === "orig" ? !c.langue : c.langue === langFilter)) && (!styleFilter || c.style === styleFilter));
+  async function translate(c: AdsCrea) {
+    if (!chosen.length) return;
+    setWorking(c.id);
+    setPicking(null);
+    const res = (await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "traduire", id: c.id, langues: chosen, ratio: ratios[c.id] ?? 0.8 }) }).then((r) => r.json()).catch(() => ({ error: "réseau" }))) as { faites?: string[]; erreurs?: string[]; error?: string };
+    setWorking(null);
+    if (res.error) return void toast.error(res.error);
+    void adsCreasStore.load();
+    toast(`${res.faites?.length ?? 0} traduction${(res.faites?.length ?? 0) > 1 ? "s" : ""}`, res.erreurs?.length ? { description: res.erreurs.join(" · ").slice(0, 300) } : undefined);
+  }
 
   useEffect(() => {
     const missing = creas.filter((c) => c.fichier && !urls[c.id]);
@@ -304,8 +325,16 @@ function Creas({ slug, days }: { slug: string; days: number }) {
         <input ref={input} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         <button type="button" onClick={() => input.current?.click()} disabled={busy > 0} className={btn}><Upload className="size-3.5" aria-hidden /> {busy ? "Envoi…" : "Ajouter des fichiers"}</button>
       </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {creas.map((c) => {
+      {(langs.length > 0 || styles.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[["", "Toutes"], ["orig", "Originales"], ...langs.map((l) => [l, l.toUpperCase()])].map(([k, l]) => <button key={k || "all"} type="button" aria-pressed={langFilter === k} onClick={() => setLangFilter(k)} className={chip(langFilter === k)}>{l}</button>)}
+          {styles.length > 0 && <span className="mx-1 h-4 w-px bg-line" />}
+          {styles.map((st) => <button key={st} type="button" aria-pressed={styleFilter === st} onClick={() => setStyleFilter(styleFilter === st ? "" : st)} className={chip(styleFilter === st)}>{st}</button>)}
+        </div>
+      )}
+      <datalist id="crea-styles">{styles.map((st) => <option key={st} value={st} />)}</datalist>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {shown.map((c) => {
           const s = c.ad_id ? now.filter((r) => r.ad_id === c.ad_id).reduce(add, zero()) : null;
           const [v, tone] = s ? verdict(s, cible) : ["", ""];
           return (
@@ -314,14 +343,19 @@ function Creas({ slug, days }: { slug: string; days: number }) {
                 {c.fichier && urls[c.id] ? (c.type === "video"
                   ? <video src={urls[c.id]} className="size-full object-cover" muted loop playsInline controls preload="metadata" />
                   // eslint-disable-next-line @next/next/no-img-element
-                  : <img src={urls[c.id]} alt={c.titre} className="size-full object-cover" />)
+                  : <img src={urls[c.id]} alt={c.titre} onLoad={(e) => { const i = e.currentTarget; if (i.naturalHeight) setRatios((r) => ({ ...r, [c.id]: i.naturalWidth / i.naturalHeight })); }} className="size-full object-contain" />)
                   : <div className="grid size-full place-items-center p-4 text-center text-[13px] text-muted-foreground">{c.fichier ? "…" : c.titre}</div>}
-                <span className={cn("absolute top-2 left-2 rounded-md px-1.5 py-0.5 text-[11px] font-semibold", CREA_STATUT[c.statut][1])}>{CREA_STATUT[c.statut][0]}</span>
+                <span className="absolute top-2 left-2 flex gap-1">
+                  <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", CREA_STATUT[c.statut][1])}>{CREA_STATUT[c.statut][0]}</span>
+                  {c.langue && <span className="num rounded-md bg-background/85 px-1.5 py-0.5 text-[11px] font-semibold">{c.langue.toUpperCase()}</span>}
+                </span>
+                {working === c.id && <div className="absolute inset-0 grid place-items-center bg-background/60 text-[12.5px] font-medium"><span className="inline-flex items-center gap-1.5"><RefreshCw className="size-3.5 animate-spin" aria-hidden /> Traduction…</span></div>}
                 <button type="button" aria-label={`Supprimer « ${c.titre} »`} onClick={() => void remove(c)} className="absolute top-2 right-2 grid size-7 place-items-center rounded-md bg-background/80 text-muted-foreground opacity-0 transition-opacity duration-100 group-hover/crea:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
               </div>
               <div className="flex flex-col gap-1.5 p-3">
                 <input key={c.updated_at + "t"} defaultValue={c.titre} aria-label="Titre" onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== c.titre && set(c, { titre: e.target.value.trim() })} className="bg-transparent text-[13.5px] font-medium outline-none" />
                 <input key={c.updated_at + "a"} defaultValue={c.accroche ?? ""} placeholder="Accroche" aria-label="Accroche" onBlur={(e) => e.target.value !== (c.accroche ?? "") && set(c, { accroche: e.target.value || null })} className="bg-transparent text-[12.5px] text-muted-foreground outline-none placeholder:text-faint" />
+                <input key={c.updated_at + "s"} list="crea-styles" defaultValue={c.style ?? ""} placeholder="Style" aria-label="Style" onBlur={(e) => e.target.value.trim() !== (c.style ?? "") && set(c, { style: e.target.value.trim() || null })} className="bg-transparent text-[12.5px] text-muted-foreground outline-none placeholder:text-faint" />
                 <div className="flex gap-1.5">
                   <select value={c.statut} aria-label="Statut" onChange={(e) => set(c, { statut: e.target.value as AdsCrea["statut"] })} className="h-7 rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
                     {Object.entries(CREA_STATUT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
@@ -331,6 +365,22 @@ function Creas({ slug, days }: { slug: string; days: number }) {
                     {ads.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
                   </select>
                 </div>
+                {c.type === "image" && c.fichier && (picking === c.id ? (
+                  <div className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
+                    <div className="flex flex-wrap gap-1">
+                      {Object.keys(LANGUES).filter((l) => l !== c.langue).map((l) => {
+                        const on = chosen.includes(l);
+                        return <button key={l} type="button" aria-pressed={on} onClick={() => setChosen(on ? chosen.filter((x) => x !== l) : [...chosen, l])} className={chip(on)}>{l.toUpperCase()}</button>;
+                      })}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button type="button" onClick={() => void translate(c)} disabled={!chosen.length} className="h-7 rounded-md bg-foreground px-2.5 text-[12px] font-semibold text-background disabled:opacity-40">Traduire{chosen.length ? ` en ${chosen.length}` : ""}</button>
+                      <button type="button" onClick={() => setPicking(null)} className="h-7 rounded-md px-2 text-[12px] text-muted-foreground hover:text-foreground">Annuler</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => { setPicking(c.id); setChosen([]); }} disabled={Boolean(working)} className="inline-flex h-7 items-center gap-1.5 self-start rounded-md border border-line px-2 text-[12px] font-medium hover:border-line-strong disabled:opacity-40"><Languages className="size-3.5" aria-hidden /> Traduire</button>
+                ))}
                 {s && <p className="num flex items-center gap-2 text-[11.5px] text-muted-foreground">{eur(s.spend)} · {roasTxt(per(s.revenus, s.spend))}<span className={cn("ml-auto rounded px-1.5 py-px text-[10.5px] font-semibold", tone)}>{v}</span></p>}
               </div>
             </article>
