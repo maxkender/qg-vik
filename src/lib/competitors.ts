@@ -3,6 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { llmJson } from "@/lib/agent/fal";
 import { webJson } from "@/lib/agent/web";
+import type { AppllamaInfo } from "@/lib/competitors-types";
+import { adlibReady, refreshAds } from "@/lib/integrations/adlibrary";
+import { appllamaApp, appllamaReady } from "@/lib/integrations/appllama";
 
 /** Les pays où l'on additionne les notes App Store (l'API publique d'Apple les donne pays par pays). */
 const COUNTRIES = ["us", "gb", "fr", "de", "es", "it", "br", "jp", "kr", "ca", "au", "mx"];
@@ -86,6 +89,36 @@ export async function storeReviews(id: string, countries = ["us", "gb"]) {
 const Reviews = z.object({ aime: list(200, 5), deteste: list(200, 6), demandes: list(200, 5) });
 export type ReviewsSummary = z.infer<typeof Reviews>;
 
+/** La fiche Appllama : revenus estimés, offres et parcours (1 crédit). */
+export async function appllamaInfo(storeId: string): Promise<AppllamaInfo | null> {
+  const a = await appllamaApp(storeId);
+  if (!a) return null;
+  const seen = new Set<string>();
+  const offres = (a.in_app_purchases ?? []).filter((o) => {
+    const k = `${o.duration}|${o.price}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 8).map((o) => ({ titre: o.title, duree: o.duration, prix: o.price }));
+  return {
+    revenus_usd: a.revenue?.monthly_usd ?? null, revenus_affiche: a.revenue?.display ?? null, telechargements: a.downloads?.display ?? null, au: a.revenue?.as_of ?? null,
+    rang: a.category_rank?.rank ? `n° ${a.category_rank.rank} ${a.category_rank.category ?? ""}`.trim() : null,
+    offres, parcours: (a.flows ?? []).map((f) => ({ nom: f.name, ecrans: f.screens })),
+  };
+}
+
+/** Les sources branchées en plus (Appllama, Ad Library) : rafraîchies sans bloquer l'analyse. */
+export async function enrichCompetitor(db: SupabaseClient, id: string, storeId: string | null) {
+  const errors: string[] = [];
+  await Promise.all([
+    storeId && appllamaReady()
+      ? appllamaInfo(storeId).then((info) => db.from("competitors").update({ appllama: info, appllama_at: new Date().toISOString() }).eq("id", id)).catch((e) => errors.push(String(e instanceof Error ? e.message : e)))
+      : null,
+    adlibReady() ? refreshAds(db, id).catch((e) => errors.push(String(e instanceof Error ? e.message : e))) : null,
+  ]);
+  return errors;
+}
+
 /** Analyse complète d'un concurrent : chiffres App Store, puis marketing cherché sur le web. */
 export async function analyseCompetitor(db: SupabaseClient, id: string) {
   const { data: row } = await db.from("competitors").select("id, name, store_id, app_slug").eq("id", id).single();
@@ -103,7 +136,8 @@ JSON attendu : {"resume","positionnement","monetisation":{"modele","essai","offr
     const avis = reviews.length >= 5 ? await llmJson(Reviews, "Tu résumes des avis App Store en français, en phrases courtes et concrètes.", `App : ${row.name}. ${reviews.length} avis récents :\n${reviews.slice(0, 80).map((r) => `[${r.note}★ ${r.pays}] ${r.titre} — ${r.texte}`).join("\n")}\nRends {"aime":[ce que les gens adorent],"deteste":[les plaintes qui reviennent, de la plus fréquente à la moins fréquente],"demandes":[fonctionnalités réclamées]}`).catch(() => null) : null;
     const recent = reviews.length ? { nombre: reviews.length, note: reviews.reduce((a, r) => a + r.note, 0) / reviews.length } : null;
     await db.from("competitors").update({ store: store ? { ...store, avis_recents: recent } : null, marketing: { ...marketing, avis }, sources, icon_url: store?.icone ?? null, store_url: store?.url ?? null, statut: "pret", analysed_at: new Date().toISOString() }).eq("id", id);
-    return { ok: true };
+    const errors = await enrichCompetitor(db, id, row.store_id);
+    return { ok: true, errors };
   } catch (e) {
     const msg = e instanceof Error ? e.message.slice(0, 300) : "Erreur.";
     await db.from("competitors").update({ statut: "erreur", erreur: msg }).eq("id", id);

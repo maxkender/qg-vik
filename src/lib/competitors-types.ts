@@ -13,3 +13,14 @@ export type MarketingInfo = {
   hooks: string[]; formats: string[]; pubs?: string | null; forces: string[]; faiblesses: string[]; a_copier: string[];
   avis?: { aime: string[]; deteste: string[]; demandes: string[] } | null;
 };
+export type AdsInfo = {
+  page: { id: string; name: string } | null; actives: number; total: number; nouvelles_30j: number; plus_ancienne_jours: number | null;
+  plateformes: { nom: string; n: number }[]; langues: { nom: string; n: number }[];
+  top: { id: string; url: string; debut: string; jours: number; texte: string; titre: string | null; plateformes: string[]; portee: number | null }[];
+  analyse: { angles: string[]; hooks: string[]; offres: string[]; a_tester: string[] } | null;
+};
+export type AppllamaInfo = {
+  revenus_usd: number | null; revenus_affiche: string | null; telechargements: string | null; au: string | null; rang: string | null;
+  offres: { titre: string; duree: string; prix: string }[]; parcours: { nom: string; ecrans: number }[];
+};
+export type Screen = { id: string; nom: string | null; parcours: string | null; url: string; video: boolean; elements: string[] };

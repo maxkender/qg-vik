@@ -26,6 +26,7 @@ export type Competitor = {
   id: string; app_slug: string | null; name: string; store_id: string | null; store_url: string | null; icon_url: string | null;
   store: import("@/lib/competitors-types").StoreInfo | null; marketing: import("@/lib/competitors-types").MarketingInfo | null; sources: { title: string; url: string }[];
   statut: "a_analyser" | "analyse" | "pret" | "erreur"; erreur: string | null; analysed_at: string | null; created_by: string | null; created_at: string;
+  ads?: import("@/lib/competitors-types").AdsInfo | null; ads_at?: string | null; appllama?: import("@/lib/competitors-types").AppllamaInfo | null; appllama_at?: string | null;
 };
 export type DevProject = {
   app_slug: string; idee: string; fonctionnalites: string[]; cible: string | null; pays: string[]; stack: string; monetisation: Monetisation; locales: string[];

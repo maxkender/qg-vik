@@ -6,6 +6,7 @@ import { ExternalLink, Plus, RefreshCw, Search, Star, Trash2, X } from "lucide-r
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
+import { AdsPanel, ScreensPanel, SourcesBar } from "@/components/competitors/sources";
 import { appsStore, competitorsStore, devSettingsStore } from "@/lib/data";
 import type { Competitor } from "@/lib/dev/types";
 import { useRows } from "@/lib/store";
@@ -103,6 +104,7 @@ export function CompetitorsView({ appSlug }: { appSlug?: string }) {
       )}
       <div className={cn("flex flex-col gap-3", !appSlug && "px-4 pb-24 md:px-6")}>
         {toolbar}
+        <SourcesBar />
         {grid}
       </div>
       {open && <Detail c={open} appName={apps.find((a) => a.slug === open.app_slug)?.name} busy={busy === open.id || open.statut === "analyse"} onClose={() => setOpenId(null)} onReanalyse={() => void reanalyse(open)} onDelete={() => { if (window.confirm(`Retirer ${open.name} ?`)) { void competitorsStore.remove(open.id); setOpenId(null); } }} />}
@@ -167,6 +169,7 @@ function List({ title, items, tone }: { title: string; items: string[] | undefin
 function Detail({ c, appName, busy, onClose, onReanalyse, onDelete }: { c: Competitor; appName?: string; busy: boolean; onClose: () => void; onReanalyse: () => void; onDelete: () => void }) {
   const m = c.marketing;
   const s = c.store;
+  const al = c.appllama;
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/20" onPointerDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-label={c.name}>
       <div className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-line bg-background p-5 shadow-xl">
@@ -186,12 +189,17 @@ function Detail({ c, appName, busy, onClose, onReanalyse, onDelete }: { c: Compe
         {c.erreur && <p className="mt-3 rounded-lg bg-bad-soft p-2.5 text-[12.5px] text-bad">{c.erreur}</p>}
 
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Kpi label="Revenus / mois" value={usd(m?.revenus?.mensuel_usd)} sub={m?.revenus?.confiance ? `confiance ${m.revenus.confiance}` : " "} />
-          <Kpi label="Téléch. / mois" value={compact(m?.revenus?.telechargements_mois)} sub=" " />
+          {al?.revenus_usd != null
+            ? <Kpi label="Revenus / mois" value={usd(al.revenus_usd)} sub="Appllama" />
+            : <Kpi label="Revenus / mois" value={usd(m?.revenus?.mensuel_usd)} sub={m?.revenus?.confiance ? `confiance ${m.revenus.confiance}` : " "} />}
+          {al?.telechargements
+            ? <Kpi label="Téléchargements" value={al.telechargements} sub={al.rang ?? "Appllama"} />
+            : <Kpi label="Téléch. / mois" value={compact(m?.revenus?.telechargements_mois)} sub=" " />}
           <Kpi label="Note" value={s?.note ? s.note.toFixed(2).replace(".", ",") : "–"} sub={s ? `${compact(s.avis)} notes` : " "} />
           <Kpi label="Avis récents" value={s?.avis_recents ? s.avis_recents.note.toFixed(1).replace(".", ",") : "–"} sub={s?.avis_recents ? `${s.avis_recents.nombre} derniers` : " "} />
         </div>
-        {m?.revenus?.source && <p className="mt-1 text-[11.5px] text-muted-foreground">Source revenus : {m.revenus.source}</p>}
+        {al && al.offres.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{al.offres.map((o) => <span key={o.titre + o.prix} className="num rounded-md bg-muted px-2 py-0.5 text-[12px]">{o.titre}{o.duree ? ` · ${o.duree}` : ""} · {o.prix}</span>)}</div>}
+        {!al?.revenus_usd && m?.revenus?.source && <p className="mt-1 text-[11.5px] text-muted-foreground">Source revenus : {m.revenus.source}</p>}
 
         {m && (
           <div className="mt-5 flex flex-col gap-5">
@@ -236,6 +244,10 @@ function Detail({ c, appName, busy, onClose, onReanalyse, onDelete }: { c: Compe
             </div>
           </div>
         )}
+        <div className="mt-5 flex flex-col gap-3">
+          <ScreensPanel c={c} />
+          <AdsPanel c={c} />
+        </div>
         {s && s.captures.length > 0 && (
           <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
