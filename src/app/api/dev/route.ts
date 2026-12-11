@@ -1,3 +1,4 @@
+import { devProposals } from "@/lib/dev/feedback";
 import { NextResponse } from "next/server";
 import { generateListing, screenshotCaptions, translateListing } from "@/lib/dev/store-copy";
 import { configureAsc, createBundleId, setupState } from "@/lib/dev/setup";
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
   const db = adminDb();
   try {
     if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
+    if (body.action === "dev_propositions" && body.app) return NextResponse.json(await devProposals(db, body.app));
     if (body.action === "identite" && body.app && body.brief?.trim()) {
       const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
       if (!app) return NextResponse.json({ error: "App inconnue." }, { status: 404 });

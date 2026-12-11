@@ -5,7 +5,7 @@ export type FeedbackItem = {
   resume: string | null; citation: string | null; topic_id: string | null; classe_le: string | null; erreur: string | null;
 };
 export type FeedbackTopic = { id: string; app_slug: string; titre: string; categorie: string; gravite: string; nombre: number; premier_vu: string | null; dernier_vu: string | null; exemples: { citation: string; id: string }[] };
-export type AppTodo = { id: string; app_slug: string; type: "urgent" | "proposition"; topic_id: string | null; titre: string; raison: string | null; nombre: number; statut: "a_faire" | "en_cours" | "fait" | "refuse"; item_id: string | null; updated_at: string };
+export type AppTodo = { id: string; app_slug: string; type: "urgent" | "proposition" | "dev"; topic_id: string | null; titre: string; raison: string | null; nombre: number; statut: "a_faire" | "en_cours" | "fait" | "refuse"; item_id: string | null; updated_at: string };
 export type ReplyDraft = { id: string; feedback_id: string; app_slug: string | null; canal: "gmail" | "app_store" | "play"; texte: string; statut: "brouillon" | "envoye" | "ignore"; auto_possible: boolean; updated_at: string; traduction: string | null; envoyer_le: string | null; motif: "geste" | "remboursement" | null };
 export type MailDigestItem = {
   id: string; box: string; expediteur: string | null; expediteur_email: string | null; objet: string | null; recu_le: string; url: string | null;

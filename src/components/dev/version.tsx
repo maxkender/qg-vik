@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUp, Check, Copy, ExternalLink, Plus, RefreshCw, Rocket, Sparkles, Undo2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
@@ -58,27 +58,27 @@ function useBuilds(slug: string) {
 
 /** Propositions : rejets Apple, points de validation qui manquent, retours clients — tant qu'ils ne sont dans aucune version. */
 function useProposals(slug: string, settings: DevAppSettings | undefined, rows: DevChange[]) {
-  const todos = useRows(appTodosStore).filter((t) => t.app_slug === slug && (t.statut === "a_faire" || t.statut === "en_cours"));
-  const topics = useRows(topicsStore).filter((t) => t.app_slug === slug && (t.categorie === "probleme" || t.categorie === "feature") && t.nombre >= 2);
+  const todos = useRows(appTodosStore).filter((t) => t.app_slug === slug && t.type === "dev" && (t.statut === "a_faire" || t.statut === "en_cours"));
+  const topics = useRows(topicsStore).filter((t) => t.app_slug === slug);
   const rejections = useRows(devRejectionsStore).filter((r) => r.app_slug === slug && r.statut === "a_traiter" && r.categorie !== "bizarre");
-  const items = useRows(devItemsStore).filter((i) => i.etape === "avant" || i.etape === "toujours");
+  const items = useRows(devItemsStore).filter((i) => i.etape === "avant");
   const checks = useRows(devChecksStore).filter((c) => c.app_slug === slug);
   return useMemo(() => {
     const out: Candidate[] = [];
     for (const r of rejections) out.push({ source: "rejet", source_id: r.id, titre: r.resume ?? r.objet ?? "Rejet Apple", detail: [r.guideline && `Règle ${r.guideline}`, r.correction].filter(Boolean).join(" · ") || null, nombre: 1, exemples: [] });
+    // Points de validation Apple vérifiés par l'analyse (App Store Connect, site) et trouvés manquants.
     for (const i of items) {
-      const st = pointState(i, checks.find((c) => c.item_id === i.id), settings);
-      if (i.etape === "toujours" ? st === "ok" || st === "na" : st !== "ko") continue;
-      out.push({ source: "checklist", source_id: i.id, titre: i.titre, detail: (i.auto_key && settings?.scan?.checks?.[i.auto_key]?.detail) || i.aide, nombre: 1, exemples: [], tag: i.etape === "toujours" ? "À toujours avoir" : undefined });
+      if (pointState(i, checks.find((c) => c.item_id === i.id), settings) !== "ko") continue;
+      out.push({ source: "checklist", source_id: i.id, titre: i.titre, detail: (i.auto_key && settings?.scan?.checks?.[i.auto_key]?.detail) || i.aide, nombre: 1, exemples: [] });
     }
-    const linked = new Set(todos.map((t) => t.topic_id).filter(Boolean));
+    // Ce que l'agent a trouvé en lisant le code et les retours clients (mails et avis).
     for (const t of todos) {
-      const topic = topics.find((x) => x.id === t.topic_id);
-      out.push({ source: "mail", source_id: t.id, titre: t.titre, detail: t.raison, nombre: t.nombre, exemples: (topic?.exemples ?? []).map((e) => e.citation).slice(0, 3) });
+      const standard = t.item_id?.startsWith("standard:");
+      const linked = standard ? [] : (t.item_id ?? "").split(",").map((id) => topics.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+      out.push({ source: "mail", source_id: t.id, titre: t.titre, detail: t.raison, nombre: t.nombre, exemples: linked.flatMap((x) => x.exemples.map((e) => e.citation)).slice(0, 3), tag: standard ? "Manque dans l'app" : "Retours clients" });
     }
-    for (const t of topics) if (!linked.has(t.id)) out.push({ source: "avis", source_id: t.id, titre: t.titre, detail: null, nombre: t.nombre, exemples: t.exemples.map((e) => e.citation).slice(0, 3) });
     for (const c of out) c.row = rows.find((r) => r.source === c.source && r.source_id === c.source_id);
-    return out.filter((c) => !c.row || (c.row.statut === "a_faire" && !c.row.version)).sort((a, b) => ORDER.indexOf(a.source) - ORDER.indexOf(b.source) || b.nombre - a.nombre);
+    return out.filter((c) => !c.row || (c.row.statut === "a_faire" && !c.row.version)).sort((a, b) => ORDER.indexOf(a.source) - ORDER.indexOf(b.source));
   }, [rows, todos, topics, rejections, items, checks, settings]);
 }
 
@@ -206,6 +206,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
   }
   async function dismiss(c: Candidate) {
     const now = new Date().toISOString();
+    if (c.source === "mail") void appTodosStore.update(c.source_id, { statut: "refuse", updated_at: now });
     const row = c.row;
     if (row) await devChangesStore.update(row.id, { statut: "refuse", updated_at: now });
     const id = row?.id ?? newId();
@@ -239,6 +240,22 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
     project?.stack === "swift" ? "- Compile, puis Product > Archive et envoie sur App Store Connect (TestFlight)." : "- Lance `eas build --platform ios --profile production --auto-submit` pour envoyer le build sur TestFlight, puis `eas build --platform android --profile production --auto-submit` pour envoyer le build Android sur le test interne Google Play (même numéro de version, versionCode augmenté).",
     "- Donne-moi la liste des changements, une ligne chacun.",
   ].join("\n");
+  const [analysing, setAnalysing] = useState(false);
+  async function analyse() {
+    setAnalysing(true);
+    const res = await post<{ propositions?: number; code?: string }>({ action: "dev_propositions", app: slug });
+    setAnalysing(false);
+    if (res.error) return void toast.error(res.error);
+    void appTodosStore.load();
+    toast(`${res.propositions ?? 0} proposition${(res.propositions ?? 0) > 1 ? "s" : ""}`, { description: res.code });
+  }
+  const analysed = useRows(appTodosStore).some((t) => t.app_slug === slug && t.type === "dev");
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (live || analysed || autoRan.current || !appTodosStore.loaded) return;
+    autoRan.current = true;
+    queueMicrotask(() => void analyse());
+  });
   const shownProposals = allProposals ? proposals : proposals.slice(0, 6);
 
   return (
@@ -278,8 +295,10 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
           </ul>
         </Panel>
 
-        {!live && proposals.length > 0 && (
-          <Panel title={<>Propositions <span className="num ml-1 font-normal text-muted-foreground">{proposals.length}</span></>} caption="Rejets Apple, validation Apple et demandes des clients.">
+        {!live && (
+          <Panel title={<>Propositions <span className="num ml-1 font-normal text-muted-foreground">{proposals.length}</span></>} caption="L'agent lit le code de l'app et les mails et avis des clients, et ne garde que ce qui manque vraiment."
+            action={<button type="button" onClick={() => void analyse()} disabled={analysing} className={btn}><RefreshCw className={cn("size-3.5", analysing && "animate-spin")} aria-hidden /> {analysing ? "Lecture du code…" : "Réanalyser"}</button>}>
+            {!proposals.length && <p className="py-2 text-[13px] text-muted-foreground">{analysing ? "L'agent lit le code et les retours (une minute environ)." : "Rien à proposer."}</p>}
             <ul className="divide-y divide-line">
               {shownProposals.map((c) => (
                 <li key={c.source + c.source_id} className="group/pr flex items-start gap-3 py-2">
@@ -289,7 +308,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
                       {c.titre}
                       <span className={cn("ml-2 rounded px-1.5 py-px align-middle text-[10.5px] font-semibold", SOURCE[c.source][1])}>{c.tag ?? SOURCE[c.source][0]}{c.nombre > 1 ? ` ×${c.nombre}` : ""}</span>
                     </p>
-                    {c.detail && <p className="line-clamp-1 text-[12px] text-muted-foreground">{c.detail}</p>}
+                    {c.detail && <p className="line-clamp-3 text-[12px] whitespace-pre-line text-muted-foreground">{c.detail}</p>}
                     {c.exemples[0] && <p className="truncate text-[12px] text-faint italic">« {c.exemples[0]} »</p>}
                   </div>
                   <button type="button" title="Retirer cette proposition" aria-label={`Retirer « ${c.titre} »`} onClick={() => void dismiss(c)} className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11.5px] text-muted-foreground hover:bg-bad-soft hover:text-bad"><X className="size-3" aria-hidden />Retirer</button>
