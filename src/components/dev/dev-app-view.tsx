@@ -18,7 +18,7 @@ import { Screens } from "@/components/dev/screens";
 import { SitePages } from "@/components/dev/site";
 import { Versions } from "@/components/dev/version";
 import { useMe } from "@/components/session-provider";
-import { btn, btnMain, ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
+import { btn, btnMain, ensureSettings, field, post, since } from "@/components/dev/ui";
 import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
 import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
@@ -369,10 +369,6 @@ function Settings({ slug, settings, repoUrl }: { slug: string; settings: DevAppS
         <input key={settings?.updated_at ?? "new"} list="dev-repos" defaultValue={settings?.repo ?? repoUrl ?? ""} placeholder="propriétaire/dépôt" aria-label="Dépôt GitHub" onFocus={() => repos === null && void post<{ repos?: string[] }>({ action: "repos" }).then((r) => setRepos(r.repos ?? []))} onBlur={(e) => e.target.value.trim() !== (settings?.repo ?? "") && void ensureSettings(slug, settings, { repo: e.target.value.trim() || null })} className={cn(field, "h-9 max-w-md text-foreground")} />
         <datalist id="dev-repos">{repos?.map((r) => <option key={r} value={r} />)}</datalist>
       </label>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Locked label="Fiche App Store automatique" />
-        <Locked label="Rejets : correction et resoumission automatiques" />
-      </div>
       <button type="button" onClick={() => void ensureSettings(slug, settings, { archived: !settings?.archived })} className="mt-4 inline-flex h-8 items-center rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong">{settings?.archived ? "Désarchiver l'app" : "Archiver l'app"}</button>
     </Panel>
   );

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Copy, Download, ExternalLink, Lock, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, Copy, Download, ExternalLink, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
 import { devIconsStore, devListingsStore, devProjectsStore } from "@/lib/data";
@@ -39,9 +39,6 @@ function Step({ n, done, title, children, action }: { n: number; done: boolean |
     </li>
   );
 }
-const Locked = ({ label }: { label: string }) => (
-  <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-muted-foreground"><Lock className="size-3" aria-hidden /> {label} <span className="rounded bg-muted px-1 text-[10.5px] font-semibold">désactivé</span></span>
-);
 // eslint-disable-next-line @next/next/no-img-element
 const Thumb = ({ url }: { url: string }) => <img src={url} alt="" className="size-8 rounded-[7px]" />;
 const linkBtn = "inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] font-medium hover:border-line-strong";
@@ -151,7 +148,7 @@ export function Project({ app, settings }: { app: AppRow; settings: DevAppSettin
             <Step n={3} done={listings.length > 0} title="Fiches App Store et Google Play" action={<Link href={`/developpement/${app.slug}?onglet=stores`} className={linkBtn}>Voir</Link>}>
               {listings.length ? `${listings.length} langue${listings.length > 1 ? "s" : ""} : ${listings.map((l) => l.locale).join(", ")}` : "Pas encore écrite."}
             </Step>
-            <Step n={4} done={Boolean(settings?.repo)} title="Dépôt du code" action={settings?.repo ? <a href={`https://github.com/${settings.repo}`} target="_blank" rel="noreferrer" className={linkBtn}>{settings.repo.split("/")[1]} <ExternalLink className="size-3" aria-hidden /></a> : <Locked label="Créer depuis le modèle" />}>
+            <Step n={4} done={Boolean(settings?.repo)} title="Dépôt du code" action={settings?.repo ? <a href={`https://github.com/${settings.repo}`} target="_blank" rel="noreferrer" className={linkBtn}>{settings.repo.split("/")[1]} <ExternalLink className="size-3" aria-hidden /></a> : null}>
               {settings?.repo ? "Relié : la checklist lit le code." : <>Crée le dépôt, puis renseigne-le dans <Link href={`/developpement/${app.slug}?onglet=reglages`} className="underline underline-offset-2">Réglages</Link>.</>}
             </Step>
             {spec && (
@@ -169,7 +166,7 @@ export function Project({ app, settings }: { app: AppRow; settings: DevAppSettin
               </Step>
             )}
             {spec && (
-              <Step n={6} done={checks?.qg_revenuecat?.ok ?? null} title="RevenueCat" action={<Locked label="Créer les produits" />}>
+              <Step n={6} done={checks?.qg_revenuecat?.ok ?? null} title="RevenueCat">
                 <div className="grid">
                   <Field label="Entitlement" value={spec.revenuecat.entitlement} />
                   <Field label="Offering" value={spec.revenuecat.offering} />

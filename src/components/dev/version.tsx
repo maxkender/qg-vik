@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
 import { SendToPlay } from "@/components/dev/play-send";
 import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
-import { btn, btnMain, field, Locked, post, since } from "@/components/dev/ui";
+import { btn, btnMain, field, post, since } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
 import { appTodosStore, devChangesStore, devChecksStore, devItemsStore, devProjectsStore, devRejectionsStore, devReleasesStore, topicsStore } from "@/lib/data";
 import type { DevAppSettings, DevChange, DevRelease } from "@/lib/dev/types";
@@ -384,7 +384,6 @@ function SendToApple({ app, settings, version, release, changes, builds }: { app
         </button>
         {release?.statut === "erreur" && release.erreur && <p className="text-[12px] text-bad">{release.erreur}</p>}
         {release?.statut === "envoye" && release.envoye_le && <p className="text-[12px] text-good">Envoyée le {shortDate(release.envoye_le.slice(0, 10))} par {release.envoye_par}.</p>}
-        <Locked label="Envoi automatique dès qu'un build arrive" />
       </div>
       <div className="mt-4 rounded-xl border border-line bg-glass p-3">
         <p className="flex items-center gap-1.5 text-[12.5px] font-semibold"><Zap className="size-3.5" aria-hidden /> Review accélérée</p>
