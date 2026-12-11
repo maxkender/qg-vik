@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   const { data: auth } = await supabase.auth.getUser();
   const { data: profile } = auth.user ? await supabase.from("profiles").select("short").eq("id", auth.user.id).maybeSingle() : { data: null };
   if (!profile) return NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown; texte?: string; code?: string | number; locale?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown; texte?: string; code?: string | number; locale?: string; repo?: string };
   const db = adminDb();
   try {
     if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
@@ -54,7 +54,12 @@ export async function POST(request: Request) {
         gh<{ login: string }>("/user").then((u) => u.login).catch((e) => String(e)),
         gh<{ repository: { full_name: string }; inviter: { login: string } }[]>("/user/repository_invitations").then((l) => l.map((i) => ({ repo: i.repository.full_name, par: i.inviter.login }))).catch((e) => String(e)),
       ]);
-      return NextResponse.json({ moi, invitations });
+      const head = { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json" };
+      const u = await fetch("https://api.github.com/user", { headers: head, cache: "no-store" });
+      const repo = typeof body.repo === "string" ? body.repo : null;
+      const r = repo ? await fetch(`https://api.github.com/repos/${repo}`, { headers: head, cache: "no-store" }) : null;
+      const prefix = /^(ghp_|github_pat_|gho_|ghu_|ghs_)/.exec(process.env.GITHUB_TOKEN ?? "")?.[1] ?? "autre";
+      return NextResponse.json({ moi, invitations, type: prefix, scopes: u.headers.get("x-oauth-scopes"), expiration: u.headers.get("github-authentication-token-expiration"), repo: r && { statut: r.status, permissions: r.headers.get("x-accepted-github-permissions") } });
     }
     if (body.action === "ajouter" && body.app && body.texte?.trim()) {
       const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
