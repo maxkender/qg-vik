@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { playState, publishPlay, pushPlayListing } from "@/lib/dev/play";
 import { ascGet, ascApps, playCheck, playReady } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
 import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   const { data: auth } = await supabase.auth.getUser();
   const { data: profile } = auth.user ? await supabase.from("profiles").select("short").eq("id", auth.user.id).maybeSingle() : { data: null };
   if (!profile) return NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 });
-  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown; texte?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; app?: string; locales?: string[]; brief?: string; style?: string; couleur?: string; n?: number; prompt?: string; parent?: string; changes?: string[]; version?: string; build?: string; notes?: unknown; texte?: string; code?: string | number; locale?: string };
   const db = adminDb();
   try {
     if (body.action === "scan" && body.app) return NextResponse.json(await scanApp(db, body.app));
@@ -59,6 +60,11 @@ export async function POST(request: Request) {
       const { data: apps } = await db.from("apps").select("slug, play_package, bundle_id").eq("active", true);
       return NextResponse.json(await playCheck((apps ?? []).filter((a) => a.play_package || a.bundle_id).map((a) => ({ slug: a.slug, pkg: (a.play_package ?? a.bundle_id) as string }))));
     }
+    if (body.action === "play_etat" && body.app) return NextResponse.json(await playState(db, body.app));
+    if (body.action === "play_publier" && body.app && /^\d+$/.test(String(body.code ?? "")) && /^\d+(\.\d+){0,2}$/.test(body.version ?? "")) {
+      return NextResponse.json(await publishPlay(db, body.app, { version: body.version!, code: String(body.code), notes: (body.notes ?? {}) as Record<string, string> }, profile.short));
+    }
+    if (body.action === "play_fiche" && body.app && body.locale) return NextResponse.json(await pushPlayListing(db, body.app, body.locale));
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([

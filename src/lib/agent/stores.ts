@@ -16,7 +16,7 @@ function jwt(header: object, payload: object, key: string, alg: "ES256" | "RS256
   const sig = alg === "ES256" ? signer.sign({ key: pem(key), dsaEncoding: "ieee-p1363" }) : signer.sign(pem(key));
   return `${data}.${sig.toString("base64url")}`;
 }
-async function call<T>(label: string, url: string, token: string, body?: unknown, verb?: "POST" | "PATCH" | "DELETE"): Promise<T> {
+async function call<T>(label: string, url: string, token: string, body?: unknown, verb?: "POST" | "PATCH" | "PUT" | "DELETE"): Promise<T> {
   const res = await fetch(url, { method: verb ?? (body ? "POST" : "GET"), cache: "no-store", headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok) throw new Error(`${label} : réponse ${res.status} (${(await res.text()).slice(0, 160)})`);
   return (res.status === 204 ? {} : await res.json()) as T;
@@ -123,4 +123,10 @@ export async function playCheck(pkgs: { slug: string; pkg: string }[]) {
   }));
   return { email, apps };
 }
+/**
+ * API Google Play (Android Publisher) : lecture des canaux, et écriture seulement sur un clic d'un membre
+ * (publier une version en production, envoyer la fiche). Passe par une « modification » (edit) qu'on valide ou jette.
+ */
+export const playApi = async <T>(verb: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) =>
+  call<T>("Google Play", `${PLAY}/${path}`, await playToken(), verb === "GET" ? undefined : (body ?? {}), verb === "GET" ? undefined : verb);
 export const playPublish = async (pkg: string, reviewId: string, text: string) => call("Google Play", `${PLAY}/${pkg}/reviews/${encodeURIComponent(reviewId)}:reply`, await playToken(), { replyText: text.slice(0, 350) });

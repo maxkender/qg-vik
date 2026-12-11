@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUp, Check, Copy, ExternalLink, Plus, RefreshCw, Rocket, Sparkles, Undo2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
+import { SendToPlay } from "@/components/dev/play-send";
 import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
 import { btn, btnMain, field, Locked, post, since } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -234,7 +235,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
     "",
     "## Quand tu as fini",
     `- Mets la version à ${v} et augmente le numéro de build.`,
-    project?.stack === "swift" ? "- Compile, puis Product > Archive et envoie sur App Store Connect (TestFlight)." : "- Lance `eas build --platform ios --profile production --auto-submit` pour envoyer le build sur TestFlight.",
+    project?.stack === "swift" ? "- Compile, puis Product > Archive et envoie sur App Store Connect (TestFlight)." : "- Lance `eas build --platform ios --profile production --auto-submit` pour envoyer le build sur TestFlight, puis `eas build --platform android --profile production --auto-submit` pour envoyer le build Android sur le test interne Google Play (même numéro de version, versionCode augmenté).",
     "- Donne-moi la liste des changements, une ligne chacun.",
   ].join("\n");
   const shownProposals = allProposals ? proposals : proposals.slice(0, 6);
@@ -309,6 +310,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
             </details>
           </Panel>
           <SendToApple app={app} settings={settings} version={v} release={version.release} changes={list.map((r) => r.id)} builds={builds} />
+          <SendToPlay appName={app.name} slug={app.slug} version={v} release={version.release} />
         </div>
       )}
     </div>

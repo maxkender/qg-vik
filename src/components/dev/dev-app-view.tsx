@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronLeft, Copy, ExternalLink, Minus, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, ExternalLink, Minus, Plus, RefreshCw, Rocket, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
@@ -17,7 +17,7 @@ import { Screens } from "@/components/dev/screens";
 import { SitePages } from "@/components/dev/site";
 import { Versions } from "@/components/dev/version";
 import { useMe } from "@/components/session-provider";
-import { ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
+import { btn, ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
 import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
 import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
@@ -222,6 +222,15 @@ function Listing({ slug, name, settings }: { slug: string; name: string; setting
 }
 
 function ListingCard({ listing }: { listing: DevListing }) {
+  const [sending, setSending] = useState(false);
+  async function sendPlay() {
+    if (!window.confirm(`Envoyer la fiche Google Play (${listing.locale}) : titre, description courte et longue ?\n\nElle remplace la fiche en ligne sur Google Play pour cette langue.`)) return;
+    setSending(true);
+    const r = await post<{ langue?: string }>({ action: "play_fiche", app: listing.app_slug, locale: listing.locale });
+    setSending(false);
+    if (r.error) return void toast.error("Fiche Play non envoyée", { description: r.error });
+    toast("Fiche Google Play envoyée", { description: r.langue });
+  }
   const fields: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 12], ["play_courte", "Google Play · description courte", 2], ["play_longue", "Google Play · description longue", 12]];
   return (
     <Panel title={<span className="num">{listing.locale}</span>} caption={`Rédigée ${since(listing.updated_at)}`}>
@@ -243,6 +252,7 @@ function ListingCard({ listing }: { listing: DevListing }) {
             </label>
           );
         })}
+        {listing.play_courte && <button type="button" onClick={() => void sendPlay()} disabled={sending} className={cn(btn, "w-fit")}><Rocket className="size-3.5" aria-hidden /> {sending ? "Envoi…" : "Envoyer sur Google Play"}</button>}
       </div>
     </Panel>
   );
