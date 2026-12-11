@@ -43,7 +43,9 @@ export async function findPage(name: string): Promise<{ id: string; name: string
   const short = norm(shortName(name));
   const full = norm(name);
   if (short.length < 3) return null;
-  const ads = await archive({ search_terms: shortName(name), ad_active_status: "ALL", fields: "page_id,page_name,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions" }, 2);
+  const fields = "page_id,page_name,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions";
+  const terms = [...new Set([name.replace(/[-–:|]/g, " ").replace(/\s+/g, " ").trim(), shortName(name)])];
+  const ads = (await Promise.all(terms.map((t) => archive({ search_terms: t, ad_active_status: "ALL", fields }, 2).catch(() => [] as Ad[])))).flat();
   // Plusieurs marques partagent souvent un nom (« Elevate » l'app et « Elevate » les compléments) :
   // on préfère la page au nom le plus proche, et dont les pubs parlent d'une app (App Store, Google Play, télécharger).
   const APP = /(apps\.apple|app store|appstore|play\.google|google play|download|télécharg|descarga|herunterladen|\bapp\b|\bios\b|android)/i;
@@ -57,12 +59,16 @@ export async function findPage(name: string): Promise<{ id: string; name: string
     if (APP.test(text)) c.app++;
     counts.set(a.page_id, c);
   }
+  // Proximité avec le nom complet de l'app : « Elevate - Brain Training » bat « Elevate Supplements ».
+  const prefix = (p: string) => { let i = 0; while (i < p.length && i < full.length && p[i] === full[i]) i++; return i; };
+  const close = (p: string) => full.startsWith(p) || p.startsWith(full);
   const score = (c: { name: string; n: number; app: number }) => {
     const p = norm(c.name);
-    return (p === full || p === short ? 50 : 0) - Math.max(0, p.length - short.length) * 2 + Math.min(c.n, 20) + c.app * 4 + (c.app === 0 ? -30 : 0);
+    const k = prefix(p);
+    return k * 3 - (p.length - k) * 2 + Math.min(c.n, 20) + Math.min(c.app, 10) * 4;
   };
   const best = [...counts.values()].sort((a, b) => score(b) - score(a))[0];
-  return best && best.app > 0 ? { id: best.id, name: best.name } : null;
+  return best && (best.app > 0 || close(norm(best.name))) ? { id: best.id, name: best.name } : null;
 }
 
 const list = (n: number) => z.array(z.preprocess((v) => (typeof v === "string" ? v : JSON.stringify(v)), z.string().trim().max(240))).max(n).catch([]);
