@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Moon, Plus, Search, Sun } from "lucide-react";
+import { ChevronDown, LogOut, Moon, Plus, Search, Sun } from "lucide-react";
 import { useDocumentAlerts } from "@/components/acces/use-document-alerts";
 import { useView, type WhoFilter } from "@/components/app/view-state";
 import { PersonAvatar } from "@/components/person-avatar";
@@ -14,7 +14,7 @@ import { itemsStore, messagesStore, appTodosStore } from "@/lib/data";
 import { DAYS_SHORT, MONTHS_SHORT, isoWeek } from "@/lib/dates";
 import { useControl } from "@/components/control/use-control";
 import { attention } from "@/lib/control/read";
-import { NAV_ALL, NAV_EQUIPE, NAV_PILOTAGE, NAV_PLANNING, type NavItem } from "@/lib/nav";
+import { NAV_ALL, NAV_SECTIONS, type NavEntry, type NavItem } from "@/lib/nav";
 import { useRows, useSync } from "@/lib/store";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
@@ -127,9 +127,7 @@ function Rail({ pathname, pagesNav }: { pathname: string; pagesNav?: ReactNode }
       </div>
 
       <nav aria-label="Sections" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2">
-        <NavGroup label="Planning" items={NAV_PLANNING} pathname={pathname} badge={{ "/": urgent }} />
-        <NavGroup label="Pilotage" items={NAV_PILOTAGE} pathname={pathname} badge={{ "/apps": supportUrgent, "/control": controlCount }} />
-        <NavGroup label="Équipe" items={NAV_EQUIPE} pathname={pathname} badge={{ "/profils": unread }} />
+        {NAV_SECTIONS.map((sec) => <NavGroup key={sec.label} label={sec.label} items={sec.items} pathname={pathname} badge={{ "/": urgent, "/apps": supportUrgent, "/control": controlCount, "/profils": unread }} />)}
         {pagesNav}
       </nav>
 
@@ -138,30 +136,73 @@ function Rail({ pathname, pagesNav }: { pathname: string; pagesNav?: ReactNode }
   );
 }
 
-function NavGroup({ label, items, pathname, badge }: { label: string; items: NavItem[]; pathname: string; badge?: Record<string, number> }) {
+function NavLink({ n, pathname, count, sub }: { n: NavItem; pathname: string; count?: number; sub?: boolean }) {
+  const active = isActive(pathname, n.href);
+  return (
+    <Link
+      href={n.href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group flex h-8 items-center gap-2.5 rounded-lg px-2 text-[13.5px] font-medium transition-colors duration-100",
+        sub && "pl-8",
+        active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+      )}
+    >
+      {!sub && <n.icon className={cn("size-4 shrink-0", active ? "text-now" : "text-faint group-hover:text-muted-foreground")} aria-hidden />}
+      <span className="flex-1 truncate">{n.label}</span>
+      {count ? <span className="num rounded-md bg-bad-soft px-1.5 text-[11px] leading-[18px] text-bad">{count}</span> : null}
+      {!count && n.key && <kbd className="num text-[10.5px] text-faint opacity-0 group-hover:opacity-100">{n.key}</kbd>}
+    </Link>
+  );
+}
+
+const foldListeners = new Set<() => void>();
+const foldSubscribe = (l: () => void) => {
+  foldListeners.add(l);
+  return () => void foldListeners.delete(l);
+};
+const readFold = (key: string) => {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** Un menu dépliable (Timelines) : ouvert quand on est sur une de ses pages, sinon comme on l'a laissé. */
+function NavFold({ entry, pathname }: { entry: Extract<NavEntry, { children: NavItem[] }>; pathname: string }) {
+  const inside = entry.children.some((c) => isActive(pathname, c.href));
+  const storeKey = `qg-nav-${entry.label}`;
+  const open = useSyncExternalStore(foldSubscribe, () => readFold(storeKey), () => false);
+  const shown = open || inside;
+  const toggle = () => {
+    try {
+      localStorage.setItem(storeKey, shown ? "0" : "1");
+    } catch {}
+    foldListeners.forEach((l) => l());
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={shown}
+        className={cn("group flex h-8 items-center gap-2.5 rounded-lg px-2 text-[13.5px] font-medium transition-colors duration-100", inside && !shown ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
+      >
+        <entry.icon className={cn("size-4 shrink-0", inside ? "text-now" : "text-faint group-hover:text-muted-foreground")} aria-hidden />
+        <span className="flex-1 truncate text-left">{entry.label}</span>
+        <ChevronDown className={cn("size-3.5 text-faint transition-transform duration-100", !shown && "-rotate-90")} aria-hidden />
+      </button>
+      {shown && entry.children.map((c) => <NavLink key={c.href} n={c} pathname={pathname} sub />)}
+    </>
+  );
+}
+
+function NavGroup({ label, items, pathname, badge }: { label: string; items: NavEntry[]; pathname: string; badge?: Record<string, number> }) {
   return (
     <>
       <p className="px-2 pt-3 pb-1 text-[10.5px] font-semibold tracking-[0.1em] text-faint uppercase">{label}</p>
-      {items.map((n) => {
-        const active = isActive(pathname, n.href);
-        const count = badge?.[n.href];
-        return (
-          <Link
-            key={n.href}
-            href={n.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "group flex h-8 items-center gap-2.5 rounded-lg px-2 text-[13.5px] font-medium transition-colors duration-100",
-              active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-            )}
-          >
-            <n.icon className={cn("size-4 shrink-0", active ? "text-now" : "text-faint group-hover:text-muted-foreground")} aria-hidden />
-            <span className="flex-1 truncate">{n.label}</span>
-            {count ? <span className="num rounded-md bg-bad-soft px-1.5 text-[11px] leading-[18px] text-bad">{count}</span> : null}
-            {!count && n.key && <kbd className="num text-[10.5px] text-faint opacity-0 group-hover:opacity-100">{n.key}</kbd>}
-          </Link>
-        );
-      })}
+      {items.map((n) => ("children" in n ? <NavFold key={n.label} entry={n} pathname={pathname} /> : <NavLink key={n.href} n={n} pathname={pathname} count={badge?.[n.href]} />))}
     </>
   );
 }
