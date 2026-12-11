@@ -5,6 +5,7 @@ import { zipSync } from "fflate";
 import { Download, ImagePlus, Rocket, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
+import { post } from "@/components/dev/ui";
 import { devListingsStore } from "@/lib/data";
 import { toBitmap } from "@/lib/heic";
 import { useRows } from "@/lib/store";
@@ -89,6 +90,16 @@ export function Screens({ app }: { app: AppRow }) {
   const locales = [...new Set(["en-US", ...useRows(devListingsStore).filter((l) => l.app_slug === app.slug).map((l) => l.locale)])].sort();
   const [locale, setLocale] = useState("en-US");
   const [sending, setSending] = useState<string | null>(null);
+  const [ask, setAsk] = useState("");
+  const [titling, setTitling] = useState(false);
+  async function titles() {
+    setTitling(true);
+    const r = await post<{ titres?: string[] }>({ action: "captures_titres", app: app.slug, locale, n: shots.length, changes: shots.map((s) => s.caption), texte: ask.trim() || undefined });
+    setTitling(false);
+    if (r.error) return void toast.error(r.error);
+    setShots((s) => s.map((x, i) => ({ ...x, caption: r.titres?.[i] ?? x.caption })));
+    setAsk("");
+  }
 
   async function render(shot: Shot, w: number, h: number) {
     const canvas = document.createElement("canvas");
@@ -201,6 +212,12 @@ export function Screens({ app }: { app: AppRow }) {
           </label>
         )}
       </div>
+      {shots.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-glass p-2">
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !titling && void titles()} placeholder="Consigne pour les titres (facultatif) : plus court, parle des duels…" aria-label="Consigne pour les titres" className="h-8 min-w-0 flex-1 bg-transparent px-1 text-[13px] outline-none placeholder:text-faint" />
+          <button type="button" onClick={() => void titles()} disabled={titling} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-50">{titling ? "Écriture…" : shots.some((s) => s.caption) ? "Réécrire les titres" : "Écrire les titres"}</button>
+        </div>
+      )}
       {shots.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <select value={locale} onChange={(e) => setLocale(e.target.value)} aria-label="Langue des captures" className="num h-8 rounded-lg border border-line bg-glass px-2 text-[12.5px]">

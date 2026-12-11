@@ -247,7 +247,7 @@ function Listing({ slug, name, settings }: { slug: string; name: string; setting
           <button type="button" onClick={() => void write()} disabled={Boolean(busy) || !chosen.length} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13px] font-semibold text-background disabled:opacity-40"><Sparkles className="size-3.5" aria-hidden /> {busy === "write" ? "Rédaction…" : `Réécrire en ${chosen.length} langue${chosen.length > 1 ? "s" : ""}`}</button>
         </details>
       </Panel>
-      {shown && <ListingCard key={shown.id} listing={shown} />}
+      {shown && <ListingCard key={shown.id} listing={shown} others={listings.map((l) => l.locale).filter((l) => l !== shown.locale)} />}
     </>
   );
 }
@@ -255,8 +255,29 @@ function Listing({ slug, name, settings }: { slug: string; name: string; setting
 const ASC_FIELDS: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 10], ["nouveautes", "Nouveautés de la version", 3]];
 const PLAY_FIELDS: [keyof typeof LIMITS, string, number][] = [["play_titre", "Titre", 1], ["play_courte", "Description courte", 2], ["play_longue", "Description longue", 10]];
 
-function ListingCard({ listing }: { listing: DevListing }) {
+function ListingCard({ listing, others }: { listing: DevListing; others: string[] }) {
   const [sending, setSending] = useState<"" | "asc" | "play">("");
+  const [ask, setAsk] = useState("");
+  const [working, setWorking] = useState<"" | "ia" | "trad">("");
+  async function rewrite(consigne?: string) {
+    if (!consigne && !window.confirm(`Réécrire toute la fiche ${listing.locale} avec l'IA (à partir du code de l'app et de tes autres fiches) ?`)) return;
+    setWorking("ia");
+    const r = await post({ action: "fiche_generer", app: listing.app_slug, locale: listing.locale, texte: consigne });
+    setWorking("");
+    void devListingsStore.load();
+    if (r.error) return void toast.error(r.error);
+    setAsk("");
+    toast(consigne ? "Fiche modifiée" : "Fiche réécrite", { description: "Relis, puis envoie quand c'est bon." });
+  }
+  async function translate() {
+    if (!window.confirm(`Adapter cette fiche ${listing.locale} dans les ${others.length} autres langues ? Leurs fiches actuelles dans le QG seront remplacées (rien n'est envoyé aux stores).`)) return;
+    setWorking("trad");
+    const r = await post<{ faites?: string[]; erreurs?: string[] }>({ action: "fiche_traduire", app: listing.app_slug, locale: listing.locale, locales: others });
+    setWorking("");
+    void devListingsStore.load();
+    if (r.error) return void toast.error(r.error);
+    toast(`${r.faites?.length ?? 0} langues adaptées`, { description: r.erreurs?.length ? `Échecs : ${r.erreurs.join(" · ")}` : undefined });
+  }
   async function send(store: "asc" | "play") {
     const label = store === "asc" ? "l'App Store" : "Google Play";
     if (!window.confirm(`Envoyer la fiche ${listing.locale} sur ${label} ?\n\nElle remplace ce qui est sur ${label} pour cette langue.`)) return;
@@ -292,6 +313,13 @@ function ListingCard({ listing }: { listing: DevListing }) {
   );
   return (
     <div className="grid gap-3 xl:grid-cols-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-glass p-2 xl:col-span-2">
+        <Sparkles className="ml-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <input value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask.trim() && !working && void rewrite(ask.trim())} placeholder={`Demande une modif de la fiche ${listing.locale} (ex. : insiste sur les duels, mots-clés plus « quiz »)`} aria-label="Modification demandée" className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
+        <button type="button" onClick={() => void rewrite(ask.trim())} disabled={!ask.trim() || Boolean(working)} className={btnMain}>{working === "ia" ? "Réécriture…" : "Appliquer"}</button>
+        <button type="button" onClick={() => void rewrite()} disabled={Boolean(working)} className={btn}>Tout régénérer</button>
+        {others.length > 0 && <button type="button" onClick={() => void translate()} disabled={Boolean(working)} className={btn}>{working === "trad" ? "Adaptation…" : `Adapter dans les ${others.length} autres langues`}</button>}
+      </div>
       {box("App Store", ASC_FIELDS, "asc", listing.envoye_asc_le)}
       {box("Google Play", PLAY_FIELDS, "play", listing.envoye_play_le)}
     </div>

@@ -45,7 +45,7 @@ const SIGNALS: Record<string, RegExp> = {
 const SOURCE = /\.(swift|m|mm|ts|tsx|js|jsx|dart|kt|java|json|plist|strings|xcstrings)$/;
 const SKIP = /(^|\/)(node_modules|Pods|build|dist|\.next|\.expo|ios\/Pods|android\/build|vendor|\.git)\//;
 
-async function gh<T>(path: string, raw = false): Promise<T> {
+export async function gh<T>(path: string, raw = false): Promise<T> {
   const res = await fetch(`https://api.github.com${path}`, { cache: "no-store", headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
   if (!res.ok) throw new Error(`GitHub : réponse ${res.status} (${(await res.text()).slice(0, 120)})`);
   return (raw ? await res.text() : await res.json()) as T;
