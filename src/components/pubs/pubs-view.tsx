@@ -111,7 +111,7 @@ export function PubsView() {
 
 function Connect() {
   return (
-    <Panel title="Brancher Meta" caption="Une seule fois. Le QG lit les chiffres, il ne modifie rien chez Meta.">
+    <Panel title="Brancher Meta">
       <ol className="list-decimal space-y-1.5 pl-5 text-[13px]">
         <li>business.facebook.com → Paramètres → <b>Utilisateurs système</b> → Ajouter « QG » (rôle Employé).</li>
         <li>Sur cet utilisateur : <b>Assigner des éléments</b> → Comptes publicitaires → Bovary et Artura → « Voir les performances ».</li>
@@ -174,7 +174,7 @@ function Results({ slug, days }: { slug: string; days: number }) {
   const delta = (a: number, b: number) => (b > 0 ? `${a >= b ? "+" : "−"}${Math.abs(Math.round(((a - b) / b) * 100))} % vs ${days} j avant` : undefined);
 
   if (!now.length && !ads.length) {
-    return <Panel title="Pas encore de pub"><p className="text-[13px] text-muted-foreground">Dès qu&apos;une campagne tourne sur ce compte, ses chiffres arrivent ici chaque matin (ou avec « Actualiser »).</p></Panel>;
+    return <p className="px-1 text-[13px] text-muted-foreground">Aucune pub sur ce compte.</p>;
   }
   return (
     <>
@@ -225,7 +225,6 @@ function Results({ slug, days }: { slug: string; days: number }) {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[11.5px] text-faint">ROAS = revenus attribués par Meta ÷ dépensé. Sur iOS, Meta voit les achats avec 1 à 3 jours de retard : juge une pub sur 7 jours, pas sur la veille.</p>
       </Panel>
     </>
   );
@@ -300,13 +299,12 @@ function Creas({ slug, days }: { slug: string; days: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <form onSubmit={addIdea} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-glass px-3 focus-within:border-line-strong">
           <Plus className="size-4 shrink-0 text-faint" aria-hidden />
-          <input name="t" placeholder="Une idée de créa (ex. : « avant / après, 3 tableaux en 10 s »)" aria-label="Nouvelle idée de créa" className="h-10 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
+          <input name="t" placeholder="Nouvelle idée de créa" aria-label="Nouvelle idée de créa" className="h-10 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
         </form>
         <input ref={input} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         <button type="button" onClick={() => input.current?.click()} disabled={busy > 0} className={btn}><Upload className="size-3.5" aria-hidden /> {busy ? "Envoi…" : "Ajouter des fichiers"}</button>
       </div>
-      {!creas.length && <p className="px-1 text-[13px] text-muted-foreground">Aucune créa pour l&apos;instant.</p>}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {creas.map((c) => {
           const s = c.ad_id ? now.filter((r) => r.ad_id === c.ad_id).reduce(add, zero()) : null;
           const [v, tone] = s ? verdict(s, cible) : ["", ""];
@@ -358,13 +356,12 @@ function Tests({ slug }: { slug: string }) {
     el.value = "";
   }
   return (
-    <Panel title="Journal des tests" caption="Ce qu'on teste, et ce qu'on en a appris.">
+    <Panel title="Journal des tests">
       <form onSubmit={addTest} className="mb-2 flex items-center gap-2 rounded-xl border border-line bg-glass px-3 focus-within:border-line-strong">
         <Plus className="size-4 shrink-0 text-faint" aria-hidden />
-        <input name="t" placeholder="On teste… (ex. : l'accroche « 1 tableau par jour » contre « devenir cultivé »)" aria-label="Nouveau test" className="h-10 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
+        <input name="t" placeholder="Nouveau test" aria-label="Nouveau test" className="h-10 min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
       </form>
-      {!tests.length && <p className="py-2 text-[13px] text-muted-foreground">Aucun test noté.</p>}
-      <ul className="divide-y divide-line">
+            <ul className="divide-y divide-line">
         {tests.map((t) => (
           <li key={t.id} className="group/t flex items-start gap-3 py-2.5">
             <span className="num mt-0.5 w-12 shrink-0 text-[11.5px] text-muted-foreground">{shortDate(t.date)}</span>
