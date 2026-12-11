@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
 import { Panel } from "@/components/dashboard/charts";
+import { StoresSetup } from "@/components/dev/setup";
 import { pointState, stateLabel, stateTone } from "@/components/dev/dev-view";
 import { CompetitorsView } from "@/components/competitors/competitors-view";
 import { Identity } from "@/components/dev/identity";
@@ -73,7 +74,7 @@ export function DevAppView() {
         ))}
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
-        {tab === "lancement" && <Project app={app} settings={settings} />}
+        {tab === "lancement" && <div className="flex flex-col gap-4"><StoresSetup slug={app.slug} /><Project app={app} settings={settings} /></div>}
         {tab === "version" && <Versions app={app} settings={settings} />}
         {tab === "validation" && <><Checklist slug={slug} settings={settings} /><Rejections slug={slug} /></>}
         {tab === "stores" && <><Listing slug={slug} name={app.name} settings={settings} /><SitePages app={app} settings={settings} /><Screens app={app} /></>}

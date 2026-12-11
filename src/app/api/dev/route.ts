@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateListing, screenshotCaptions, translateListing } from "@/lib/dev/store-copy";
+import { configureAsc, createBundleId, setupState } from "@/lib/dev/setup";
 import { importListings, pushAscListing } from "@/lib/dev/listing-sync";
 import { playState, publishPlay, pushPlayListing } from "@/lib/dev/play";
 import { ascGet, ascApps, playCheck, playReady } from "@/lib/agent/stores";
@@ -72,6 +73,9 @@ export async function POST(request: Request) {
     if (body.action === "fiche_generer" && body.app && body.locale) return NextResponse.json(await generateListing(db, body.app, body.locale, body.texte?.trim() || undefined));
     if (body.action === "fiche_traduire" && body.app && body.locale && body.locales?.length) return NextResponse.json(await translateListing(db, body.app, body.locale, body.locales.slice(0, 40)));
     if (body.action === "captures_titres" && body.app && body.locale) return NextResponse.json(await screenshotCaptions(db, body.app, body.locale, Math.min(10, Math.max(1, Number(body.n) || 5)), body.changes ?? [], body.texte?.trim() || undefined));
+    if (body.action === "setup_etat" && body.app) return NextResponse.json(await setupState(db, body.app));
+    if (body.action === "setup_bundle" && body.app) return NextResponse.json(await createBundleId(db, body.app));
+    if (body.action === "setup_asc" && body.app) return NextResponse.json(await configureAsc(db, body.app));
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([
