@@ -36,10 +36,12 @@ export function SendToPlay({ appName, slug, version, release }: { appName: strin
   const reload = () => { setLoading(true); setTick((t) => t + 1); };
 
   const prod = state?.releases.filter((r) => r.canal === "production") ?? [];
+  const maxProd = Math.max(0, ...prod.filter((r) => r.statut !== "draft").flatMap((r) => r.codes.map(Number)));
   const prodCodes = new Set(prod.flatMap((r) => r.codes));
+  const old = (code: string) => prodCodes.has(code) || Number(code) <= maxProd;
   const tests = (state?.releases ?? []).filter((r) => r.canal !== "production").flatMap((r) => r.codes.map((code) => ({ ...r, code })))
     .filter((r, i, all) => all.findIndex((x) => x.code === r.code) === i).sort((a, b) => Number(b.code) - Number(a.code));
-  const auto = tests.find((r) => !prodCodes.has(r.code) && (r.nom ?? "").includes(version))?.code ?? tests.find((r) => !prodCodes.has(r.code))?.code ?? null;
+  const auto = tests.find((r) => !old(r.code) && (r.nom ?? "").includes(version))?.code ?? tests.find((r) => !old(r.code))?.code ?? null;
   const code = picked ?? auto;
   const notes = release?.notes ?? {};
   const langs = Object.keys(notes).filter((l) => notes[l]?.trim());
@@ -65,13 +67,13 @@ export function SendToPlay({ appName, slug, version, release }: { appName: strin
           {tests.length ? (
             <ul className="divide-y divide-line rounded-xl border border-line">
               {tests.slice(0, 5).map((r) => {
-                const live = prodCodes.has(r.code);
+                const live = old(r.code);
                 return (
                   <li key={r.code}>
                     <label className={cn("flex items-center gap-2.5 px-3 py-2 text-[13px]", live ? "opacity-50" : "cursor-pointer")}>
                       <input type="radio" name="play-build" checked={code === r.code} disabled={live} onChange={() => setPicked(r.code)} />
                       <span className="num font-medium">{r.nom ?? "?"} <span className="text-muted-foreground">({r.code})</span></span>
-                      <span className="ml-auto text-[11.5px] text-muted-foreground">{live ? "déjà en production" : CANAL[r.canal] ?? r.canal}</span>
+                      <span className="ml-auto text-[11.5px] text-muted-foreground">{prodCodes.has(r.code) ? "déjà en production" : live ? "plus ancien que la production" : CANAL[r.canal] ?? r.canal}</span>
                     </label>
                   </li>
                 );
