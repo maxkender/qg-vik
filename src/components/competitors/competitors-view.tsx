@@ -201,6 +201,10 @@ function Detail({ c, appName, busy, onClose, onReanalyse, onDelete }: { c: Compe
         {al && al.offres.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{al.offres.map((o) => <span key={o.titre + o.prix} className="num rounded-md bg-muted px-2 py-0.5 text-[12px]">{o.titre}{o.duree ? ` · ${o.duree}` : ""} · {o.prix}</span>)}</div>}
         {!al?.revenus_usd && m?.revenus?.source && <p className="mt-1 text-[11.5px] text-muted-foreground">Source revenus : {m.revenus.source}</p>}
 
+        <div className="mt-5 flex flex-col gap-3">
+          <ScreensPanel c={c} />
+          <AdsPanel c={c} />
+        </div>
         {m && (
           <div className="mt-5 flex flex-col gap-5">
             <div>
@@ -244,10 +248,6 @@ function Detail({ c, appName, busy, onClose, onReanalyse, onDelete }: { c: Compe
             </div>
           </div>
         )}
-        <div className="mt-5 flex flex-col gap-3">
-          <ScreensPanel c={c} />
-          <AdsPanel c={c} />
-        </div>
         {s && s.captures.length > 0 && (
           <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
