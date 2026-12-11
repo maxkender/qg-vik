@@ -118,7 +118,8 @@ export async function playCheck(pkgs: { slug: string; pkg: string }[]) {
   const token = await playToken();
   const apps = await Promise.all(pkgs.map(async ({ slug, pkg }) => {
     const res = await fetch(`${PLAY}/${pkg}/reviews?maxResults=1`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-    return { slug, pkg, ok: res.ok, status: res.status };
+    const msg = res.ok ? null : ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message?.slice(0, 200) ?? null;
+    return { slug, pkg, ok: res.ok, status: res.status, msg };
   }));
   return { email, apps };
 }
