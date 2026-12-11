@@ -41,18 +41,28 @@ const shortName = (name: string) => name.split(/\s[-–:|]\s|:\s/)[0].trim();
 /** La page Facebook qui fait les pubs de l'app : celle dont le nom ressemble le plus et qui a le plus de pubs actives. */
 export async function findPage(name: string): Promise<{ id: string; name: string } | null> {
   const short = norm(shortName(name));
+  const full = norm(name);
   if (short.length < 3) return null;
-  const ads = await archive({ search_terms: shortName(name), ad_active_status: "ACTIVE", fields: "page_id,page_name" }, 2);
-  const counts = new Map<string, { id: string; name: string; n: number }>();
+  const ads = await archive({ search_terms: shortName(name), ad_active_status: "ALL", fields: "page_id,page_name,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions" }, 2);
+  // Plusieurs marques partagent souvent un nom (« Elevate » l'app et « Elevate » les compléments) :
+  // on préfère la page au nom le plus proche, et dont les pubs parlent d'une app (App Store, Google Play, télécharger).
+  const APP = /(apps\.apple|app store|appstore|play\.google|google play|download|télécharg|descarga|herunterladen|\bapp\b|\bios\b|android)/i;
+  const counts = new Map<string, { id: string; name: string; n: number; app: number }>();
   for (const a of ads) {
     const p = norm(a.page_name ?? "");
     if (!p || !(p.startsWith(short) || short.startsWith(p) || p.includes(short))) continue;
-    const c = counts.get(a.page_id) ?? { id: String(a.page_id), name: a.page_name, n: 0 };
+    const c = counts.get(a.page_id) ?? { id: String(a.page_id), name: a.page_name, n: 0, app: 0 };
     c.n++;
+    const text = [...(a.ad_creative_bodies ?? []), ...(a.ad_creative_link_titles ?? []), ...((a as { ad_creative_link_captions?: string[] }).ad_creative_link_captions ?? [])].join(" ");
+    if (APP.test(text)) c.app++;
     counts.set(a.page_id, c);
   }
-  const best = [...counts.values()].sort((a, b) => b.n - a.n)[0];
-  return best ? { id: best.id, name: best.name } : null;
+  const score = (c: { name: string; n: number; app: number }) => {
+    const p = norm(c.name);
+    return (p === full || p === short ? 50 : 0) - Math.max(0, p.length - short.length) * 2 + Math.min(c.n, 20) + c.app * 4 + (c.app === 0 ? -30 : 0);
+  };
+  const best = [...counts.values()].sort((a, b) => score(b) - score(a))[0];
+  return best && best.app > 0 ? { id: best.id, name: best.name } : null;
 }
 
 const list = (n: number) => z.array(z.preprocess((v) => (typeof v === "string" ? v : JSON.stringify(v)), z.string().trim().max(240))).max(n).catch([]);
