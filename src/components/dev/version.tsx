@@ -234,6 +234,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
     "- Aucun placeholder, aucun écran vide, aucun crash ; textes des demandes d'autorisation clairs.",
     "",
     "## Quand tu as fini",
+    project?.stack === "swift" ? "- Avant de builder : compile sans erreur, lance les tests s'il y en a, puis lance l'app sur le simulateur et parcours onboarding, paywall et les écrans modifiés." : "- Avant de builder : `npx tsc --noEmit`, le lint et les tests s'il y en a, puis lance l'app (`npx expo start`) et parcours onboarding, paywall et les écrans modifiés. Corrige tout ce qui casse.",
     `- Mets la version à ${v} et augmente le numéro de build.`,
     project?.stack === "swift" ? "- Compile, puis Product > Archive et envoie sur App Store Connect (TestFlight)." : "- Lance `eas build --platform ios --profile production --auto-submit` pour envoyer le build sur TestFlight, puis `eas build --platform android --profile production --auto-submit` pour envoyer le build Android sur le test interne Google Play (même numéro de version, versionCode augmenté).",
     "- Donne-moi la liste des changements, une ligne chacun.",

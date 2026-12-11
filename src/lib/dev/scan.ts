@@ -47,6 +47,8 @@ const SKIP = /(^|\/)(node_modules|Pods|build|dist|\.next|\.expo|ios\/Pods|androi
 
 export async function gh<T>(path: string, raw = false): Promise<T> {
   const res = await fetch(`https://api.github.com${path}`, { cache: "no-store", headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
+  const repo = /^\/repos\/([^/]+\/[^/]+)/.exec(path)?.[1];
+  if (repo && res.status === 404) throw new Error(`Le QG n'a pas accès au dépôt ${repo} : il est privé et le compte GitHub du QG n'y est pas invité, ou il a été renommé. Ajoute-le comme collaborateur sur GitHub, ou change le dépôt dans Réglages.`);
   if (!res.ok) throw new Error(`GitHub : réponse ${res.status} (${(await res.text()).slice(0, 120)})`);
   return (raw ? await res.text() : await res.json()) as T;
 }

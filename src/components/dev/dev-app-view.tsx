@@ -112,7 +112,7 @@ function Checklist({ slug, settings }: { slug: string; settings: DevAppSettings 
       {(scan?.code?.erreur || scan?.asc?.erreur) && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-muted-foreground">{[scan.code?.erreur, scan.asc?.erreur].filter(Boolean).join(" · ")}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
-          {ETAPES.map((etape) => {
+          {ETAPES.filter((e) => e.key !== "toujours").map((etape) => {
             const list = items.filter((i) => i.etape === etape.key);
             const states = list.map((i) => pointState(i, checks.find((c) => c.item_id === i.id), settings));
             return (
@@ -168,20 +168,6 @@ function Checklist({ slug, settings }: { slug: string; settings: DevAppSettings 
               </ul>
             ) : <p className="text-[13px] text-muted-foreground">{settings?.scan_at ? "Aucune version trouvée." : "Lance une analyse."}</p>}
           </Panel>
-          {scan?.asc?.locales?.length ? (
-            <Panel title="Fiche en ligne, par langue">
-              <ul className="divide-y divide-line">
-                {scan.asc.locales.map((l) => (
-                  <li key={l.locale} className="py-2 text-[12.5px]">
-                    <p className="flex items-center gap-2"><span className="num w-12 font-semibold">{l.locale}</span><span className="truncate">{l.nom ?? <span className="text-warn">sans nom</span>}</span></p>
-                    <p className="num mt-0.5 text-[11.5px] text-muted-foreground">
-                      <span className={cn(!l.sous_titre && "text-warn")}>sous-titre {l.sous_titre ? "✓" : "✗"}</span> · <span className={cn(l.mots_cles < 20 && "text-warn")}>{l.mots_cles}/100 mots-clés</span> · <span className={cn(l.description < 100 && "text-warn")}>{l.description} car.</span> · <span className={cn(l.captures < 3 && "text-warn")}>{l.captures} captures</span>
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
         </div>
       </div>
     </>
@@ -334,7 +320,7 @@ const CAT: Record<string, [string, string]> = {
 function Rejections({ slug }: { slug: string }) {
   const all = useRows(devRejectionsStore);
   const list = all.filter((r) => r.app_slug === slug).sort((a, b) => b.recu_le.localeCompare(a.recu_le));
-  const orphans = all.filter((r) => !r.app_slug && r.statut === "a_traiter").length;
+  const orphans = all.filter((r) => !r.app_slug && r.statut === "a_traiter");
   const [busy, setBusy] = useState(false);
   async function read() {
     setBusy(true);
@@ -346,12 +332,18 @@ function Rejections({ slug }: { slug: string }) {
   }
   return (
     <>
-      <Panel title="Rejets Apple" caption="L'agent lit les messages d'App Review dans les boîtes branchées et propose la correction. Il ne modifie rien, ne répond pas à Apple et ne resoumet rien." action={<button type="button" onClick={() => void read()} disabled={busy} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong disabled:opacity-50"><RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden /> Lire les messages</button>}>
-        <div className="flex flex-wrap gap-2">
-          <Locked label="Corriger la fiche et resoumettre" />
-          <Locked label="Corriger le code, rebuild et resoumettre" />
-        </div>
-        {orphans > 0 && <p className="mt-3 text-[12.5px] text-warn">{orphans} message{orphans > 1 ? "s" : ""} d&apos;Apple sans app reconnue.</p>}
+      <Panel title="Rejets Apple" caption="L'agent lit les mails d'App Review et propose la correction. Tu corriges et resoumets toi-même." action={<button type="button" onClick={() => void read()} disabled={busy} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-[12.5px] font-medium hover:border-line-strong disabled:opacity-50"><RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden /> Lire les messages</button>}>
+        {orphans.length > 0 ? (
+          <ul className="divide-y divide-line">
+            {orphans.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 py-2 text-[13px]">
+                <span className="min-w-0 flex-1">{r.resume ?? "Message d'Apple"} <span className="num text-[11.5px] text-muted-foreground">{shortDate(r.recu_le.slice(0, 10))}</span></span>
+                <button type="button" onClick={() => void devRejectionsStore.update(r.id, { app_slug: slug })} className={btn}>C&apos;est pour cette app</button>
+                <button type="button" onClick={() => void devRejectionsStore.update(r.id, { statut: "ignore" })} className={btn}>Ignorer</button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-[13px] text-muted-foreground">Rien à traiter.</p>}
       </Panel>
       {!list.length && <p className="px-1 text-[13px] text-muted-foreground">Aucun rejet pour cette app.</p>}
       {list.map((r) => (
