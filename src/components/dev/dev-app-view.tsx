@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronLeft, Copy, ExternalLink, Minus, Plus, RefreshCw, Rocket, Sparkles, Trash2, X } from "lucide-react";
@@ -17,7 +17,7 @@ import { Screens } from "@/components/dev/screens";
 import { SitePages } from "@/components/dev/site";
 import { Versions } from "@/components/dev/version";
 import { useMe } from "@/components/session-provider";
-import { btn, ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
+import { btn, btnMain, ensureSettings, field, Locked, post, since } from "@/components/dev/ui";
 import { appsStore, devProjectsStore, devChecksStore, devItemsStore, devListingsStore, devRejectionsStore, devSettingsStore } from "@/lib/data";
 import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type DevListing } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
@@ -189,55 +189,90 @@ function Checklist({ slug, settings }: { slug: string; settings: DevAppSettings 
 
 // ------------------------------------------------------------ fiche App Store
 function Listing({ slug, name, settings }: { slug: string; name: string; settings: DevAppSettings | undefined }) {
-  const listings = useRows(devListingsStore).filter((l) => l.app_slug === slug).sort((a, b) => a.locale.localeCompare(b.locale));
+  const listings = useRows(devListingsStore).filter((l) => l.app_slug === slug).sort((a, b) => (a.locale === "en-US" ? -1 : b.locale === "en-US" ? 1 : a.locale.localeCompare(b.locale)));
   const live = settings?.scan?.asc?.locales.map((l) => l.locale) ?? [];
   const chosen = settings?.locales?.length ? settings.locales : live.length ? live : ["en-US", "fr-FR"];
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "write" | "import">("");
+  const [current, setCurrent] = useState<string | null>(null);
+  const tried = useRef(false);
   const toggle = (l: string) => void ensureSettings(slug, settings, { locales: chosen.includes(l) ? chosen.filter((x) => x !== l) : [...chosen, l] });
+  async function importAll(quiet = false) {
+    setBusy("import");
+    const res = await post<{ langues?: number; erreurs?: string[] }>({ action: "fiches_import", app: slug });
+    setBusy("");
+    void devListingsStore.load();
+    if (res.error) return void toast.error(res.error);
+    if (res.erreurs?.length) toast.warning("Lecture partielle", { description: res.erreurs.join(" · ").slice(0, 300) });
+    else if (!quiet) toast(`Fiches lues : ${res.langues ?? 0} langue${(res.langues ?? 0) > 1 ? "s" : ""}`);
+  }
+  useEffect(() => {
+    if (tried.current || listings.length) return;
+    tried.current = true;
+    queueMicrotask(() => void importAll(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listings.length]);
   async function write() {
-    setBusy(true);
+    setBusy("write");
     const res = await post<{ ok?: string[] }>({ action: "fiche", app: slug, locales: chosen });
-    setBusy(false);
+    setBusy("");
     if (res.error) return void toast.error(res.error);
     void devListingsStore.load();
-    toast(`Fiche rédigée en ${res.ok?.length ?? 0} langue${(res.ok?.length ?? 0) > 1 ? "s" : ""}`, { description: "Relis-la, puis copie chaque champ dans App Store Connect." });
+    toast(`Fiche réécrite en ${res.ok?.length ?? 0} langue${(res.ok?.length ?? 0) > 1 ? "s" : ""}`, { description: "Relis-la, puis envoie chaque langue." });
   }
+  const shown = listings.find((l) => l.locale === current) ?? listings[0];
   return (
     <>
-      <Panel title="Fiches App Store et Google Play" caption="Décris l'app, choisis les langues : le QG rédige les deux fiches. Laisse vide pour partir de la description actuelle sur l'App Store.">
-        <textarea key={settings?.updated_at ?? "new"} defaultValue={settings?.pitch ?? ""} rows={4} aria-label="Ce que fait l'app" placeholder={`${name} aide… Les fonctionnalités clés, à qui elle s'adresse, l'abonnement…`} onBlur={(e) => e.target.value !== (settings?.pitch ?? "") && void ensureSettings(slug, settings, { pitch: e.target.value })} className={cn(field, "w-full py-2")} />
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {[...new Set([...LOCALES, ...live])].map((l) => (
-            <button key={l} type="button" aria-pressed={chosen.includes(l)} onClick={() => toggle(l)} className={cn("num h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", chosen.includes(l) ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground")}>{l}</button>
-          ))}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void write()} disabled={busy || !chosen.length} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13px] font-semibold text-background disabled:opacity-40"><Sparkles className="size-3.5" aria-hidden /> {busy ? "Rédaction…" : `Rédiger en ${chosen.length} langue${chosen.length > 1 ? "s" : ""}`}</button>
-          <Locked label="Envoyer vers App Store Connect" />
-        </div>
+      <Panel
+        title="Fiches App Store et Google Play"
+        caption={listings[0]?.importe_le ? `Lues sur les stores ${since(listings.map((l) => l.importe_le ?? "").sort().at(-1) ?? "")}. Modifie ici, puis envoie langue par langue.` : "Le QG lit les fiches en ligne. Modifie ici, puis envoie langue par langue."}
+        action={<button type="button" onClick={() => void importAll()} disabled={Boolean(busy)} className={btn}><RefreshCw className={cn("size-3.5", busy === "import" && "animate-spin")} aria-hidden /> {busy === "import" ? "Lecture…" : "Relire les stores"}</button>}
+      >
+        {listings.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {listings.map((l) => (
+              <button key={l.locale} type="button" aria-pressed={shown?.locale === l.locale} onClick={() => setCurrent(l.locale)} className={cn("num h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", shown?.locale === l.locale ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground")}>
+                {l.locale}{!l.description && !l.play_longue ? " ·" : ""}
+              </button>
+            ))}
+          </div>
+        ) : <p className="text-[13px] text-muted-foreground">{busy === "import" ? "Lecture d'App Store Connect et de Google Play…" : "Aucune fiche trouvée sur les stores."}</p>}
+        <details className="mt-3">
+          <summary className="cursor-pointer text-[12.5px] text-muted-foreground hover:text-foreground">Réécrire avec l&apos;IA, ou ajouter des langues</summary>
+          <textarea key={settings?.updated_at ?? "new"} defaultValue={settings?.pitch ?? ""} rows={3} aria-label="Ce que fait l'app" placeholder={`${name} aide… Les fonctionnalités clés, à qui elle s'adresse, l'abonnement…`} onBlur={(e) => e.target.value !== (settings?.pitch ?? "") && void ensureSettings(slug, settings, { pitch: e.target.value })} className={cn(field, "mt-2 w-full py-2")} />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[...new Set([...LOCALES, ...live])].map((l) => (
+              <button key={l} type="button" aria-pressed={chosen.includes(l)} onClick={() => toggle(l)} className={cn("num h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", chosen.includes(l) ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground")}>{l}</button>
+            ))}
+          </div>
+          <button type="button" onClick={() => void write()} disabled={Boolean(busy) || !chosen.length} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-[13px] font-semibold text-background disabled:opacity-40"><Sparkles className="size-3.5" aria-hidden /> {busy === "write" ? "Rédaction…" : `Réécrire en ${chosen.length} langue${chosen.length > 1 ? "s" : ""}`}</button>
+        </details>
       </Panel>
-      {listings.map((l) => <ListingCard key={l.id} listing={l} />)}
+      {shown && <ListingCard key={shown.id} listing={shown} />}
     </>
   );
 }
 
+const ASC_FIELDS: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 10], ["nouveautes", "Nouveautés de la version", 3]];
+const PLAY_FIELDS: [keyof typeof LIMITS, string, number][] = [["play_titre", "Titre", 1], ["play_courte", "Description courte", 2], ["play_longue", "Description longue", 10]];
+
 function ListingCard({ listing }: { listing: DevListing }) {
-  const [sending, setSending] = useState(false);
-  async function sendPlay() {
-    if (!window.confirm(`Envoyer la fiche Google Play (${listing.locale}) : titre, description courte et longue ?\n\nElle remplace la fiche en ligne sur Google Play pour cette langue.`)) return;
-    setSending(true);
-    const r = await post<{ langue?: string }>({ action: "play_fiche", app: listing.app_slug, locale: listing.locale });
-    setSending(false);
-    if (r.error) return void toast.error("Fiche Play non envoyée", { description: r.error });
-    toast("Fiche Google Play envoyée", { description: r.langue });
+  const [sending, setSending] = useState<"" | "asc" | "play">("");
+  async function send(store: "asc" | "play") {
+    const label = store === "asc" ? "l'App Store" : "Google Play";
+    if (!window.confirm(`Envoyer la fiche ${listing.locale} sur ${label} ?\n\nElle remplace ce qui est sur ${label} pour cette langue.`)) return;
+    setSending(store);
+    const r = await post<{ fait?: string[]; ignore?: string[]; langue?: string }>({ action: store === "asc" ? "fiche_asc" : "play_fiche", app: listing.app_slug, locale: listing.locale });
+    setSending("");
+    void devListingsStore.load();
+    if (r.error) return void toast.error(`Fiche non envoyée sur ${label}`, { description: r.error });
+    toast(`Fiche ${listing.locale} envoyée sur ${label}`, { description: [r.fait?.join(", "), r.ignore?.length ? `Pas envoyé : ${r.ignore.join(" · ")}` : null].filter(Boolean).join(" — ") || undefined, duration: r.ignore?.length ? 10000 : 4000 });
   }
-  const fields: [keyof typeof LIMITS, string, number][] = [["nom", "Nom", 1], ["sous_titre", "Sous-titre", 1], ["mots_cles", "Mots-clés", 2], ["promo", "Texte promotionnel", 3], ["description", "Description", 12], ["play_courte", "Google Play · description courte", 2], ["play_longue", "Google Play · description longue", 12]];
-  return (
-    <Panel title={<span className="num">{listing.locale}</span>} caption={`Rédigée ${since(listing.updated_at)}`}>
+  const box = (title: string, fields: typeof ASC_FIELDS, store: "asc" | "play", sent: string | null | undefined) => (
+    <Panel title={<>{title} <span className="num ml-1 font-normal text-muted-foreground">{listing.locale}</span></>} caption={sent ? `Envoyée ${since(sent)}` : undefined}
+      action={<button type="button" onClick={() => void send(store)} disabled={Boolean(sending)} className={btnMain}><Rocket className="size-3.5" aria-hidden /> {sending === store ? "Envoi…" : "Envoyer"}</button>}>
       <div className="grid gap-3">
         {fields.map(([k, label, rows]) => {
-          if (k.startsWith("play_") && listing[k] == null) return null;
-          const value = listing[k] ?? "";
+          const value = (listing[k as keyof DevListing] as string | null | undefined) ?? "";
           const over = value.length > LIMITS[k];
           return (
             <label key={k} className="grid gap-1">
@@ -252,9 +287,14 @@ function ListingCard({ listing }: { listing: DevListing }) {
             </label>
           );
         })}
-        {listing.play_courte && <button type="button" onClick={() => void sendPlay()} disabled={sending} className={cn(btn, "w-fit")}><Rocket className="size-3.5" aria-hidden /> {sending ? "Envoi…" : "Envoyer sur Google Play"}</button>}
       </div>
     </Panel>
+  );
+  return (
+    <div className="grid gap-3 xl:grid-cols-2">
+      {box("App Store", ASC_FIELDS, "asc", listing.envoye_asc_le)}
+      {box("Google Play", PLAY_FIELDS, "play", listing.envoye_play_le)}
+    </div>
   );
 }
 

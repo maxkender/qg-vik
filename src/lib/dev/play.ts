@@ -12,8 +12,10 @@ export type PlayRelease = { canal: string; nom: string | null; codes: string[]; 
 /** Langues du QG (codes App Store) → codes Google Play. */
 const PLAY_LANG: Record<string, string> = { "en-US": "en-US", "fr-FR": "fr-FR", "es-ES": "es-ES", "de-DE": "de-DE", it: "it-IT", "pt-BR": "pt-BR", "nl-NL": "nl-NL", pl: "pl-PL", tr: "tr-TR", ja: "ja-JP", ko: "ko-KR", "zh-Hans": "zh-CN", ro: "ro", hu: "hu-HU", sv: "sv-SE", "ar-SA": "ar" };
 export const playLang = (l: string) => PLAY_LANG[l] ?? l;
+/** Code Google Play → code du QG (App Store). */
+export const qgLang = (l: string) => Object.entries(PLAY_LANG).find(([, v]) => v === l)?.[0] ?? l;
 
-async function pkgOf(db: SupabaseClient, slug: string) {
+export async function pkgOf(db: SupabaseClient, slug: string) {
   if (!playReady()) throw new Error("Google Play non branché.");
   const { data } = await db.from("apps").select("play_package, bundle_id").eq("slug", slug).single();
   const pkg = data?.play_package ?? data?.bundle_id;
@@ -22,7 +24,7 @@ async function pkgOf(db: SupabaseClient, slug: string) {
 }
 
 /** Ouvre une modification, la passe à `fn`, puis la valide (commit) ou la jette. */
-async function withEdit<T>(pkg: string, commit: boolean, fn: (edit: string) => Promise<T>): Promise<T> {
+export async function withEdit<T>(pkg: string, commit: boolean, fn: (edit: string) => Promise<T>): Promise<T> {
   const { id } = await playApi<{ id: string }>("POST", `${pkg}/edits`);
   try {
     const out = await fn(id);
@@ -71,9 +73,10 @@ export async function publishPlay(db: SupabaseClient, slug: string, input: { ver
 /** Sur un clic : envoie la fiche Play (titre, description courte et longue) d'une langue. */
 export async function pushPlayListing(db: SupabaseClient, slug: string, locale: string) {
   const pkg = await pkgOf(db, slug);
-  const { data: l } = await db.from("dev_listings").select("nom, play_courte, play_longue, description").eq("app_slug", slug).eq("locale", locale).maybeSingle();
+  const { data: l } = await db.from("dev_listings").select("nom, play_titre, play_courte, play_longue, description").eq("app_slug", slug).eq("locale", locale).maybeSingle();
   if (!l?.play_courte || !(l.play_longue || l.description)) throw new Error("Rédige d'abord la description courte et longue Google Play.");
-  const body = { language: playLang(locale), ...(l.nom ? { title: String(l.nom).slice(0, 30) } : {}), shortDescription: String(l.play_courte).slice(0, 80), fullDescription: String(l.play_longue || l.description).slice(0, 4000) };
+  const body = { language: playLang(locale), ...(l.play_titre || l.nom ? { title: String(l.play_titre || l.nom).slice(0, 30) } : {}), shortDescription: String(l.play_courte).slice(0, 80), fullDescription: String(l.play_longue || l.description).slice(0, 4000) };
   await withEdit(pkg, true, (edit) => playApi("PUT", `${pkg}/edits/${edit}/listings/${body.language}`, body));
+  await db.from("dev_listings").update({ envoye_play_le: new Date().toISOString() }).eq("app_slug", slug).eq("locale", locale);
   return { ok: true, langue: body.language };
 }

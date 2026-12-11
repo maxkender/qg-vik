@@ -13,7 +13,7 @@ export type Build = { id: string; version: string | null; numero: string; envoye
 export type AscVersion = { id: string; version: string; etat: string };
 
 const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-async function ascAppOf(db: SupabaseClient, slug: string) {
+export async function ascAppOf(db: SupabaseClient, slug: string) {
   if (!ascReady()) throw new Error("App Store Connect non branché.");
   const { data: app } = await db.from("apps").select("name, bundle_id, asc_app_id").eq("slug", slug).single();
   if (!app) throw new Error("App inconnue.");

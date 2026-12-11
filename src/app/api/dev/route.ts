@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { importListings, pushAscListing } from "@/lib/dev/listing-sync";
 import { playState, publishPlay, pushPlayListing } from "@/lib/dev/play";
 import { ascGet, ascApps, playCheck, playReady } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
@@ -65,6 +66,8 @@ export async function POST(request: Request) {
       return NextResponse.json(await publishPlay(db, body.app, { version: body.version!, code: String(body.code), notes: (body.notes ?? {}) as Record<string, string> }, profile.short));
     }
     if (body.action === "play_fiche" && body.app && body.locale) return NextResponse.json(await pushPlayListing(db, body.app, body.locale));
+    if (body.action === "fiches_import" && body.app) return NextResponse.json(await importListings(db, body.app));
+    if (body.action === "fiche_asc" && body.app && body.locale) return NextResponse.json(await pushAscListing(db, body.app, body.locale));
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([
