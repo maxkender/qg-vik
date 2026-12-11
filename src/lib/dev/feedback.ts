@@ -85,7 +85,7 @@ export async function devProposals(db: SupabaseClient, slug: string) {
     const nombre = ids.reduce((a, t) => a + (t.nombre as number), 0);
     const st = p.origine === "standard" && p.standard != null ? std[p.standard] : undefined;
     const raison = [p.detail, p.preuve && `Preuve : ${p.preuve}`].filter(Boolean).join("\n") || null;
-    return { app_slug: slug, type: "dev", cle: norm(p.titre), topic_id: ids[0]?.id ?? null, origine: st ? "standard" : "retours", sujets: ids.map((t) => t.id), titre: p.titre, raison, nombre, updated_at: now };
+    return { app_slug: slug, type: "dev", cle: norm(p.titre), topic_id: ids[0]?.id ?? null, origine: st || !ids.length ? "standard" : "retours", sujets: ids.map((t) => t.id), titre: p.titre, raison, nombre, updated_at: now };
   });
   const keep = new Set(rows.map((r) => r.cle));
   // Les anciennes propositions encore « à faire » que l'IA ne reprend plus disparaissent ; celles déjà traitées restent.
