@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ascGet, ascApps } from "@/lib/agent/stores";
+import { ascGet, ascApps, playCheck, playReady } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
 import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
 import { makeIcon, runIdentity } from "@/lib/dev/identity";
@@ -54,6 +54,11 @@ export async function POST(request: Request) {
     }
     if (body.action === "site" && body.app) return NextResponse.json({ entry: await draftSite(db, body.app, typeof body.notes === "string" ? body.notes : undefined) });
     if (body.action === "site_pr" && body.app) return NextResponse.json(await publishSite(db, body.app, profile.short));
+    if (body.action === "play") {
+      if (!playReady()) return NextResponse.json({ error: "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON manquante dans Vercel." }, { status: 400 });
+      const { data: apps } = await db.from("apps").select("slug, play_package, bundle_id").eq("active", true);
+      return NextResponse.json(await playCheck((apps ?? []).filter((a) => a.play_package || a.bundle_id).map((a) => ({ slug: a.slug, pkg: (a.play_package ?? a.bundle_id) as string }))));
+    }
     if (body.action === "rejets") return NextResponse.json(await readRejections(db));
     if (body.action === "fiche" && body.app && body.locales?.length) {
       const [{ data: app }, { data: settings }] = await Promise.all([

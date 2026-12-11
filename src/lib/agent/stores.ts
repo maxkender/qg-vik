@@ -111,4 +111,15 @@ export async function playReviews(pkg: string, since: string): Promise<Review[]>
     return [{ id: r.reviewId, store: "play" as const, appRef: pkg, author: r.authorName ?? null, title: null, text: (c.text ?? "").trim(), rating: c.starRating, at, country: lang?.split("_")[1] ?? null, lang: lang?.split("_")[0] ?? null, url: `https://play.google.com/store/apps/details?id=${pkg}&reviewId=${encodeURIComponent(r.reviewId)}` }];
   });
 }
+/** Test de connexion Play, en lecture : le compte de service voit-il chaque app ? */
+export async function playCheck(pkgs: { slug: string; pkg: string }[]) {
+  let email: string | null = null;
+  try { email = (JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? "{}") as { client_email?: string }).client_email ?? null; } catch { /* JSON invalide : signalé par playToken */ }
+  const token = await playToken();
+  const apps = await Promise.all(pkgs.map(async ({ slug, pkg }) => {
+    const res = await fetch(`${PLAY}/${pkg}/reviews?maxResults=1`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    return { slug, pkg, ok: res.ok, status: res.status };
+  }));
+  return { email, apps };
+}
 export const playPublish = async (pkg: string, reviewId: string, text: string) => call("Google Play", `${PLAY}/${pkg}/reviews/${encodeURIComponent(reviewId)}:reply`, await playToken(), { replyText: text.slice(0, 350) });

@@ -17,7 +17,7 @@ import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Source = DevChange["source"];
-type Candidate = { source: Source; source_id: string; titre: string; detail: string | null; nombre: number; exemples: string[]; row?: DevChange };
+type Candidate = { source: Source; source_id: string; titre: string; detail: string | null; nombre: number; exemples: string[]; tag?: string; row?: DevChange };
 const SOURCE: Record<Source, [string, string]> = {
   rejet: ["Rejet Apple", "bg-bad-soft text-bad"],
   checklist: ["Validation Apple", "bg-warn-soft text-warn"],
@@ -60,14 +60,15 @@ function useProposals(slug: string, settings: DevAppSettings | undefined, rows: 
   const todos = useRows(appTodosStore).filter((t) => t.app_slug === slug && (t.statut === "a_faire" || t.statut === "en_cours"));
   const topics = useRows(topicsStore).filter((t) => t.app_slug === slug && (t.categorie === "probleme" || t.categorie === "feature") && t.nombre >= 2);
   const rejections = useRows(devRejectionsStore).filter((r) => r.app_slug === slug && r.statut === "a_traiter" && r.categorie !== "bizarre");
-  const items = useRows(devItemsStore).filter((i) => i.etape === "avant");
+  const items = useRows(devItemsStore).filter((i) => i.etape === "avant" || i.etape === "toujours");
   const checks = useRows(devChecksStore).filter((c) => c.app_slug === slug);
   return useMemo(() => {
     const out: Candidate[] = [];
     for (const r of rejections) out.push({ source: "rejet", source_id: r.id, titre: r.resume ?? r.objet ?? "Rejet Apple", detail: [r.guideline && `Règle ${r.guideline}`, r.correction].filter(Boolean).join(" · ") || null, nombre: 1, exemples: [] });
     for (const i of items) {
-      if (pointState(i, checks.find((c) => c.item_id === i.id), settings) !== "ko") continue;
-      out.push({ source: "checklist", source_id: i.id, titre: i.titre, detail: (i.auto_key && settings?.scan?.checks?.[i.auto_key]?.detail) || i.aide, nombre: 1, exemples: [] });
+      const st = pointState(i, checks.find((c) => c.item_id === i.id), settings);
+      if (i.etape === "toujours" ? st === "ok" || st === "na" : st !== "ko") continue;
+      out.push({ source: "checklist", source_id: i.id, titre: i.titre, detail: (i.auto_key && settings?.scan?.checks?.[i.auto_key]?.detail) || i.aide, nombre: 1, exemples: [], tag: i.etape === "toujours" ? "À toujours avoir" : undefined });
     }
     const linked = new Set(todos.map((t) => t.topic_id).filter(Boolean));
     for (const t of todos) {
@@ -212,6 +213,8 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
   }
   const remove = (r: DevChange) => void (r.source === "manuel" ? devChangesStore.remove(r.id) : devChangesStore.update(r.id, { version: null, updated_at: new Date().toISOString() }));
 
+  const always = useRows(devItemsStore).filter((i) => i.etape === "toujours").sort((a, b) => a.sort_order - b.sort_order);
+  const siteSlug = ({ unswap: "unswipe", nutria: "calyra" } as Record<string, string>)[app.slug] ?? app.slug;
   const repo = settings?.repo ?? app.repo_url;
   const prompt = [
     `Tu travailles sur l'app iOS ${app.name} de Vik Studios${repo ? ` (dépôt ${repo})` : ""}${project?.stack ? `, stack ${project.stack === "swift" ? "Swift / SwiftUI" : "Expo / React Native"}` : ""}.`,
@@ -224,7 +227,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
     }),
     "",
     "## Règles Vik à respecter",
-    "- Paywall : prix, durée et renouvellement visibles ; bouton « Restaurer les achats » ; liens CGU et confidentialité (vikstudios.com).",
+    ...always.map((i) => `- ${i.titre}${i.aide ? ` (${i.aide.replace("<app>", siteSlug)})` : ""}`),
     "- Achats uniquement via Apple (RevenueCat), aucun lien de paiement externe.",
     "- Suppression du compte dans l'app si l'app crée un compte ; Sign in with Apple si Google ou Facebook est proposé.",
     "- Aucun placeholder, aucun écran vide, aucun crash ; textes des demandes d'autorisation clairs.",
@@ -282,7 +285,7 @@ function VersionDetail({ app, settings, version, rows, proposals, builds, who }:
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px]">
                       {c.titre}
-                      <span className={cn("ml-2 rounded px-1.5 py-px align-middle text-[10.5px] font-semibold", SOURCE[c.source][1])}>{SOURCE[c.source][0]}{c.nombre > 1 ? ` ×${c.nombre}` : ""}</span>
+                      <span className={cn("ml-2 rounded px-1.5 py-px align-middle text-[10.5px] font-semibold", SOURCE[c.source][1])}>{c.tag ?? SOURCE[c.source][0]}{c.nombre > 1 ? ` ×${c.nombre}` : ""}</span>
                     </p>
                     {c.detail && <p className="line-clamp-1 text-[12px] text-muted-foreground">{c.detail}</p>}
                     {c.exemples[0] && <p className="truncate text-[12px] text-faint italic">« {c.exemples[0]} »</p>}

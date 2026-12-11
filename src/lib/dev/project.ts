@@ -27,7 +27,7 @@ const slugToBundle = (slug: string) => `com.vikstudios.${slug.replace(/[^a-z0-9]
 /** Les standards Vik, pris dans la checklist du QG : le build doit tous les cocher. */
 async function standards(db: SupabaseClient) {
   const { data } = await db.from("dev_check_items").select("titre, aide, etape").order("sort_order");
-  return (data ?? []).filter((i) => i.etape === "avant").map((i) => `- ${i.titre}${i.aide ? ` (${i.aide})` : ""}`).join("\n");
+  return (data ?? []).filter((i) => i.etape === "avant" || i.etape === "toujours").map((i) => `- ${i.titre}${i.aide ? ` (${i.aide})` : ""}`).join("\n");
 }
 
 function buildPrompt(input: { name: string; slug: string; stack: string; idee: string; fonctionnalites: string[]; m: Monetisation; locales: string[] }, spec: z.infer<typeof Spec>, rc: ProjectSpec["revenuecat"], bundle: string, std: string) {

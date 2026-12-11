@@ -6,6 +6,8 @@ import { AlertTriangle, ChevronRight, GitBranch, Plus, RefreshCw, Star } from "l
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { AppLogo } from "@/components/apps/shared";
+import { AlwaysButton } from "@/components/dev/always";
+import { PlayStatus } from "@/components/dev/play";
 import { appsStore, devChangesStore, devChecksStore, devReleasesStore, devItemsStore, devRejectionsStore, devSettingsStore, feedbackStore, rcDailyStore } from "@/lib/data";
 import { cmpVersion } from "@/lib/dev/versions";
 import { eur } from "@/lib/format";
@@ -107,6 +109,7 @@ export function DevView() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <ViewHeader title="Développement">
+        <AlwaysButton />
         <button type="button" onClick={() => void scanAll()} disabled={Boolean(scanning) || !apps.length} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-60">
           <RefreshCw className={cn("size-3.5", scanning && "animate-spin")} aria-hidden /> {scanning ? `Analyse de ${scanning}…` : "Tout analyser"}
         </button>
@@ -114,6 +117,7 @@ export function DevView() {
           <Plus className="size-4" aria-hidden /> Nouvelle app
         </Link>
       </ViewHeader>
+      <PlayStatus />
       <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 md:px-6 xl:grid-cols-3">
         {apps.map((app) => {
           const s = settings.find((x) => x.app_slug === app.slug);

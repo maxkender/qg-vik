@@ -252,7 +252,7 @@ export type ReadRow = {
 export type AppPhase = "preparation" | "test" | "validation" | "croissance";
 export type AppRow = {
   slug: string; name: string; revenuecat_project_id: string | null; color: string | null; sort_order: number; active: boolean;
-  logo_url: string | null; bundle_id: string | null; os_application_id: string | null; store_url: string | null; repo_url: string | null; notion_url: string | null;
+  logo_url: string | null; bundle_id: string | null; play_package?: string | null; os_application_id: string | null; store_url: string | null; repo_url: string | null; notion_url: string | null;
   slack_channel: string | null; phase: AppPhase; launch_date: string | null; pays_cibles: string[]; owner: Owner; created_at?: string;
 };
 export type SourceName = "revenuecat" | "qonto" | "meta" | "os";
