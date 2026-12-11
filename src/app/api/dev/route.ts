@@ -6,7 +6,7 @@ import { importListings, pushAscListing } from "@/lib/dev/listing-sync";
 import { playState, publishPlay, pushPlayListing } from "@/lib/dev/play";
 import { ascGet, ascApps, playCheck, playReady } from "@/lib/agent/stores";
 import { readRejections, writeListing } from "@/lib/dev/agents";
-import { githubReady, listRepos, scanApp } from "@/lib/dev/scan";
+import { gh, githubReady, listRepos, scanApp } from "@/lib/dev/scan";
 import { makeIcon, runIdentity } from "@/lib/dev/identity";
 import { generateProject } from "@/lib/dev/project";
 import { addChanges, splitChanges } from "@/lib/dev/changes";
@@ -48,6 +48,14 @@ export async function POST(request: Request) {
     if (body.action === "projet" && body.app) return NextResponse.json(await generateProject(db, body.app, profile.short));
     if (body.action === "icone" && body.app && body.prompt?.trim()) return NextResponse.json(await makeIcon(db, { app: body.app, prompt: body.prompt.trim(), parentId: body.parent ?? null, who: profile.short }));
     if (body.action === "repos") return NextResponse.json(githubReady() ? { repos: (await listRepos()).map((r) => r.full_name) } : { error: "GitHub non branché (GITHUB_TOKEN)." });
+    if (body.action === "github_acces") {
+      // Lecture seule : qui est le jeton, et les invitations de dépôt en attente.
+      const [moi, invitations] = await Promise.all([
+        gh<{ login: string }>("/user").then((u) => u.login).catch((e) => String(e)),
+        gh<{ repository: { full_name: string }; inviter: { login: string } }[]>("/user/repository_invitations").then((l) => l.map((i) => ({ repo: i.repository.full_name, par: i.inviter.login }))).catch((e) => String(e)),
+      ]);
+      return NextResponse.json({ moi, invitations });
+    }
     if (body.action === "ajouter" && body.app && body.texte?.trim()) {
       const { data: app } = await db.from("apps").select("name").eq("slug", body.app).single();
       return NextResponse.json(await addChanges(db, body.app, await splitChanges(app?.name ?? body.app, body.texte), profile.short, body.version));
