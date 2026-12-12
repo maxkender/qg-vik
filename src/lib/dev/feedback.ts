@@ -46,7 +46,7 @@ export async function devProposals(db: SupabaseClient, slug: string) {
     db.from("feedback_topics").select("id, titre, categorie, gravite, nombre, dernier_vu, exemples").eq("app_slug", slug).order("nombre", { ascending: false }).limit(60),
     db.from("apps").select("name, repo_url").eq("slug", slug).maybeSingle(),
     db.from("dev_app_settings").select("pitch, repo").eq("app_slug", slug).maybeSingle(),
-    db.from("app_todos").select("id, cle, titre, statut").eq("app_slug", slug).eq("type", "dev"),
+    db.from("app_todos").select("id, cle, titre, statut, origine").eq("app_slug", slug).eq("type", "dev"),
     db.from("dev_check_items").select("id, titre, aide").eq("etape", "toujours").order("sort_order"),
   ]);
   const list = (topics ?? []).filter((t) => t.categorie !== "question");
@@ -88,8 +88,8 @@ export async function devProposals(db: SupabaseClient, slug: string) {
     return { app_slug: slug, type: "dev", cle: norm(p.titre), topic_id: ids[0]?.id ?? null, origine: st || !ids.length ? "standard" : "retours", sujets: ids.map((t) => t.id), titre: p.titre, raison, nombre, updated_at: now };
   });
   const keep = new Set(rows.map((r) => r.cle));
-  // Les anciennes propositions encore « à faire » que l'IA ne reprend plus disparaissent ; celles déjà traitées restent.
-  const stale = (old ?? []).filter((o) => !keep.has(o.cle) && o.statut === "a_faire").map((o) => o.id);
+  // Les anciennes propositions encore « à faire » que l'IA ne reprend plus disparaissent ; celles déjà traitées ou ajoutées à la main restent.
+  const stale = (old ?? []).filter((o) => !keep.has(o.cle) && o.statut === "a_faire" && o.origine !== "manuel").map((o) => o.id);
   if (stale.length) await db.from("app_todos").delete().in("id", stale);
   if (rows.length) {
     const { error } = await db.from("app_todos").upsert(rows, { onConflict: "app_slug,type,cle" });

@@ -73,7 +73,7 @@ function useProposals(slug: string, settings: DevAppSettings | undefined, rows: 
     }
     // Ce que l'agent a trouvé en lisant le code et les retours clients (mails et avis).
     for (const t of todos) {
-      const standard = t.origine === "standard";
+      const standard = t.origine !== "retours";
       const linked = (t.sujets ?? []).map((id) => topics.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
       out.push({ source: "mail", source_id: t.id, titre: t.titre, detail: t.raison, nombre: t.nombre, exemples: linked.flatMap((x) => x.exemples.map((e) => e.citation)).slice(0, 3), tag: standard ? "Manque dans l'app" : "Retours clients" });
     }
