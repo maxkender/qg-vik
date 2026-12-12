@@ -252,7 +252,7 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string | 
               {cands.map((c) => (
                 <button key={c.page_id} type="button" onClick={() => add(c)} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent">
                   <span className="flex-1 truncate font-medium">{c.nom}</span>
-                  <span className="font-mono text-[11.5px] text-muted-foreground">{c.actives} actives · {c.pubs}</span>
+                  <span className="font-mono text-[11.5px] text-muted-foreground">{c.pubs} pubs</span>
                 </button>
               ))}
             </div>

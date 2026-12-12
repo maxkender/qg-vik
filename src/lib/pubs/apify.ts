@@ -57,7 +57,7 @@ export async function searchVisuals(q: { terms?: string; page_id?: string; pays?
     const texte = String(body.text ?? card.body ?? "").slice(0, 1200);
     const start = new Date(String(it.startDateFormatted ?? "") || now).getTime() || now;
     const endRaw = it.endDateFormatted ? new Date(String(it.endDateFormatted)).getTime() : null;
-    const active = it.isActive === true || (it.isActive !== false && (!endRaw || endRaw >= now - 864e5 * 2));
+    const active = q.actives === true || it.isActive === true || (it.isActive !== false && (!endRaw || endRaw >= now - 864e5 * 2));
     ads.push({
       id: r[0], page_id: String(it.pageID ?? it.pageId ?? sn.pageId ?? ""), page_name: String(sn.pageName ?? it.pageName ?? ""),
       debut: new Date(start).toISOString().slice(0, 10), fin: active || !endRaw ? null : new Date(endRaw).toISOString().slice(0, 10), active,
