@@ -18,15 +18,20 @@ type Raw = {
 export type LibAd = {
   id: string; page_id: string; page_name: string; debut: string; fin: string | null; active: boolean; jours: number;
   texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number; ids: string[];
+  logo?: string | null; likes?: number | null; categorie?: string | null;
 };
+/** Le logo public d'une page Facebook (redirection vers l'image de profil). */
+export const pageLogo = (page_id: string) => `https://graph.facebook.com/${page_id}/picture?type=square&width=80&height=80`;
 
 const FIELDS = "id,page_id,page_name,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,publisher_platforms,languages,eu_total_reach";
 
 export async function searchLibrary(q: { terms?: string; page_id?: string; pays?: string; actives?: boolean }): Promise<{ ads: LibAd[]; plus: boolean }> {
   if (!tok()) throw new Error("Bibliothèque Meta non branchée (META_ADLIB_TOKEN).");
+  // L'API de Meta ne couvre que les pubs diffusées en Europe : hors Europe, seul Apify répond.
+  if (q.pays && q.pays !== "EU" && q.pays !== "ALL" && !EU.includes(q.pays)) return { ads: [], plus: false };
   const params: Record<string, string> = {
     ad_type: "ALL",
-    ad_reached_countries: JSON.stringify(q.pays && q.pays !== "EU" ? [q.pays] : EU),
+    ad_reached_countries: JSON.stringify(q.pays && q.pays !== "EU" && q.pays !== "ALL" ? [q.pays] : EU),
     ad_active_status: q.actives ? "ACTIVE" : "ALL",
     limit: "100",
     fields: FIELDS,
@@ -75,26 +80,32 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
   return { ads: [...groups.values()], plus: Boolean(url) };
 }
 
-/** Les pages Facebook qui ont des pubs pour un nom donné : pour ajouter un concurrent. Seules les pages qui portent ce nom sont proposées. */
-export async function findPages(terms: string): Promise<{ page_id: string; nom: string; pubs: number; actives: number }[]> {
+export type PageCand = { page_id: string; nom: string; pubs: number; actives: number; logo: string; likes: number | null; categorie: string | null; exemple: string | null };
+
+/** Les pages Facebook qui ont des pubs pour un nom donné : pour ajouter un concurrent. Les pages au nom exact passent devant. */
+export async function findPages(terms: string): Promise<PageCand[]> {
   const [meta, apify] = await Promise.all([
     searchLibrary({ terms, actives: false }).then((r) => r.ads).catch(() => [] as LibAd[]),
-    apifyReady() ? searchVisuals({ terms, actives: false, limit: 80 }).then((r) => r.ads).catch(() => [] as LibAd[]) : Promise.resolve([] as LibAd[]),
+    apifyReady() ? searchVisuals({ terms, actives: false, limit: 120 }).then((r) => r.ads).catch(() => [] as LibAd[]) : Promise.resolve([] as LibAd[]),
   ]);
-  const m = new Map<string, { page_id: string; nom: string; pubs: number; actives: number }>();
+  const m = new Map<string, PageCand>();
   const seen = new Set<string>();
-  for (const a of [...meta, ...apify]) {
+  for (const a of [...apify, ...meta]) {
     if (!a.page_id || seen.has(a.id)) continue;
     seen.add(a.id);
-    const p = m.get(a.page_id) ?? { page_id: a.page_id, nom: a.page_name, pubs: 0, actives: 0 };
+    const p = m.get(a.page_id) ?? { page_id: a.page_id, nom: a.page_name, pubs: 0, actives: 0, logo: pageLogo(a.page_id), likes: null, categorie: null, exemple: null };
     p.pubs += a.variantes;
     if (a.active) p.actives += a.variantes;
+    if (a.logo) p.logo = a.logo;
+    if (a.likes) p.likes = a.likes;
+    if (a.categorie) p.categorie = a.categorie;
+    if (!p.exemple && (a.titre || a.texte)) p.exemple = (a.titre || a.texte).slice(0, 90);
     m.set(a.page_id, p);
   }
   const n = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
   const q = n(terms);
-  const named = [...m.values()].filter((p) => n(p.nom).includes(q) || (n(p.nom).length >= 3 && q.startsWith(n(p.nom))));
-  return named.sort((a, b) => b.actives - a.actives || b.pubs - a.pubs).slice(0, 12);
+  const rank = (p: PageCand) => { const x = n(p.nom); return x === q ? 3 : x.startsWith(q) || (x.length >= 3 && q.startsWith(x)) ? 2 : x.includes(q) ? 1 : 0; };
+  return [...m.values()].filter((p) => rank(p) > 0).sort((a, b) => rank(b) - rank(a) || (b.likes ?? 0) - (a.likes ?? 0) || b.pubs - a.pubs).slice(0, 10);
 }
 
 /** Garde une pub dans la veille. */

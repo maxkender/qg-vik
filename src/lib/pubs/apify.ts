@@ -12,6 +12,7 @@ export type Visuel = { image: string | null; video: string | null };
 
 type Obj = Record<string, unknown>;
 const o = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
+const num = (v: unknown) => { const x = typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[^0-9]/g, "")) : NaN; return Number.isFinite(x) && x > 0 ? x : null; };
 const str = (...v: unknown[]) => (v.find((x) => typeof x === "string" && x.startsWith("http")) as string | undefined) ?? null;
 
 function parse(item: Obj): [string, Visuel] | null {
@@ -65,7 +66,12 @@ export async function searchVisuals(q: { terms?: string; page_id?: string; pays?
       texte, titre: (typeof sn.title === "string" && sn.title) || (typeof card.title === "string" && card.title) || null, lien: typeof sn.caption === "string" ? sn.caption : null,
       plateformes: (Array.isArray(it.publisherPlatform) ? it.publisherPlatform : []).map((x) => String(x).toLowerCase()), langues: [], portee: null,
       variantes: Number(it.collationCount) || 1, ids: [r[0]],
+      logo: str(sn.pageProfilePictureUrl, sn.page_profile_picture_url, it.pageProfilePictureUrl),
+      likes: Number(sn.pageLikeCount ?? sn.page_like_count ?? it.pageLikeCount) || null,
+      categorie: (Array.isArray(sn.pageCategories) ? String(sn.pageCategories[0] ?? "") : Array.isArray(sn.page_categories) ? String(sn.page_categories[0] ?? "") : "") || null,
     });
+    const last = ads[ads.length - 1];
+    last.portee = num(it.reachEstimate) ?? num(it.euTotalReach) ?? num(o(it.impressionsWithIndex).impressionsText) ?? null;
   }
   return { visuels: out, ads };
 }
