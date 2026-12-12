@@ -47,8 +47,9 @@ const STATUT: Record<string, string> = { ACTIVE: "Active", PAUSED: "En pause", C
 export function PubsView() {
   const router = useRouter();
   const params = useSearchParams();
-  const accounts = useRows(adsAccountsStore).filter((a) => a.actif).sort((a, b) => a.app_slug.localeCompare(b.app_slug));
   const apps = useRows(appsStore);
+  const nameOf = (slug: string) => apps.find((x) => x.slug === slug)?.name ?? slug;
+  const accounts = useRows(adsAccountsStore).filter((a) => a.actif).sort((a, b) => nameOf(a.app_slug).localeCompare(nameOf(b.app_slug)));
   const slug = params.get("app") ?? accounts[0]?.app_slug ?? "";
   const tab = (params.get("onglet") as Tab) ?? "resultats";
   const go = (patch: Record<string, string>) => {

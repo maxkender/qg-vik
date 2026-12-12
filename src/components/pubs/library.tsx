@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Bookmark, ExternalLink, Repeat, Search, Trash2, Upload } from "lucide-react";
+import { Bookmark, ExternalLink, Plus, Repeat, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
-import { adsVeilleStore } from "@/lib/data";
+import { useMe } from "@/components/session-provider";
+import { adsConcurrentsStore, adsCreasStore, adsVeilleStore, competitorsStore } from "@/lib/data";
 import { int } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import type { AdsInfo } from "@/lib/competitors-types";
 import type { AdsVeille } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +28,7 @@ const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/
 const post = (body: object) => fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "réseau" }));
 
 export function Library({ slug }: { slug: string }) {
-  const saved = useRows(adsVeilleStore);
+  const saved = useRows(adsVeilleStore).filter((s) => !s.app_slug || s.app_slug === slug);
   const [vue, setVue] = useState<"recherche" | "veille">("recherche");
   return (
     <>
@@ -34,7 +36,7 @@ export function Library({ slug }: { slug: string }) {
         <button type="button" className={chip(vue === "recherche")} onClick={() => setVue("recherche")}>Recherche</button>
         <button type="button" className={chip(vue === "veille")} onClick={() => setVue("veille")}>Gardées <span className="font-mono">{saved.length}</span></button>
       </div>
-      {vue === "recherche" ? <Recherche slug={slug} saved={saved} /> : <Veille saved={saved} />}
+      {vue === "recherche" ? <Recherche slug={slug} saved={saved} /> : <Veille slug={slug} saved={saved} />}
     </>
   );
 }
@@ -51,10 +53,13 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [scope, setScope] = useState<{ page_id: string; name: string } | null>(null);
+  const [format, setFormat] = useState<"" | "image" | "video">("");
+  const [longues, setLongues] = useState(false);
   const savedIds = new Set(saved.map((s) => s.id));
 
   async function run(extra: { page_id?: string; name?: string } = {}) {
     if (!extra.page_id && !q.trim()) return;
+    setFormat("");
     setBusy(true);
     setPage("");
     setScope(extra.page_id ? { page_id: extra.page_id, name: extra.name ?? "" } : null);
@@ -98,13 +103,14 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     return [...m.values()].sort((a, b) => hit(b.name) - hit(a.name) || b.n - a.n).slice(0, 14);
   }, [ads, q]);
   const shown = useMemo(() => {
-    const list = (ads ?? []).filter((a) => !page || a.page_id === page);
+    const fmt = (a: LibAd) => { const m = vis ? a.ids.map((id) => vis[id]).find(Boolean) : null; return m?.video ? "video" : m?.image ? "image" : ""; };
+    const list = (ads ?? []).filter((a) => (!page || a.page_id === page) && (!format || fmt(a) === format) && (!longues || a.jours >= 30));
     const k: Record<Tri, (a: LibAd) => number> = { jours: (a) => a.jours, recent: (a) => new Date(a.debut).getTime(), variantes: (a) => a.variantes, portee: (a) => a.portee ?? 0 };
     // Les pubs de l'annonceur cherché passent devant.
     const hit = (a: LibAd) => (q.trim() && norm(a.page_name).includes(norm(q)) ? 1 : 0);
     const seen = (a: LibAd) => (vis && a.ids.some((id) => vis[id]) ? 1 : 0);
     return [...list].sort((a, b) => hit(b) - hit(a) || seen(b) - seen(a) || k[tri](b) - k[tri](a));
-  }, [ads, page, tri, q, vis]);
+  }, [ads, page, tri, q, vis, format, longues]);
 
   const visible = shown.slice(0, 120);
 
@@ -122,6 +128,7 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
 
   return (
     <>
+      <Concurrents slug={slug} active={scope?.page_id ?? null} onPick={(c) => void run({ page_id: c.page_id, name: c.nom })} />
       <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -139,6 +146,8 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           <select value={tri} onChange={(e) => setTri(e.target.value as Tri)} aria-label="Tri" className={cn(field, "h-8 text-[12.5px]")}>
             {Object.entries(TRI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          {vis && (["", "image", "video"] as const).map((f) => <button key={f || "tous"} type="button" className={chip(format === f)} onClick={() => setFormat(f)}>{f === "" ? "Tous formats" : f === "image" ? "Images" : "Vidéos"}</button>)}
+          <button type="button" className={chip(longues)} onClick={() => setLongues((v) => !v)}>30 j et +</button>
           <span className="font-mono text-[12px] text-muted-foreground">{shown.length}</span>
           {scope ? (
             <button type="button" className={chip(true)} onClick={() => { setScope(null); void run(); }}>{scope.name} ×</button>
@@ -188,6 +197,71 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   );
 }
 
+type Cand = { page_id: string; nom: string; pubs: number; actives: number };
+
+/** Les concurrents suivis pour l'app : un clic affiche toutes leurs pubs. */
+function Concurrents({ slug, active, onPick }: { slug: string; active: string | null; onPick: (c: { page_id: string; nom: string }) => void }) {
+  const me = useMe();
+  const mine = useRows(adsConcurrentsStore).filter((c) => c.app_slug === slug);
+  // Les concurrents de l'écran Concurrents dont la page Facebook est connue s'ajoutent d'eux-mêmes.
+  const fromComp = useRows(competitorsStore)
+    .filter((c) => c.app_slug === slug)
+    .map((c) => (c as unknown as { ads?: AdsInfo | null; name: string }))
+    .filter((c) => c.ads?.page)
+    .map((c) => ({ id: `c-${c.ads!.page!.id}`, page_id: c.ads!.page!.id, nom: c.name.split(/\s[-–:|]\s|:\s/)[0], manuel: false }));
+  const list = [...mine.map((c) => ({ id: c.id, page_id: c.page_id, nom: c.nom, manuel: true })), ...fromComp].filter((c, i, all) => all.findIndex((x) => x.page_id === c.page_id) === i);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [cands, setCands] = useState<Cand[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function find(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    const res = (await post({ action: "pages", terms: name })) as { pages?: Cand[]; error?: string };
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    setCands(res.pages ?? []);
+  }
+  function add(c: Cand) {
+    void adsConcurrentsStore.insert({ id: newId(), app_slug: slug, nom: c.nom, page_id: c.page_id, created_by: me.short, created_at: new Date().toISOString() });
+    setAdding(false); setName(""); setCands(null);
+    onPick(c);
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {list.map((c) => (
+          <span key={c.id} className={cn(chip(active === c.page_id), "group inline-flex items-center gap-1 pr-1")}>
+            <button type="button" onClick={() => onPick(c)}>{c.nom}</button>
+            {c.manuel && <button type="button" aria-label={`Retirer ${c.nom}`} onClick={() => void adsConcurrentsStore.remove(c.id)} className="opacity-0 transition-opacity duration-100 group-hover:opacity-60 hover:opacity-100"><X className="size-3" /></button>}
+          </span>
+        ))}
+        <button type="button" onClick={() => setAdding((v) => !v)} className={cn(chip(adding), "inline-flex items-center gap-1")}><Plus className="size-3" aria-hidden /> Concurrent</button>
+      </div>
+      {adding && (
+        <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
+          <form onSubmit={find} className="flex gap-2">
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du concurrent" aria-label="Nom du concurrent" className={cn(field, "h-9 flex-1")} />
+            <button type="submit" disabled={busy || !name.trim()} className={btnMain}>{busy ? "…" : "Trouver"}</button>
+          </form>
+          {cands && !cands.length && <p className="text-[12.5px] text-muted-foreground">Aucune page avec des pubs.</p>}
+          {cands && cands.length > 0 && (
+            <div className="flex flex-col">
+              {cands.map((c) => (
+                <button key={c.page_id} type="button" onClick={() => add(c)} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent">
+                  <span className="flex-1 truncate font-medium">{c.nom}</span>
+                  <span className="font-mono text-[11.5px] text-muted-foreground">{c.actives} actives · {c.pubs}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Media({ m, loading }: { m: Vis | null; loading: boolean }) {
   if (m?.video) return <video src={m.video} poster={m.image ?? undefined} controls preload="none" className="aspect-[4/5] w-full bg-muted object-contain" />;
   // eslint-disable-next-line @next/next/no-img-element -- visuel Meta externe
@@ -205,7 +279,8 @@ function Visual({ src, onFile }: { src?: string; onFile: (f: File) => void }) {
   );
 }
 
-function Veille({ saved }: { saved: AdsVeille[] }) {
+function Veille({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
+  const me = useMe();
   const [filtre, setFiltre] = useState<AdsVeille["statut"] | "">("a_recreer");
   const [urls, setUrls] = useState<Record<string, string>>({});
   const list = saved.filter((s) => !filtre || s.statut === filtre).sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -226,6 +301,20 @@ function Veille({ saved }: { saved: AdsVeille[] }) {
     if (s.fichier) void supabaseBrowser().storage.from("creas").remove([s.fichier]);
     setUrls((u) => { const n = { ...u }; delete n[s.id]; return n; });
     set(s, { fichier: path });
+  }
+  /** Crée la créa à faire dans l'onglet Créas, avec la pub d'origine en modèle. */
+  async function recreate(s: AdsVeille) {
+    const id = newId();
+    let fichier: string | null = null;
+    if (s.fichier) {
+      const to = `${slug}/${id}-modele.${s.fichier.split(".").pop() ?? "jpg"}`;
+      const { error } = await supabaseBrowser().storage.from("creas").copy(s.fichier, to);
+      if (!error) fichier = to;
+    }
+    const now = new Date().toISOString();
+    await adsCreasStore.insert({ id, app_slug: slug, titre: `D'après ${s.page_name ?? "une pub"}`, fichier, type: "image", accroche: s.titre, angle: null, format: null, statut: "idee", ad_id: null, notes: [s.notes, `Modèle : https://www.facebook.com/ads/library/?id=${s.id}`].filter(Boolean).join("\n"), sort_order: 0, created_by: me.short, created_at: now, updated_at: now });
+    set(s, { statut: "recree" });
+    toast("Créa ajoutée dans Créas");
   }
   async function remove(s: AdsVeille) {
     if (s.fichier) await supabaseBrowser().storage.from("creas").remove([s.fichier]);
@@ -252,9 +341,12 @@ function Veille({ saved }: { saved: AdsVeille[] }) {
               <p className="truncate text-[13px] font-semibold">{s.page_name}</p>
               <p className="line-clamp-3 text-[12.5px] whitespace-pre-line text-muted-foreground">{s.texte}</p>
               <textarea defaultValue={s.notes ?? ""} onBlur={(e) => e.target.value !== (s.notes ?? "") && set(s, { notes: e.target.value || null })} rows={2} aria-label="Notes" placeholder="Notes" className={cn(field, "h-auto resize-none py-1.5 text-[12.5px]")} />
-              <select value={s.statut} aria-label="Statut" onChange={(e) => set(s, { statut: e.target.value as AdsVeille["statut"] })} className="mt-auto h-7 rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
-                {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]}</option>)}
-              </select>
+              <div className="mt-auto flex gap-1.5">
+                <select value={s.statut} aria-label="Statut" onChange={(e) => set(s, { statut: e.target.value as AdsVeille["statut"] })} className="h-7 min-w-0 flex-1 rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
+                  {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]}</option>)}
+                </select>
+                {s.statut !== "recree" && <button type="button" onClick={() => void recreate(s)} className={cn(btn, "h-7 px-2 text-[12px]")}><Sparkles className="size-3" aria-hidden /> Créer la créa</button>}
+              </div>
             </div>
           </article>
         ))}

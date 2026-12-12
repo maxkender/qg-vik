@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { apifyReady, searchVisuals } from "@/lib/pubs/apify";
-import { saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
+import { findPages, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
 import { translateCrea } from "@/lib/pubs/translate";
 import { adminDb } from "@/lib/sync/admin";
 import { requireMember } from "@/lib/sync/guard";
@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
     if (body.action === "biblio") {
       return NextResponse.json(await searchLibrary({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives }));
     }
+    if (body.action === "pages" && body.terms?.trim()) return NextResponse.json({ pages: await findPages(body.terms) });
     if (body.action === "visuels") {
       if (!apifyReady()) return NextResponse.json({ pret: false, visuels: {}, ads: [] });
       return NextResponse.json({ pret: true, ...(await searchVisuals({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives })) });

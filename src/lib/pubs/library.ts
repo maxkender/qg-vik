@@ -74,6 +74,21 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
   return { ads: [...groups.values()], plus: Boolean(url) };
 }
 
+/** Les pages Facebook qui ont des pubs pour un nom donné : pour ajouter un concurrent. */
+export async function findPages(terms: string): Promise<{ page_id: string; nom: string; pubs: number; actives: number }[]> {
+  const { ads } = await searchLibrary({ terms, actives: false });
+  const m = new Map<string, { page_id: string; nom: string; pubs: number; actives: number }>();
+  for (const a of ads) {
+    const p = m.get(a.page_id) ?? { page_id: a.page_id, nom: a.page_name, pubs: 0, actives: 0 };
+    p.pubs += a.variantes;
+    if (a.active) p.actives += a.variantes;
+    m.set(a.page_id, p);
+  }
+  const n = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+  const hit = (v: string) => (n(v).includes(n(terms)) ? 1 : 0);
+  return [...m.values()].sort((a, b) => hit(b.nom) - hit(a.nom) || b.actives - a.actives || b.pubs - a.pubs).slice(0, 12);
+}
+
 /** Garde une pub dans la veille. */
 export async function saveAd(db: SupabaseClient, ad: LibAd, opts: { statut: string; app_slug: string | null; who: string; image?: string | null; video?: string | null }) {
   // Les liens des visuels Meta expirent : on garde une copie de l'image.
