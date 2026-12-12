@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { apifyReady, searchVisuals } from "@/lib/pubs/apify";
 
 /**
  * Recherche libre dans la bibliothèque publicitaire de Meta (lecture seule), pour la veille créa.
@@ -74,19 +75,26 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
   return { ads: [...groups.values()], plus: Boolean(url) };
 }
 
-/** Les pages Facebook qui ont des pubs pour un nom donné : pour ajouter un concurrent. */
+/** Les pages Facebook qui ont des pubs pour un nom donné : pour ajouter un concurrent. Seules les pages qui portent ce nom sont proposées. */
 export async function findPages(terms: string): Promise<{ page_id: string; nom: string; pubs: number; actives: number }[]> {
-  const { ads } = await searchLibrary({ terms, actives: false });
+  const [meta, apify] = await Promise.all([
+    searchLibrary({ terms, actives: false }).then((r) => r.ads).catch(() => [] as LibAd[]),
+    apifyReady() ? searchVisuals({ terms, actives: false, limit: 80 }).then((r) => r.ads).catch(() => [] as LibAd[]) : Promise.resolve([] as LibAd[]),
+  ]);
   const m = new Map<string, { page_id: string; nom: string; pubs: number; actives: number }>();
-  for (const a of ads) {
+  const seen = new Set<string>();
+  for (const a of [...meta, ...apify]) {
+    if (!a.page_id || seen.has(a.id)) continue;
+    seen.add(a.id);
     const p = m.get(a.page_id) ?? { page_id: a.page_id, nom: a.page_name, pubs: 0, actives: 0 };
     p.pubs += a.variantes;
     if (a.active) p.actives += a.variantes;
     m.set(a.page_id, p);
   }
   const n = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-  const hit = (v: string) => (n(v).includes(n(terms)) ? 1 : 0);
-  return [...m.values()].sort((a, b) => hit(b.nom) - hit(a.nom) || b.actives - a.actives || b.pubs - a.pubs).slice(0, 12);
+  const q = n(terms);
+  const named = [...m.values()].filter((p) => n(p.nom).includes(q) || (n(p.nom).length >= 3 && q.startsWith(n(p.nom))));
+  return named.sort((a, b) => b.actives - a.actives || b.pubs - a.pubs).slice(0, 12);
 }
 
 /** Garde une pub dans la veille. */

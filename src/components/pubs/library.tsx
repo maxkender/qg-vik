@@ -245,7 +245,8 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string | 
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du concurrent" aria-label="Nom du concurrent" className={cn(field, "h-9 flex-1")} />
             <button type="submit" disabled={busy || !name.trim()} className={btnMain}>{busy ? "…" : "Trouver"}</button>
           </form>
-          {cands && !cands.length && <p className="text-[12.5px] text-muted-foreground">Aucune page avec des pubs.</p>}
+          {busy && <p className="text-[12.5px] text-muted-foreground">Recherche…</p>}
+          {cands && !cands.length && <p className="text-[12.5px] text-muted-foreground">Aucune page à ce nom avec des pubs.</p>}
           {cands && cands.length > 0 && (
             <div className="flex flex-col">
               {cands.map((c) => (
