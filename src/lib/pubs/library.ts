@@ -90,13 +90,16 @@ export async function adMedia(id: string): Promise<{ image: string | null; video
 
 /** Diagnostic temporaire : ce que renvoie la page d'aperçu (jeton retiré). */
 export async function adMediaDebug(id: string) {
-  const res = await fetch(`https://www.facebook.com/ads/archive/render_ad/?${new URLSearchParams({ id, access_token: tok() })}`, {
+  const g = (await fetch(`${GRAPH}/${id}?${new URLSearchParams({ fields: "ad_snapshot_url", access_token: tok() })}`, { cache: "no-store" }).then((r) => r.json()).catch((e) => ({ e: String(e) }))) as { ad_snapshot_url?: string };
+  const snap = g.ad_snapshot_url ?? `https://www.facebook.com/ads/archive/render_ad/?${new URLSearchParams({ id, access_token: tok() })}`;
+  const graph = JSON.stringify(g).split(tok()).join("[jeton]").slice(0, 300);
+  const res = await fetch(snap, {
     cache: "no-store", redirect: "manual",
     headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36", "Accept-Language": "fr-FR,fr;q=0.9" },
   }).catch((e) => ({ status: 0, text: async () => String(e), headers: new Headers() }) as unknown as Response);
   const html = (await res.text()).split(tok()).join("[jeton]").replace(/access_token=[^&"'\s]+/g, "access_token=[x]");
   const keys = [...new Set(html.match(/"[a-z_]*(image|video)[a-z_]*"/g) ?? [])].slice(0, 40);
-  return { status: res.status, location: res.headers.get("location")?.replace(/access_token=[^&]+/, "access_token=[x]") ?? null, len: html.length, keys, scontent: (html.match(/scontent[^"'\s]{0,80}/g) ?? []).slice(0, 5), title: /<title>([^<]*)/.exec(html)?.[1] ?? null };
+  return { graph, status: res.status, location: res.headers.get("location")?.replace(/access_token=[^&]+/, "access_token=[x]") ?? null, len: html.length, keys, scontent: (html.match(/scontent[^"'\s]{0,80}/g) ?? []).slice(0, 5), title: /<title>([^<]*)/.exec(html)?.[1] ?? null, body: html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 400) };
 }
 
 /** Garde une pub dans la veille, avec une copie du visuel dans le stockage (les liens Meta expirent). */
