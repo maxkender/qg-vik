@@ -1,4 +1,5 @@
 import "server-only";
+import type { LibAd } from "@/lib/pubs/library";
 
 /**
  * Visuels des pubs de la bibliothèque Meta, via Apify (l'API officielle de Meta ne donne que le texte).
@@ -26,7 +27,7 @@ function parse(item: Obj): [string, Visuel] | null {
 }
 
 /** Les visuels d'une recherche : même requête que la bibliothèque, faite par Apify. */
-export async function searchVisuals(q: { terms?: string; page_id?: string; pays?: string; actives?: boolean; brut?: boolean }): Promise<Record<string, Visuel>> {
+export async function searchVisuals(q: { terms?: string; page_id?: string; pays?: string; actives?: boolean }): Promise<{ visuels: Record<string, Visuel>; ads: LibAd[] }> {
   if (!tok()) throw new Error("Visuels non branchés (APIFY_TOKEN).");
   const p = new URLSearchParams({ active_status: q.actives ? "active" : "all", ad_type: "all", country: q.pays && q.pays !== "EU" ? q.pays : "ALL", media_type: "all" });
   if (q.page_id) { p.set("view_all_page_id", q.page_id); p.set("search_type", "page"); }
@@ -36,18 +37,35 @@ export async function searchVisuals(q: { terms?: string; page_id?: string; pays?
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok()}` },
-    body: JSON.stringify({ startUrls: [{ url }], resultsLimit: q.brut ? 3 : 150, isDetailsPerAd: false, onlyTotal: false }),
+    body: JSON.stringify({ startUrls: [{ url }], resultsLimit: 150, isDetailsPerAd: false, onlyTotal: false }),
   });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
     throw new Error(res.status === 401 ? "Apify : jeton refusé (APIFY_TOKEN)." : `Apify : réponse ${res.status} ${t.slice(0, 160)}`);
   }
   const items = (await res.json().catch(() => [])) as Obj[];
-  if (q.brut) return { __brut: JSON.stringify(items[0] ?? null).slice(0, 6000) } as unknown as Record<string, Visuel>;
   const out: Record<string, Visuel> = {};
+  const ads: LibAd[] = [];
+  const now = Date.now();
   for (const it of Array.isArray(items) ? items : []) {
     const r = parse(it);
-    if (r && (r[1].image || r[1].video)) out[r[0]] = r[1];
+    if (!r) continue;
+    if (r[1].image || r[1].video) out[r[0]] = r[1];
+    const sn = o(it.snapshot);
+    const card = o((sn.cards as unknown[])?.[0]);
+    const body = o(sn.body);
+    const texte = String(body.text ?? card.body ?? "").slice(0, 1200);
+    const start = new Date(String(it.startDateFormatted ?? "") || now).getTime() || now;
+    const endRaw = it.endDateFormatted ? new Date(String(it.endDateFormatted)).getTime() : null;
+    const active = it.isActive === true || (it.isActive !== false && (!endRaw || endRaw >= now - 864e5 * 2));
+    ads.push({
+      id: r[0], page_id: String(it.pageID ?? it.pageId ?? sn.pageId ?? ""), page_name: String(sn.pageName ?? it.pageName ?? ""),
+      debut: new Date(start).toISOString().slice(0, 10), fin: active || !endRaw ? null : new Date(endRaw).toISOString().slice(0, 10), active,
+      jours: Math.max(0, Math.round(((active || !endRaw ? now : endRaw) - start) / 864e5)),
+      texte, titre: (typeof sn.title === "string" && sn.title) || (typeof card.title === "string" && card.title) || null, lien: typeof sn.caption === "string" ? sn.caption : null,
+      plateformes: (Array.isArray(it.publisherPlatform) ? it.publisherPlatform : []).map((x) => String(x).toLowerCase()), langues: [], portee: null,
+      variantes: Number(it.collationCount) || 1, ids: [r[0]],
+    });
   }
-  return out;
+  return { visuels: out, ads };
 }

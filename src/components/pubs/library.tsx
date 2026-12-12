@@ -65,10 +65,26 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     // Les visuels arrivent après, par Apify (plus lent).
     setVis(null);
     setVisBusy(true);
-    const v = (await post({ action: "visuels", terms: q, page_id: extra.page_id, pays, actives })) as { pret?: boolean; visuels?: Record<string, Vis>; error?: string };
+    const v = (await post({ action: "visuels", terms: q, page_id: extra.page_id, pays, actives })) as { pret?: boolean; visuels?: Record<string, Vis>; ads?: LibAd[]; error?: string };
     setVisBusy(false);
-    if (v.error) toast.error(v.error);
-    else if (v.pret) setVis(v.visuels ?? {});
+    if (v.error) return void toast.error(v.error);
+    if (!v.pret) return;
+    setVis(v.visuels ?? {});
+    // Apify voit aussi les pubs hors d'Europe : on ajoute celles que Meta n'a pas données.
+    setAds((cur) => {
+      const list = [...(cur ?? [])];
+      const known = new Set(list.flatMap((a) => a.ids));
+      const byKey = new Map(list.map((a) => [`${a.page_id}|${norm(a.texte).slice(0, 160)}`, a]));
+      for (const a of v.ads ?? []) {
+        if (known.has(a.id)) continue;
+        if (actives && !a.active) continue;
+        const g = byKey.get(`${a.page_id}|${norm(a.texte).slice(0, 160)}`);
+        if (g) { g.ids.push(a.id); continue; }
+        list.push(a);
+        byKey.set(`${a.page_id}|${norm(a.texte).slice(0, 160)}`, a);
+      }
+      return list;
+    });
   }
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -86,8 +102,9 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     const k: Record<Tri, (a: LibAd) => number> = { jours: (a) => a.jours, recent: (a) => new Date(a.debut).getTime(), variantes: (a) => a.variantes, portee: (a) => a.portee ?? 0 };
     // Les pubs de l'annonceur cherché passent devant.
     const hit = (a: LibAd) => (q.trim() && norm(a.page_name).includes(norm(q)) ? 1 : 0);
-    return [...list].sort((a, b) => hit(b) - hit(a) || k[tri](b) - k[tri](a));
-  }, [ads, page, tri, q]);
+    const seen = (a: LibAd) => (vis && a.ids.some((id) => vis[id]) ? 1 : 0);
+    return [...list].sort((a, b) => hit(b) - hit(a) || seen(b) - seen(a) || k[tri](b) - k[tri](a));
+  }, [ads, page, tri, q, vis]);
 
   const visible = shown.slice(0, 120);
 
@@ -141,7 +158,7 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           const m = visOf(a);
           return (
             <article key={a.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
-              {(vis || visBusy) && <Media m={m} loading={visBusy} />}
+              {(m || visBusy) && <Media m={m} loading={visBusy} />}
               <div className="flex flex-1 flex-col gap-1.5 p-3">
                 <div className="flex items-center gap-1.5">
                   <span className={cn("rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold", a.active ? "bg-good-soft text-good" : "bg-muted text-muted-foreground")}>{a.jours} j</span>

@@ -12,7 +12,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; langues?: string[]; ratio?: number; terms?: string; page_id?: string; pays?: string; actives?: boolean; ad?: LibAd; statut?: string; app?: string | null; image?: string | null; video?: string | null; brut?: boolean };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; langues?: string[]; ratio?: number; terms?: string; page_id?: string; pays?: string; actives?: boolean; ad?: LibAd; statut?: string; app?: string | null; image?: string | null; video?: string | null };
   const { data } = await (await supabaseServer()).auth.getUser();
   const { data: me } = await adminDb().from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
   try {
@@ -23,8 +23,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(await searchLibrary({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives }));
     }
     if (body.action === "visuels") {
-      if (!apifyReady()) return NextResponse.json({ pret: false, visuels: {} });
-      return NextResponse.json({ pret: true, visuels: await searchVisuals({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives, brut: body.brut }) });
+      if (!apifyReady()) return NextResponse.json({ pret: false, visuels: {}, ads: [] });
+      return NextResponse.json({ pret: true, ...(await searchVisuals({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives })) });
     }
     if (body.action === "garder" && body.ad && ["a_recreer", "inspiration", "recree"].includes(body.statut ?? "")) {
       return NextResponse.json(await saveAd(adminDb(), body.ad, { statut: body.statut!, app_slug: body.app ?? null, who: me?.short ?? "?", image: body.image, video: body.video }));
