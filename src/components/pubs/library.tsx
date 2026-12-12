@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bookmark, ExternalLink, ImageOff, Repeat, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Bookmark, ExternalLink, Repeat, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { adsVeilleStore } from "@/lib/data";
 import { int } from "@/lib/format";
-import { useRows } from "@/lib/store";
+import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsVeille } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -15,13 +15,13 @@ type LibAd = {
   id: string; page_id: string; page_name: string; debut: string; fin: string | null; active: boolean; jours: number;
   texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number;
 };
-type Media = { image: string | null; video: string | null };
 
 const PAYS: Record<string, string> = { EU: "Europe", FR: "France", DE: "Allemagne", ES: "Espagne", IT: "Italie", NL: "Pays-Bas", BE: "Belgique", PT: "Portugal", PL: "Pologne", SE: "Suède" };
 const TRI = { jours: "Plus longue diffusion", recent: "Plus récentes", variantes: "Plus de variantes", portee: "Plus grande portée" } as const;
 type Tri = keyof typeof TRI;
 const STATUTS: Record<AdsVeille["statut"], [string, string]> = { a_recreer: ["À recréer", "bg-now-soft text-now"], inspiration: ["Inspiration", "bg-info-soft text-info"], recree: ["Recréée", "bg-good-soft text-good"] };
 const chip = (on: boolean) => cn("h-7 shrink-0 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
+const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
 const post = (body: object) => fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "réseau" }));
 
 export function Library({ slug }: { slug: string }) {
@@ -46,7 +46,6 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const [page, setPage] = useState<string>("");
   const [ads, setAds] = useState<LibAd[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [media, setMedia] = useState<Record<string, Media>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [scope, setScope] = useState<{ page_id: string; name: string } | null>(null);
   const savedIds = new Set(saved.map((s) => s.id));
@@ -69,26 +68,18 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const pages = useMemo(() => {
     const m = new Map<string, { id: string; name: string; n: number }>();
     (ads ?? []).forEach((a) => { const p = m.get(a.page_id) ?? { id: a.page_id, name: a.page_name, n: 0 }; p.n++; m.set(a.page_id, p); });
-    return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 14);
-  }, [ads]);
+    const hit = (name: string) => norm(name).includes(norm(q)) ? 1 : 0;
+    return [...m.values()].sort((a, b) => hit(b.name) - hit(a.name) || b.n - a.n).slice(0, 14);
+  }, [ads, q]);
   const shown = useMemo(() => {
     const list = (ads ?? []).filter((a) => !page || a.page_id === page);
     const k: Record<Tri, (a: LibAd) => number> = { jours: (a) => a.jours, recent: (a) => new Date(a.debut).getTime(), variantes: (a) => a.variantes, portee: (a) => a.portee ?? 0 };
-    return [...list].sort((a, b) => k[tri](b) - k[tri](a));
-  }, [ads, page, tri]);
+    // Les pubs de l'annonceur cherché passent devant.
+    const hit = (a: LibAd) => (q.trim() && norm(a.page_name).includes(norm(q)) ? 1 : 0);
+    return [...list].sort((a, b) => hit(b) - hit(a) || k[tri](b) - k[tri](a));
+  }, [ads, page, tri, q]);
 
-  // Les visuels sont chargés par paquets, pour les cartes affichées.
-  const visible = shown.slice(0, 60);
-  const asked = useRef(new Set<string>());
-  const want = visible.filter((a) => !(a.id in media)).map((a) => a.id).join(",");
-  useEffect(() => {
-    const ids = want.split(",").filter((id) => id && !asked.current.has(id)).slice(0, 24);
-    if (!ids.length) return;
-    ids.forEach((id) => asked.current.add(id));
-    void post({ action: "visuels", ids }).then((res: { visuels?: Record<string, Media> }) => {
-      setMedia((m) => ({ ...m, ...(res.visuels ?? Object.fromEntries(ids.map((id) => [id, { image: null, video: null }]))) }));
-    });
-  }, [want]);
+  const visible = shown.slice(0, 120);
 
   async function keep(a: LibAd, statut: AdsVeille["statut"]) {
     setSaving(a.id);
@@ -133,11 +124,9 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visible.map((a) => {
-          const m = media[a.id] ?? { image: null, video: null, loading: true };
           const done = savedIds.has(a.id);
           return (
             <article key={a.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
-              <Visual m={m} />
               <div className="flex flex-1 flex-col gap-1.5 p-3">
                 <div className="flex items-center gap-1.5">
                   <span className={cn("rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold", a.active ? "bg-good-soft text-good" : "bg-muted text-muted-foreground")}>{a.jours} j</span>
@@ -167,12 +156,14 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   );
 }
 
-function Visual({ m, src }: { m?: Media & { loading?: boolean }; src?: string }) {
-  const image = src ?? m?.image;
-  if (m?.video) return <video src={m.video} poster={image ?? undefined} controls preload="none" className="aspect-[4/5] w-full bg-muted object-contain" />;
-  // eslint-disable-next-line @next/next/no-img-element -- visuels Meta externes
-  if (image) return <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/5] w-full bg-muted object-contain" />;
-  return <div className={cn("grid aspect-[4/5] w-full place-items-center bg-muted text-muted-foreground", m?.loading && "animate-pulse")}>{!m?.loading && <ImageOff className="size-5" aria-hidden />}</div>;
+function Visual({ src, onFile }: { src?: string; onFile: (f: File) => void }) {
+  return (
+    <label className="group relative grid aspect-[4/5] w-full cursor-pointer place-items-center bg-muted text-muted-foreground">
+      {/* eslint-disable-next-line @next/next/no-img-element -- capture privée, URL signée */}
+      {src ? <img src={src} alt="" loading="lazy" className="absolute inset-0 size-full object-contain" /> : <span className="inline-flex items-center gap-1.5 text-[12px]"><Upload className="size-3.5" aria-hidden /> Ajouter la capture</span>}
+      <input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
+    </label>
+  );
 }
 
 function Veille({ saved }: { saved: AdsVeille[] }) {
@@ -189,6 +180,14 @@ function Veille({ saved }: { saved: AdsVeille[] }) {
     return () => { alive = false; };
   }, [saved, urls]);
   const set = (s: AdsVeille, patch: Partial<AdsVeille>) => void adsVeilleStore.update(s.id, { ...patch, updated_at: new Date().toISOString() });
+  async function attach(s: AdsVeille, file: File) {
+    const path = `veille/${s.id}-${newId()}.${file.type.includes("png") ? "png" : "jpg"}`;
+    const { error } = await supabaseBrowser().storage.from("creas").upload(path, file, { contentType: file.type, upsert: true });
+    if (error) return void toast.error(error.message);
+    if (s.fichier) void supabaseBrowser().storage.from("creas").remove([s.fichier]);
+    setUrls((u) => { const n = { ...u }; delete n[s.id]; return n; });
+    set(s, { fichier: path });
+  }
   async function remove(s: AdsVeille) {
     if (s.fichier) await supabaseBrowser().storage.from("creas").remove([s.fichier]);
     void adsVeilleStore.remove(s.id);
@@ -203,7 +202,7 @@ function Veille({ saved }: { saved: AdsVeille[] }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {list.map((s) => (
           <article key={s.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
-            <Visual m={{ image: null, video: s.fichier ? null : s.video_url }} src={urls[s.id] || undefined} />
+            <Visual src={urls[s.id] || undefined} onFile={(f) => void attach(s, f)} />
             <div className="flex flex-1 flex-col gap-1.5 p-3">
               <div className="flex items-center gap-1.5">
                 <span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-semibold", STATUTS[s.statut][1])}>{STATUTS[s.statut][0]}</span>

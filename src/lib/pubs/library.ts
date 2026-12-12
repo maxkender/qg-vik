@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * Recherche libre dans la bibliothèque publicitaire de Meta (lecture seule), pour la veille créa.
- * Jeton : META_ADLIB_TOKEN (variable Vercel). Il ne quitte jamais le serveur : les visuels sont extraits côté serveur.
+ * Jeton : META_ADLIB_TOKEN (variable Vercel). Il ne quitte jamais le serveur.
  */
 const GRAPH = "https://graph.facebook.com/v21.0";
 const EU = ["FR", "DE", "ES", "IT", "NL", "BE", "PT", "PL", "SE", "AT", "IE", "DK"];
@@ -73,53 +73,11 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
   return { ads: [...groups.values()], plus: Boolean(url) };
 }
 
-/** Le visuel d'une pub : extrait de sa page d'aperçu Meta, côté serveur. */
-export async function adMedia(id: string): Promise<{ image: string | null; video: string | null }> {
-  const res = await fetch(`https://www.facebook.com/ads/archive/render_ad/?${new URLSearchParams({ id, access_token: tok() })}`, {
-    cache: "no-store",
-    headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36", "Accept-Language": "fr-FR,fr;q=0.9" },
-  }).catch(() => null);
-  if (!res?.ok) return { image: null, video: null };
-  const html = await res.text();
-  const un = (s: string) => s.replace(/\\\//g, "/").replace(/\\u0025/g, "%").replace(/&amp;/g, "&");
-  const pick = (re: RegExp) => { const m = re.exec(html); return m ? un(m[1]) : null; };
-  const video = pick(/"video_hd_url":"([^"]+)"/) ?? pick(/"video_sd_url":"([^"]+)"/) ?? pick(/<video[^>]+src="([^"]+)"/);
-  const image = pick(/"original_image_url":"([^"]+)"/) ?? pick(/"resized_image_url":"([^"]+)"/) ?? pick(/"video_preview_image_url":"([^"]+)"/) ?? pick(/<video[^>]+poster="([^"]+)"/) ?? pick(/<img[^>]+src="(https:\/\/scontent[^"]+)"/);
-  return { image, video };
-}
-
-/** Diagnostic temporaire : ce que renvoie la page d'aperçu (jeton retiré). */
-export async function adMediaDebug(id: string) {
-  const a = (await fetch(`${GRAPH}/ads_archive?${new URLSearchParams({ search_terms: id, ad_type: "ALL", ad_reached_countries: JSON.stringify(EU), limit: "1", fields: "id,ad_snapshot_url", access_token: tok() })}`, { cache: "no-store" }).then((r) => r.json()).catch((e) => ({ e: String(e) }))) as { data?: { ad_snapshot_url?: string }[] };
-  const g = a.data?.[0] ?? a;
-  const snap = (g as { ad_snapshot_url?: string }).ad_snapshot_url ?? "";
-  const graph = JSON.stringify(g).split(tok()).join("[jeton]").slice(0, 300);
-  const res = await fetch(snap, {
-    cache: "no-store", redirect: "manual",
-    headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36", "Accept-Language": "fr-FR,fr;q=0.9" },
-  }).catch((e) => ({ status: 0, text: async () => String(e), headers: new Headers() }) as unknown as Response);
-  const html = (await res.text()).split(tok()).join("[jeton]").replace(/access_token=[^&"'\s]+/g, "access_token=[x]");
-  const keys = [...new Set(html.match(/"[a-z_]*(image|video)[a-z_]*"/g) ?? [])].slice(0, 40);
-  return { graph, status: res.status, location: res.headers.get("location")?.replace(/access_token=[^&]+/, "access_token=[x]") ?? null, len: html.length, keys, scontent: (html.match(/scontent[^"'\s]{0,80}/g) ?? []).slice(0, 5), title: /<title>([^<]*)/.exec(html)?.[1] ?? null, body: html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 400) };
-}
-
-/** Garde une pub dans la veille, avec une copie du visuel dans le stockage (les liens Meta expirent). */
+/** Garde une pub dans la veille. */
 export async function saveAd(db: SupabaseClient, ad: LibAd, opts: { statut: string; app_slug: string | null; who: string }) {
-  const media = await adMedia(ad.id);
-  let fichier: string | null = null;
-  const src = media.image;
-  if (src) {
-    const img = await fetch(src, { cache: "no-store" }).catch(() => null);
-    if (img?.ok) {
-      const type = img.headers.get("content-type") ?? "image/jpeg";
-      const path = `veille/${ad.id}.${type.includes("png") ? "png" : "jpg"}`;
-      const { error } = await db.storage.from("creas").upload(path, Buffer.from(await img.arrayBuffer()), { contentType: type, upsert: true });
-      if (!error) fichier = path;
-    }
-  }
   const row = {
     id: ad.id, page_id: ad.page_id, page_name: ad.page_name, texte: ad.texte, titre: ad.titre, debut: ad.debut, fin: ad.fin, jours: ad.jours, active: ad.active,
-    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier, video_url: media.video, statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
+    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier: null, video_url: null, statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
   };
   const { error } = await db.from("ads_veille").upsert(row);
   if (error) throw new Error(error.message);
