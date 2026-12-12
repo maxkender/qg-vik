@@ -320,4 +320,6 @@ export type AdsVeille = {
   statut: "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
 };
 export type AdsConcurrent = { id: string; app_slug: string; nom: string; page_id: string; created_by: string | null; created_at: string };
+export type AdsSetup = { app_slug: string; cle: string; ok: boolean; note: string | null; updated_by: string | null; updated_at: string };
+export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "video" | "son"; nom: string; fichier: string; taille: number | null; tags: string[]; created_by: string | null; created_at: string };
 export type AdsTest = { id: string; app_slug: string; date: string; hypothese: string; resultat: string | null; decision: "garder" | "couper" | "doubler" | null; created_by: string | null; created_at: string };

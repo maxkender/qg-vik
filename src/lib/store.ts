@@ -61,6 +61,8 @@ export class TableStore<T extends Row> {
     readonly table: string,
     readonly pk: keyof T & string,
     private readonly keyOf?: (row: T) => string,
+    /** Colonnes de la contrainte d'unicité pour `upsert`, si la clé est composée. */
+    private readonly conflict?: string,
   ) {}
 
   private key = (row: Row) => (this.keyOf ? this.keyOf(row as T) : String(row[this.pk]));
@@ -176,7 +178,7 @@ export class TableStore<T extends Row> {
     this.rows.set(id, { ...prev, ...row });
     this.emit();
     return this.write(
-      () => supabaseBrowser().from(this.table).upsert(row as never, { onConflict: this.pk }),
+      () => supabaseBrowser().from(this.table).upsert(row as never, { onConflict: this.conflict ?? this.pk }),
       () => (prev ? this.rows.set(id, prev) : this.rows.delete(id)),
     );
   }

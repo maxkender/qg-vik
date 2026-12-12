@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ImageOff, Languages, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
+import { Assets } from "@/components/pubs/assets";
 import { Library } from "@/components/pubs/library";
+import { Pilotage } from "@/components/pubs/pilotage";
 import { AppLogo } from "@/components/apps/shared";
 import { Bars, Panel } from "@/components/dashboard/charts";
 import { btn, field, since } from "@/components/dev/ui";
@@ -21,7 +23,7 @@ const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["tests", "Tests"]] as const;
+const TABS = [["pilotage", "Pilotage"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["assets", "Assets"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -51,7 +53,7 @@ export function PubsView() {
   const nameOf = (slug: string) => apps.find((x) => x.slug === slug)?.name ?? slug;
   const accounts = useRows(adsAccountsStore).filter((a) => a.actif).sort((a, b) => nameOf(a.app_slug).localeCompare(nameOf(b.app_slug)));
   const slug = params.get("app") ?? accounts[0]?.app_slug ?? "";
-  const tab = (params.get("onglet") as Tab) ?? "resultats";
+  const tab = (params.get("onglet") as Tab) ?? "pilotage";
   const go = (patch: Record<string, string>) => {
     const q = new URLSearchParams(params.toString());
     Object.entries(patch).forEach(([k, v]) => q.set(k, v));
@@ -103,12 +105,14 @@ export function PubsView() {
         ))}
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
-        {ready === false && tab !== "bibliotheque" && <Connect />}
+        {ready === false && (tab === "resultats" || tab === "pilotage") && <Connect />}
         {last && !last.ok && last.error && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-bad">Dernière synchro Meta : {last.error}</p>}
+        {tab === "pilotage" && <Pilotage days={days} onOpen={(s) => go({ app: s, onglet: "resultats" })} />}
         {slug && tab === "resultats" && <Results slug={slug} days={days} />}
         {slug && tab === "creas" && <Creas slug={slug} days={days} />}
         {slug && tab === "tests" && <Tests slug={slug} />}
         {tab === "bibliotheque" && <Library slug={slug} />}
+        {slug && tab === "assets" && <Assets slug={slug} />}
       </div>
     </div>
   );
@@ -176,6 +180,18 @@ function Results({ slug, days }: { slug: string; days: number }) {
     for (const r of now) by.set(r.ad_id, add(by.get(r.ad_id) ?? zero(), r));
     return [...by.entries()].map(([id, s]) => ({ id, s, ad: ads.find((a) => a.id === id) })).sort((a, b) => b.s.spend - a.s.spend);
   }, [now, ads]);
+  const campagnes = useMemo(() => {
+    const by = new Map<string, { nom: string; s: Sum; pubs: number; actives: number }>();
+    for (const { s, ad } of rows) {
+      const k = ad?.campagne_id ?? "?";
+      const c = by.get(k) ?? { nom: ad?.campagne ?? "Sans campagne", s: zero(), pubs: 0, actives: 0 };
+      c.s = add(c.s, s as unknown as AdsDaily);
+      c.pubs += 1;
+      if (ad?.statut === "ACTIVE") c.actives += 1;
+      by.set(k, c);
+    }
+    return [...by.values()].sort((a, b) => b.s.spend - a.s.spend);
+  }, [rows]);
   const delta = (a: number, b: number) => (b > 0 ? `${a >= b ? "+" : "−"}${Math.abs(Math.round(((a - b) / b) * 100))} % vs ${days} j avant` : undefined);
 
   if (!now.length && !ads.length) {
@@ -193,6 +209,37 @@ function Results({ slug, days }: { slug: string; days: number }) {
       <Panel title="Dépensé et revenus par jour">
         <Bars data={chart} x="jour" series={[{ key: "Dépensé", label: "Dépensé", color: "var(--viz-other)" }, { key: "Revenus", label: "Revenus", color: "var(--viz-3)" }]} format={(v) => eur(v)} label="Dépensé et revenus des pubs par jour" />
       </Panel>
+      {campagnes.length > 0 && (
+        <Panel title={<>Campagnes <span className="num ml-1 font-normal text-muted-foreground">{campagnes.length}</span></>}>
+          <div className="-mx-1 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-[12.5px]">
+              <thead className="text-left text-[11.5px] text-muted-foreground">
+                <tr className="border-b border-line">
+                  <th className="py-2 pl-1 font-medium">Campagne</th><th className="text-right font-medium">Pubs</th><th className="text-right font-medium">Dépensé</th><th className="text-right font-medium">Installs</th><th className="text-right font-medium">Essais</th><th className="text-right font-medium">Revenus</th><th className="text-right font-medium">ROAS</th><th className="pr-1 text-right font-medium">Verdict</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {campagnes.map((c, i) => {
+                  const [v, tone] = verdict(c.s, cible);
+                  const r = per(c.s.revenus, c.s.spend);
+                  return (
+                    <tr key={i} className="hover:bg-accent/40">
+                      <td className="max-w-[280px] truncate py-2 pl-1 font-medium">{c.nom}</td>
+                      <td className="num text-right">{c.actives}/{c.pubs}</td>
+                      <td className="num text-right">{eur(c.s.spend)}</td>
+                      <td className="num text-right">{int(c.s.installs)}</td>
+                      <td className="num text-right">{int(c.s.essais)}</td>
+                      <td className="num text-right">{eur(c.s.revenus)}</td>
+                      <td className={cn("num text-right", r !== null && (r >= cible ? "text-good" : "text-bad"))}>{roasTxt(r)}</td>
+                      <td className="pr-1 text-right"><span className={cn("rounded-md px-1.5 py-0.5 text-[11px] font-medium", tone)}>{v}</span></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
       <Panel title={<>Pubs <span className="num ml-1 font-normal text-muted-foreground">{rows.length}</span></>}>
         <div className="-mx-1 overflow-x-auto">
           <table className="w-full min-w-[860px] text-[12.5px]">
