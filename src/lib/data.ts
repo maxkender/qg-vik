@@ -5,7 +5,7 @@ import type { AppFaq, AppTodo, FeedbackItem, FeedbackTopic, MailDigestItem, Mail
 import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
 import type {
-  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsTest, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
+  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsTest, AdsVeille, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
   ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor,
 } from "@/lib/types";
 
@@ -46,6 +46,7 @@ export const adsAdsStore = new TableStore<AdsAd>("ads_ads", "id");
 export const adsDailyStore = new TableStore<AdsDaily>("ads_daily", "date", (r) => `${r.date}|${r.ad_id}`);
 export const adsCreasStore = new TableStore<AdsCrea>("ads_creas", "id");
 export const adsTestsStore = new TableStore<AdsTest>("ads_tests", "id");
+export const adsVeilleStore = new TableStore<AdsVeille>("ads_veille", "id");
 export const metaStore = new TableStore<MetaSpend>("meta_spend_daily", "date", (r) => `${r.date}|${r.campaign_id}`);
 export const osStore = new TableStore<OsDaily>("os_daily", "date", (r) => `${r.date}|${r.app}`);
 

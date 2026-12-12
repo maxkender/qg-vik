@@ -314,4 +314,9 @@ export type AdsAccount = { app_slug: string; account_id: string; devise: string;
 export type AdsAd = { id: string; app_slug: string; account_id: string; nom: string; campagne_id: string | null; campagne: string | null; adset_id: string | null; adset: string | null; statut: string | null; creative_id: string | null; miniature: string | null; titre: string | null; texte: string | null; updated_at: string };
 export type AdsDaily = { date: string; ad_id: string; app_slug: string; spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
 export type AdsCrea = { id: string; app_slug: string; titre: string; langue?: string | null; parent_id?: string | null; style?: string | null; fichier: string | null; type: "image" | "video"; accroche: string | null; angle: string | null; format: string | null; statut: "idee" | "prete" | "en_ligne" | "coupee"; ad_id: string | null; notes: string | null; sort_order: number; created_by: string | null; created_at: string; updated_at: string };
+export type AdsVeille = {
+  id: string; page_id: string | null; page_name: string | null; texte: string | null; titre: string | null; debut: string | null; fin: string | null; jours: number | null; active: boolean | null;
+  plateformes: string[] | null; langues: string[] | null; portee: number | null; variantes: number | null; fichier: string | null; video_url: string | null;
+  statut: "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
+};
 export type AdsTest = { id: string; app_slug: string; date: string; hypothese: string; resultat: string | null; decision: "garder" | "couper" | "doubler" | null; created_by: string | null; created_at: string };
