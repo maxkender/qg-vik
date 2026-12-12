@@ -90,8 +90,9 @@ export async function adMedia(id: string): Promise<{ image: string | null; video
 
 /** Diagnostic temporaire : ce que renvoie la page d'aperçu (jeton retiré). */
 export async function adMediaDebug(id: string) {
-  const g = (await fetch(`${GRAPH}/${id}?${new URLSearchParams({ fields: "ad_snapshot_url", access_token: tok() })}`, { cache: "no-store" }).then((r) => r.json()).catch((e) => ({ e: String(e) }))) as { ad_snapshot_url?: string };
-  const snap = g.ad_snapshot_url ?? `https://www.facebook.com/ads/archive/render_ad/?${new URLSearchParams({ id, access_token: tok() })}`;
+  const a = (await fetch(`${GRAPH}/ads_archive?${new URLSearchParams({ search_terms: id, ad_type: "ALL", ad_reached_countries: JSON.stringify(EU), limit: "1", fields: "id,ad_snapshot_url", access_token: tok() })}`, { cache: "no-store" }).then((r) => r.json()).catch((e) => ({ e: String(e) }))) as { data?: { ad_snapshot_url?: string }[] };
+  const g = a.data?.[0] ?? a;
+  const snap = (g as { ad_snapshot_url?: string }).ad_snapshot_url ?? "";
   const graph = JSON.stringify(g).split(tok()).join("[jeton]").slice(0, 300);
   const res = await fetch(snap, {
     cache: "no-store", redirect: "manual",
