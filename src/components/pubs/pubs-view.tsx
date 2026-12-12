@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ImageOff, Languages, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
+import { Library } from "@/components/pubs/library";
 import { AppLogo } from "@/components/apps/shared";
 import { Bars, Panel } from "@/components/dashboard/charts";
 import { btn, field, since } from "@/components/dev/ui";
@@ -20,7 +21,7 @@ const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["resultats", "Résultats"], ["creas", "Créas"], ["tests", "Tests"]] as const;
+const TABS = [["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -101,11 +102,12 @@ export function PubsView() {
         ))}
       </nav>
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
-        {ready === false && <Connect />}
+        {ready === false && tab !== "bibliotheque" && <Connect />}
         {last && !last.ok && last.error && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-bad">Dernière synchro Meta : {last.error}</p>}
         {slug && tab === "resultats" && <Results slug={slug} days={days} />}
         {slug && tab === "creas" && <Creas slug={slug} days={days} />}
         {slug && tab === "tests" && <Tests slug={slug} />}
+        {tab === "bibliotheque" && <Library slug={slug} />}
       </div>
     </div>
   );

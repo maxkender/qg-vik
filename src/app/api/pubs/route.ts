@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { adMedia, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
+import { adMedia, adMediaDebug, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
 import { translateCrea } from "@/lib/pubs/translate";
 import { adminDb } from "@/lib/sync/admin";
 import { requireMember } from "@/lib/sync/guard";
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     if (body.action === "biblio") {
       return NextResponse.json(await searchLibrary({ terms: body.terms, page_id: body.page_id, pays: body.pays, actives: body.actives }));
     }
+    if (body.action === "visuels_debug" && body.id) return NextResponse.json(await adMediaDebug(body.id));
     if (body.action === "visuels" && body.ids?.length) {
       const ids = body.ids.slice(0, 24);
       const out: Record<string, { image: string | null; video: string | null }> = {};
