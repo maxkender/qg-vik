@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils";
 
 type LibAd = {
   id: string; page_id: string; page_name: string; debut: string; fin: string | null; active: boolean; jours: number;
-  texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number;
+  texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number; ids: string[];
 };
+type Vis = { image: string | null; video: string | null };
 
 const PAYS: Record<string, string> = { EU: "Europe", FR: "France", DE: "Allemagne", ES: "Espagne", IT: "Italie", NL: "Pays-Bas", BE: "Belgique", PT: "Portugal", PL: "Pologne", SE: "Suède" };
 const TRI = { jours: "Plus longue diffusion", recent: "Plus récentes", variantes: "Plus de variantes", portee: "Plus grande portée" } as const;
@@ -45,6 +46,8 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const [tri, setTri] = useState<Tri>("jours");
   const [page, setPage] = useState<string>("");
   const [ads, setAds] = useState<LibAd[] | null>(null);
+  const [vis, setVis] = useState<Record<string, Vis> | null>(null);
+  const [visBusy, setVisBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [scope, setScope] = useState<{ page_id: string; name: string } | null>(null);
@@ -59,6 +62,13 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     setBusy(false);
     if (res.error) return void toast.error(res.error);
     setAds(res.ads ?? []);
+    // Les visuels arrivent après, par Apify (plus lent).
+    setVis(null);
+    setVisBusy(true);
+    const v = (await post({ action: "visuels", terms: q, page_id: extra.page_id, pays, actives })) as { pret?: boolean; visuels?: Record<string, Vis>; error?: string };
+    setVisBusy(false);
+    if (v.error) toast.error(v.error);
+    else if (v.pret) setVis(v.visuels ?? {});
   }
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -81,9 +91,12 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
 
   const visible = shown.slice(0, 120);
 
+  const visOf = (a: LibAd) => (vis ? a.ids.map((id) => vis[id]).find(Boolean) ?? null : null);
+
   async function keep(a: LibAd, statut: AdsVeille["statut"]) {
     setSaving(a.id);
-    const res = (await post({ action: "garder", ad: a, statut, app: slug || null })) as { error?: string };
+    const m = visOf(a);
+    const res = (await post({ action: "garder", ad: a, statut, app: slug || null, image: m?.image, video: m?.video })) as { error?: string };
     setSaving(null);
     if (res.error) return void toast.error(res.error);
     void adsVeilleStore.load();
@@ -125,8 +138,10 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visible.map((a) => {
           const done = savedIds.has(a.id);
+          const m = visOf(a);
           return (
             <article key={a.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
+              {(vis || visBusy) && <Media m={m} loading={visBusy} />}
               <div className="flex flex-1 flex-col gap-1.5 p-3">
                 <div className="flex items-center gap-1.5">
                   <span className={cn("rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold", a.active ? "bg-good-soft text-good" : "bg-muted text-muted-foreground")}>{a.jours} j</span>
@@ -154,6 +169,13 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
       </div>
     </>
   );
+}
+
+function Media({ m, loading }: { m: Vis | null; loading: boolean }) {
+  if (m?.video) return <video src={m.video} poster={m.image ?? undefined} controls preload="none" className="aspect-[4/5] w-full bg-muted object-contain" />;
+  // eslint-disable-next-line @next/next/no-img-element -- visuel Meta externe
+  if (m?.image) return <img src={m.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/5] w-full bg-muted object-contain" />;
+  return <div className={cn("aspect-[4/5] w-full bg-muted", loading && "animate-pulse")} />;
 }
 
 function Visual({ src, onFile }: { src?: string; onFile: (f: File) => void }) {

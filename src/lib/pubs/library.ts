@@ -16,7 +16,7 @@ type Raw = {
 };
 export type LibAd = {
   id: string; page_id: string; page_name: string; debut: string; fin: string | null; active: boolean; jours: number;
-  texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number;
+  texte: string; titre: string | null; lien: string | null; plateformes: string[]; langues: string[]; portee: number | null; variantes: number; ids: string[];
 };
 
 const FIELDS = "id,page_id,page_name,ad_creation_time,ad_delivery_start_time,ad_delivery_stop_time,ad_creative_bodies,ad_creative_link_titles,ad_creative_link_captions,publisher_platforms,languages,eu_total_reach";
@@ -59,6 +59,7 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
     const g = groups.get(key);
     if (g) {
       g.variantes++;
+      g.ids.push(a.id);
       g.portee = (g.portee ?? 0) + (a.eu_total_reach ?? 0) || g.portee;
       if (jours > g.jours) Object.assign(g, { id: a.id, jours, debut: new Date(start).toISOString().slice(0, 10) });
       if (active) { g.active = true; g.fin = null; }
@@ -67,17 +68,28 @@ export async function searchLibrary(q: { terms?: string; page_id?: string; pays?
     groups.set(key, {
       id: a.id, page_id: String(a.page_id), page_name: a.page_name, debut: new Date(start).toISOString().slice(0, 10), fin: active || !stop ? null : new Date(stop).toISOString().slice(0, 10), active, jours,
       texte, titre: a.ad_creative_link_titles?.[0]?.slice(0, 200) ?? null, lien: a.ad_creative_link_captions?.[0]?.slice(0, 120) ?? null,
-      plateformes: (a.publisher_platforms ?? []).map((p) => p.toLowerCase()), langues: a.languages ?? [], portee: a.eu_total_reach ?? null, variantes: 1,
+      plateformes: (a.publisher_platforms ?? []).map((p) => p.toLowerCase()), langues: a.languages ?? [], portee: a.eu_total_reach ?? null, variantes: 1, ids: [a.id],
     });
   }
   return { ads: [...groups.values()], plus: Boolean(url) };
 }
 
 /** Garde une pub dans la veille. */
-export async function saveAd(db: SupabaseClient, ad: LibAd, opts: { statut: string; app_slug: string | null; who: string }) {
+export async function saveAd(db: SupabaseClient, ad: LibAd, opts: { statut: string; app_slug: string | null; who: string; image?: string | null; video?: string | null }) {
+  // Les liens des visuels Meta expirent : on garde une copie de l'image.
+  let fichier: string | null = null;
+  if (opts.image && /^https:\/\/[a-z0-9.-]+\.(fbcdn\.net|facebook\.com)\//.test(opts.image)) {
+    const img = await fetch(opts.image, { cache: "no-store" }).catch(() => null);
+    const type = img?.headers.get("content-type") ?? "";
+    if (img?.ok && type.startsWith("image/")) {
+      const path = `veille/${ad.id}.${type.includes("png") ? "png" : "jpg"}`;
+      const { error } = await db.storage.from("creas").upload(path, Buffer.from(await img.arrayBuffer()), { contentType: type, upsert: true });
+      if (!error) fichier = path;
+    }
+  }
   const row = {
     id: ad.id, page_id: ad.page_id, page_name: ad.page_name, texte: ad.texte, titre: ad.titre, debut: ad.debut, fin: ad.fin, jours: ad.jours, active: ad.active,
-    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier: null, video_url: null, statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
+    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier, video_url: opts.video ?? null, statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
   };
   const { error } = await db.from("ads_veille").upsert(row);
   if (error) throw new Error(error.message);
