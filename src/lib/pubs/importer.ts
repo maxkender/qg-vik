@@ -28,8 +28,13 @@ async function copyImage(db: SupabaseClient, url: string, id: string): Promise<{
  */
 export async function importAds(db: SupabaseClient, q: { page_id: string; page_name: string; logo?: string | null; app_slug: string | null; who: string; limit?: number }) {
   if (!apifyReady()) throw new Error("Visuels non branchés (APIFY_TOKEN).");
+  const visuals = async () => {
+    // Apify rend parfois une liste vide : on réessaie une fois.
+    const r = await searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 120 });
+    return r.ads.length ? r : searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 120 });
+  };
   const [ap, meta] = await Promise.all([
-    searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 120 }),
+    visuals(),
     searchLibrary({ page_id: q.page_id, actives: false }).then((r) => r.ads).catch(() => [] as LibAd[]),
   ]);
   // Une même créa est déclinée en plusieurs pubs : on regroupe par texte et type de visuel.
@@ -39,7 +44,9 @@ export async function importAds(db: SupabaseClient, q: { page_id: string; page_n
     const v = ap.visuels[a.id];
     if (!v) continue;
     const m = metaById.get(a.id);
-    const k = `${v.video ? "v" : "i"}|${norm(`${a.titre ?? ""}${a.texte}`) || a.id}`;
+    // Même fichier image ou vidéo chez Meta = même créa.
+    const file = (v.video ?? v.image ?? "").split("?")[0].split("/").pop() ?? "";
+    const k = `${v.video ? "v" : "i"}|${file || norm(`${a.titre ?? ""}${a.texte}`) || a.id}`;
     const g = groups.get(k);
     if (g) { g.variantes += a.variantes; if (a.jours > g.jours) Object.assign(g, { jours: a.jours, debut: a.debut }); if (a.active) g.active = true; continue; }
     groups.set(k, { ...a, langues: m?.langues ?? [], portee: m?.portee ?? a.portee, image: v.image, video: v.video });

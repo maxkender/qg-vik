@@ -8,8 +8,15 @@ type Msg = { role: "user" | "model"; text: string };
 const SUGGESTIONS = ["Comment structurer mon premier test ?", "Quels formats tester pour cette app ?", "Analyse mes résultats : quoi couper, quoi doubler ?", "Mon tracking est-il prêt pour lancer ?"];
 
 /** Le gras (**…**) dans les réponses du coach. */
-function rich(text: string): ReactNode[] {
+function bold(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith("**") && part.endsWith("**") ? <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong> : part));
+}
+/** Les titres (###), séparateurs (---) et le gras des réponses du coach. */
+function rich(text: string): ReactNode[] {
+  return text.split("\n").filter((l) => l.trim() !== "---").map((line, i) => {
+    const h = /^#{1,4}\s+(.*)$/.exec(line);
+    return h ? <span key={i} className="mt-1 block font-semibold">{bold(h[1])}</span> : <span key={i} className="block min-h-[0.6em]">{bold(line)}</span>;
+  });
 }
 
 /** Le coach Meta Ads : un agent qui guide la préparation des campagnes, avec les données du QG. */
@@ -56,7 +63,7 @@ export function Coach({ open, onClose, app, plan, seed }: { open: boolean; onClo
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={cn("max-w-[92%] rounded-xl px-3 py-2 text-[13px] leading-relaxed whitespace-pre-line", m.role === "user" ? "self-end bg-foreground text-background" : "self-start bg-card ring-1 ring-line")}>{m.role === "model" ? rich(m.text) : m.text}</div>
+          <div key={i} className={cn("max-w-[92%] rounded-xl px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap", m.role === "user" ? "self-end bg-foreground text-background" : "self-start bg-card ring-1 ring-line")}>{m.role === "model" ? rich(m.text) : m.text}</div>
         ))}
         {busy && <div className="self-start rounded-xl bg-card px-3 py-2 text-[13px] text-muted-foreground ring-1 ring-line">…</div>}
         <div ref={end} />
