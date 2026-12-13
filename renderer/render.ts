@@ -3,6 +3,7 @@
  * Les mêmes composants servent au serveur de rendu (server.ts).
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,8 +42,14 @@ async function localize(props: Record<string, unknown>) {
     const ext = path.extname(new URL(u).pathname) || "";
     const name = `f${i++}${ext}`;
     writeFileSync(path.join(dir, name), Buffer.from(await res.arrayBuffer()));
-    files.set(name, name);
-    map.set(u, `${base}/${name}`);
+    let served = name;
+    if (/\.(mp3|ogg|oga|wav|flac|m4a)$/i.test(ext)) {
+      // Musique : on coupe le silence du début et on ramène le volume au niveau des réseaux sociaux (-16 LUFS).
+      served = `f${i - 1}-norm.m4a`;
+      execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-loglevel", "error", "-y", "-i", path.join(dir, name), "-t", "40", "-af", "silenceremove=start_periods=1:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", path.join(dir, served)]);
+    }
+    files.set(served, served);
+    map.set(u, `${base}/${served}`);
   }
   const local = JSON.parse(JSON.stringify(props), (_k, v) => (typeof v === "string" && map.has(v) ? map.get(v) : v)) as Record<string, unknown>;
   return { props: local, close: () => { server.close(); rmSync(dir, { recursive: true, force: true }); } };

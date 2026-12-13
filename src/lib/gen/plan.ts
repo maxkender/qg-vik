@@ -42,6 +42,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   if (needsWord && words.length < n) throw new Error(`Plus que ${words.length} mot(s) jamais sortis en ${q.langue}.`);
   // Les accroches tournent : chacune revient le moins possible.
   const hookOrder = shuffle(hooks ?? []);
+  const sonOrder = shuffle(sons ?? []);
   const version = new Map<string, number>();
   for (const r of names ?? []) {
     const m = /^(.*)_v(\d+)$/.exec(r.nom as string);
@@ -53,7 +54,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     const hook = hookOrder.length ? hookOrder[i % hookOrder.length] : null;
     const word = words[i] ?? null;
     const pics = shuffle(tableaux ?? []).slice(0, nbTableaux).map((t) => t.id as string);
-    const son = sons?.length ? (pick(sons).id as string) : null;
+    const son = sonOrder.length ? (sonOrder[i % sonOrder.length].id as string) : null;
     const capture = captures?.length ? (pick(captures).id as string) : null;
     const base = `${code(q.app)}_${q.format}_${hook?.code ?? "x"}_${q.langue}`;
     const v = (version.get(base) ?? 0) + 1;
