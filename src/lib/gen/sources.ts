@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { callGemini } from "@/lib/assistant/gemini";
 import { gh, repoOf } from "@/lib/dev/scan";
 
 /**
@@ -39,8 +40,51 @@ async function aicSearch(theme: string, max: number): Promise<Found[]> {
     .map((a) => ({ source: `aic:${a.id}`, titre: a.title, artiste: a.artist_title, musee: "Art Institute of Chicago", lien: `https://www.artic.edu/artworks/${a.id}`, image: `https://www.artic.edu/iiif/2/${a.image_id}/full/1686,/0/default.jpg`, theme }));
 }
 
+/**
+ * Meta refuse la nudité et la violence, même dans la peinture classique : Gemini regarde chaque tableau.
+ * Renvoie null si la vérification n'a pas pu se faire (le tableau reste alors hors tirage).
+ */
+async function adSafe(buf: Buffer, mime: string): Promise<{ ok: boolean; raison: string } | null> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
+  const res = await callGemini(key, "generateContent", {
+    contents: [{ role: "user", parts: [
+      { text: "Ce tableau va servir de fond à une publicité Facebook / Instagram. Les règles de Meta refusent : toute nudité ou seins / fesses visibles (même en peinture classique), poses suggestives, violence, sang, armes pointées, mort. Réponds en JSON : {\"ok\": true|false, \"raison\": \"quelques mots\"}. ok = false au moindre doute." },
+      { inlineData: { mimeType: mime, data: buf.toString("base64") } },
+    ] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0 },
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
+  try {
+    const v = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "") as { ok?: unknown; raison?: unknown };
+    return { ok: v.ok === true, raison: String(v.raison ?? "") };
+  } catch {
+    return null;
+  }
+}
+
+/** Vérifie les tableaux déjà importés qui ne l'ont pas été : ceux refusés sont supprimés. */
+async function checkExisting(db: SupabaseClient) {
+  const { data } = await db.from("ads_assets").select("id, fichier, meta").contains("tags", ["tableau"]).is("meta->verifie", null).limit(40);
+  let retires = 0;
+  for (const a of data ?? []) {
+    const { data: blob } = await db.storage.from("creas").download(a.fichier as string);
+    if (!blob) continue;
+    const v = await adSafe(Buffer.from(await blob.arrayBuffer()), blob.type || "image/jpeg");
+    if (!v) continue;
+    if (!v.ok) {
+      await db.storage.from("creas").remove([a.fichier as string]);
+      await db.from("ads_assets").delete().eq("id", a.id);
+      retires++;
+    } else await db.from("ads_assets").update({ meta: { ...(a.meta as object), verifie: true } }).eq("id", a.id);
+  }
+  return retires;
+}
+
 /** Importe des tableaux CC0 par thèmes dans les assets communs (étiquette « tableau »). Ignore ceux déjà importés. */
 export async function importPaintings(db: SupabaseClient, opts: { themes?: string[]; parTheme?: number; who: string }) {
+  const retires = await checkExisting(db);
   const themes = opts.themes?.length ? opts.themes : THEMES;
   const per = Math.min(10, opts.parTheme ?? 4);
   // Le Met répond mal depuis certains serveurs : l'Art Institute complète ce qui manque.
@@ -51,6 +95,7 @@ export async function importPaintings(db: SupabaseClient, opts: { themes?: strin
   const { data: known } = await db.from("ads_assets").select("source").in("source", found.map((f) => f.source));
   const have = new Set((known ?? []).map((k) => k.source as string));
   let added = 0;
+  let refuses = 0;
   for (const f of found) {
     if (have.has(f.source)) continue;
     have.add(f.source);
@@ -59,14 +104,16 @@ export async function importPaintings(db: SupabaseClient, opts: { themes?: strin
     if (!res?.ok || !type.startsWith("image/")) continue;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 15_000_000) continue;
+    const safe = await adSafe(buf, type);
+    if (safe && !safe.ok) { refuses++; continue; }
     const id = crypto.randomUUID();
     const path = `assets/commun/tableaux/${id}.jpg`;
     const { error } = await db.storage.from("creas").upload(path, buf, { contentType: type });
     if (error) continue;
-    const { error: e2 } = await db.from("ads_assets").insert({ id, app_slug: null, type: "image", nom: [f.titre, f.artiste].filter(Boolean).join(" — ").slice(0, 160), fichier: path, taille: buf.length, tags: ["tableau", f.theme.replace(/\s+/g, "-")], formats: [], source: f.source, licence: "CC0 / domaine public", meta: { musee: f.musee, lien: f.lien, artiste: f.artiste, titre: f.titre, theme: f.theme }, created_by: opts.who });
+    const { error: e2 } = await db.from("ads_assets").insert({ id, app_slug: null, type: "image", nom: [f.titre, f.artiste].filter(Boolean).join(" — ").slice(0, 160), fichier: path, taille: buf.length, tags: ["tableau", f.theme.replace(/\s+/g, "-")], formats: [], source: f.source, licence: "CC0 / domaine public", meta: { musee: f.musee, lien: f.lien, artiste: f.artiste, titre: f.titre, theme: f.theme, ...(safe ? { verifie: true } : {}) }, created_by: opts.who });
     if (!e2) added++;
   }
-  return { trouves: found.length, ajoutes: added };
+  return { trouves: found.length, ajoutes: added, refuses: refuses + retires };
 }
 
 const PIECES = ["Gymnopedie Musopen", "Nocturne Chopin Musopen", "Clair de lune Musopen", "Traumerei Schumann Musopen", "Air Bach Musopen", "Moonlight Sonata Musopen", "Arabesque Debussy Musopen"];

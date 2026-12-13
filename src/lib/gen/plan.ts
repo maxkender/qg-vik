@@ -23,7 +23,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
-    db.from("ads_assets").select("id").eq("type", "image").contains("tags", ["tableau"]),
+    db.from("ads_assets").select("id").eq("type", "image").contains("tags", ["tableau"]).eq("meta->>verifie", "true"),
     db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),

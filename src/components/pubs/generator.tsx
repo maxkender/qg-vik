@@ -38,10 +38,10 @@ export function Generator({ slug }: { slug: string }) {
 
   async function run(action: string, extra: object = {}, label?: string) {
     setBusy(action);
-    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; creas?: unknown[] };
+    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; refuses?: number; creas?: unknown[] };
     setBusy(null);
     if (res.error) { toast.error(res.error); return null; }
-    if (label) toast(label.replace("{n}", String(res.ajoutes ?? res.creas?.length ?? 0)));
+    if (label) toast(label.replace("{n}", String(res.ajoutes ?? res.creas?.length ?? 0)) + (res.refuses ? ` · ${res.refuses} écartés (nudité ou violence)` : ""));
     void adsAssetsStore.load();
     void genCreasStore.load();
     return res;
