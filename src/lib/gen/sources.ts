@@ -27,11 +27,14 @@ async function metSearch(theme: string, max: number): Promise<Found[]> {
 }
 
 async function aicSearch(theme: string, max: number): Promise<Found[]> {
-  const q = new URLSearchParams({ q: theme, limit: String(max * 2), fields: "id,title,artist_title,image_id,is_public_domain,artwork_type_title" });
+  const q = new URLSearchParams({ q: theme, limit: "60", fields: "id,title,artist_title,image_id,is_public_domain,artwork_type_title,thumbnail" });
   q.set("query[term][is_public_domain]", "true");
-  const s = (await fetch(`https://api.artic.edu/api/v1/artworks/search?${q}`, { headers: UA, cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as { data?: { id: number; title: string; artist_title: string | null; image_id: string | null; is_public_domain: boolean; artwork_type_title?: string }[] };
+  const s = (await fetch(`https://api.artic.edu/api/v1/artworks/search?${q}`, { headers: UA, cache: "no-store" }).then((r) => r.json()).catch(() => ({}))) as { data?: { id: number; title: string; artist_title: string | null; image_id: string | null; is_public_domain: boolean; artwork_type_title?: string; thumbnail?: { width?: number; height?: number } | null }[] };
+  // Peintures seulement, les formats verticaux d'abord (moins de recadrage en 9:16).
+  const ratio = (a: { thumbnail?: { width?: number; height?: number } | null }) => (a.thumbnail?.height ?? 1) / (a.thumbnail?.width ?? 1);
   return (s.data ?? [])
-    .filter((a) => a.is_public_domain && a.image_id && /painting/i.test(a.artwork_type_title ?? "painting"))
+    .filter((a) => a.is_public_domain && a.image_id && /painting/i.test(a.artwork_type_title ?? ""))
+    .sort((a, b) => ratio(b) - ratio(a))
     .slice(0, max)
     .map((a) => ({ source: `aic:${a.id}`, titre: a.title, artiste: a.artist_title, musee: "Art Institute of Chicago", lien: `https://www.artic.edu/artworks/${a.id}`, image: `https://www.artic.edu/iiif/2/${a.image_id}/full/1686,/0/default.jpg`, theme }));
 }
@@ -40,7 +43,11 @@ async function aicSearch(theme: string, max: number): Promise<Found[]> {
 export async function importPaintings(db: SupabaseClient, opts: { themes?: string[]; parTheme?: number; who: string }) {
   const themes = opts.themes?.length ? opts.themes : THEMES;
   const per = Math.min(10, opts.parTheme ?? 4);
-  const found = (await Promise.all(themes.map(async (t) => [...(await metSearch(t, Math.ceil(per / 2))), ...(await aicSearch(t, Math.ceil(per / 2)))]))).flat();
+  // Le Met répond mal depuis certains serveurs : l'Art Institute complète ce qui manque.
+  const found = (await Promise.all(themes.map(async (t) => {
+    const met = await metSearch(t, Math.ceil(per / 2)).catch(() => []);
+    return [...met, ...(await aicSearch(t, per - met.length))];
+  }))).flat();
   const { data: known } = await db.from("ads_assets").select("source").in("source", found.map((f) => f.source));
   const have = new Set((known ?? []).map((k) => k.source as string));
   let added = 0;
