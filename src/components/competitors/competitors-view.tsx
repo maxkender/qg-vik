@@ -17,6 +17,8 @@ const compact = (n: number | null | undefined) => (n == null ? "–" : n >= 1e6 
 const usd = (n: number | null | undefined) => (n == null ? "–" : `${compact(n)} $`);
 const intensity = { fort: "bg-foreground text-background", moyen: "bg-muted text-foreground", faible: "border border-line text-muted-foreground" } as const;
 
+type Proposal = { store_id: string; nom: string; editeur: string; icone: string | null; note: number | null; avis: number; categorie: string | null };
+
 async function call<T>(body: unknown): Promise<T & { error?: string }> {
   return fetch("/api/concurrents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "Réseau indisponible." }));
 }
@@ -37,16 +39,35 @@ export function CompetitorsView({ appSlug }: { appSlug?: string }) {
   const open = rows.find((r) => r.id === openId);
   const target = filter || ours[0]?.slug || "general";
 
+  const [props, setProps] = useState<Proposal[] | null>(null);
   async function add(e: FormEvent) {
     e.preventDefault();
-    if (!query.trim()) return;
+    const q = query.trim();
+    if (!q) return;
+    // Un lien ou un identifiant App Store : directement. Un nom : on propose les apps qui le portent.
+    if (/id\d{6,}|^\d{6,}$/.test(q)) return void choose(q);
+    setBusy("proposer");
+    const r = await call<{ apps?: Proposal[] }>({ action: "proposer", query: q });
+    setBusy(null);
+    if (r.error) return void toast.error(r.error);
+    setProps(r.apps ?? []);
+  }
+  async function choose(storeQuery: string) {
+    setProps(null);
     setBusy("ajout");
-    const r = await call<{ id?: string }>({ action: "ajouter", query: query.trim(), app: target });
+    const r = await call<{ id?: string; page?: { id: string; name: string } | null }>({ action: "ajouter", query: storeQuery, app: target });
     setBusy(null);
     if (r.error) return void toast.error(r.error);
     setQuery("");
     void competitorsStore.load();
     if (r.id) setOpenId(r.id);
+    if (!r.page) return void toast("Analyse prête", { description: "Pas de page Facebook trouvée pour ses pubs." });
+    // Ses pubs vont directement dans la bibliothèque de pubs de l'app.
+    const t = toast.loading(`Import des pubs de ${r.page.name}…`);
+    const res = (await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "importer", page_id: r.page.id, page_name: r.page.name, app: target === "general" ? null : target }) }).then((x) => x.json()).catch(() => ({ error: "réseau" }))) as { ajoutees?: number; error?: string };
+    toast.dismiss(t);
+    if (res.error) return void toast.error(`Pubs : ${res.error}`);
+    toast(`${res.ajoutees ?? 0} pubs ajoutées à la bibliothèque`, { action: { label: "Voir", onClick: () => router.push(`/pubs?app=${target}&onglet=bibliotheque`) } });
   }
   async function discover() {
     if (!filter) return;
@@ -73,13 +94,35 @@ export function CompetitorsView({ appSlug }: { appSlug?: string }) {
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom d'une app ou lien App Store" aria-label="Concurrent à ajouter" className={cn(field, "h-9 w-full pl-8")} />
         </div>
         <button type="submit" disabled={Boolean(busy) || !query.trim()} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-foreground px-3 text-[13px] font-semibold text-background disabled:opacity-50">
-          {busy === "ajout" ? <RefreshCw className="size-3.5 animate-spin" aria-hidden /> : <Plus className="size-3.5" aria-hidden />} {busy === "ajout" ? "Analyse…" : "Analyser"}
+          {busy === "ajout" || busy === "proposer" ? <RefreshCw className="size-3.5 animate-spin" aria-hidden /> : <Plus className="size-3.5" aria-hidden />} {busy === "ajout" ? "Analyse…" : busy === "proposer" ? "Recherche…" : "Chercher"}
         </button>
       </form>
       {filter && (
         <button type="button" onClick={() => void discover()} disabled={Boolean(busy)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] font-medium hover:border-line-strong disabled:opacity-50">
           <RefreshCw className={cn("size-3.5", busy === "trouver" && "animate-spin")} aria-hidden /> {busy === "trouver" ? "Recherche des concurrents…" : "Trouver les concurrents"}
         </button>
+      )}
+      {props && (
+        <div className="flex w-full flex-col gap-1.5 rounded-xl border border-line bg-card p-2">
+          <div className="flex items-center px-1">
+            <span className="flex-1 text-[12px] font-medium text-muted-foreground">{props.length ? "Laquelle ?" : "Aucune app à ce nom."}</span>
+            <button type="button" onClick={() => setProps(null)} className="text-muted-foreground hover:text-foreground" aria-label="Fermer"><X className="size-3.5" /></button>
+          </div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {props.map((p) => (
+              <button key={p.store_id} type="button" onClick={() => void choose(p.store_id)} className="flex items-center gap-2.5 rounded-lg border border-line p-2 text-left hover:border-line-strong">
+                {/* eslint-disable-next-line @next/next/no-img-element -- icône App Store externe */}
+                {p.icone ? <img src={p.icone} alt="" className="size-10 shrink-0 rounded-[10px]" /> : <span className="size-10 shrink-0 rounded-[10px] bg-muted" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold">{p.nom}</span>
+                  <span className="block truncate text-[11.5px] text-muted-foreground">{[p.editeur, p.categorie].filter(Boolean).join(" · ")}</span>
+                  <span className="block font-mono text-[11px] text-muted-foreground">{p.note ? `${p.note.toFixed(1).replace(".", ",")}★ · ` : ""}{compact(p.avis)} notes</span>
+                </span>
+                <span className="rounded-md bg-foreground px-2 py-1 text-[12px] font-semibold text-background">Choisir</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

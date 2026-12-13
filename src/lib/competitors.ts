@@ -145,6 +145,15 @@ JSON attendu : {"resume","positionnement","monetisation":{"modele","essai","offr
   }
 }
 
+/** Les apps App Store qui portent un nom : pour choisir le bon concurrent avant de l'analyser. */
+export async function proposeApps(term: string) {
+  const [us, fr] = await Promise.all([searchStore(term, "us", 8).catch(() => []), searchStore(term, "fr", 8).catch(() => [])]);
+  const seen = new Set<number>();
+  return [...us, ...fr].filter((a) => !seen.has(a.trackId) && seen.add(a.trackId)).slice(0, 8).map((a) => ({
+    store_id: String(a.trackId), nom: a.trackName, editeur: a.sellerName, icone: a.artworkUrl100 ?? null, note: a.averageUserRating ?? null, avis: a.userRatingCount ?? 0, categorie: a.primaryGenreName ?? null,
+  }));
+}
+
 /** Ajoute un concurrent depuis un nom ou un lien App Store, puis l'analyse. */
 export async function addCompetitor(db: SupabaseClient, input: { query: string; app: string | null; who: string }) {
   const q = input.query.trim();
@@ -154,7 +163,9 @@ export async function addCompetitor(db: SupabaseClient, input: { query: string; 
   const { data, error } = await db.from("competitors").upsert({ app_slug: input.app ?? "general", name: hit.trackName, store_id: String(hit.trackId), store_url: hit.trackViewUrl, icon_url: hit.artworkUrl512 ?? hit.artworkUrl100 ?? null, created_by: input.who }, { onConflict: "app_slug,store_id" }).select("id").single();
   if (error) throw new Error(error.message);
   await analyseCompetitor(db, data.id);
-  return { id: data.id };
+  const { data: after } = await db.from("competitors").select("ads").eq("id", data.id).single();
+  const page = (after?.ads as { page?: { id: string; name: string } | null } | null)?.page ?? null;
+  return { id: data.id, page };
 }
 
 /** Trouve les concurrents connus d'une de nos apps : mots-clés, recherche App Store dans 3 pays, filtre sur le nombre de notes. */

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apifyReady, searchVisuals } from "@/lib/pubs/apify";
+import { guessLang } from "@/lib/pubs/lang";
 
 /**
  * Recherche libre dans la bibliothèque publicitaire de Meta (lecture seule), pour la veille créa.
@@ -123,7 +124,7 @@ export async function saveAd(db: SupabaseClient, ad: LibAd, opts: { statut: stri
   }
   const row = {
     id: ad.id, page_id: ad.page_id, page_name: ad.page_name, texte: ad.texte, titre: ad.titre, debut: ad.debut, fin: ad.fin, jours: ad.jours, active: ad.active,
-    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier, video_url: opts.video ?? null, statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
+    plateformes: ad.plateformes, langues: ad.langues, portee: ad.portee, variantes: ad.variantes, fichier, video_url: opts.video ?? null, logo: ad.logo ?? null, media: opts.video ? "video" : "image", langue: guessLang(`${ad.titre ?? ""} ${ad.texte}`, ad.langues) || null, source: "recherche", statut: opts.statut, app_slug: opts.app_slug, created_by: opts.who,
   };
   const { error } = await db.from("ads_veille").upsert(row);
   if (error) throw new Error(error.message);

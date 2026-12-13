@@ -59,7 +59,10 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
   const daily: Record<string, unknown>[] = [];
   const ads: Record<string, unknown>[] = [];
   const now = new Date().toISOString();
+  // Un compte sans accès ne bloque pas les autres : on note l'erreur et on continue.
+  const failed: string[] = [];
   for (const [account, app] of list) {
+   try {
     const insights = await pages<Insight>(`${GRAPH}/${account}/insights?${new URLSearchParams({
       level: "ad", time_increment: "1", limit: "500",
       fields: "ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,spend,impressions,clicks,account_currency,actions,action_values",
@@ -90,9 +93,15 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
         statut: a.effective_status ?? null, creative_id: a.creative?.id ?? null, miniature: a.creative?.image_url ?? a.creative?.thumbnail_url ?? null, titre: a.creative?.title ?? null, texte: a.creative?.body ?? null, updated_at: now,
       });
     }
+   } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const name = (apps ?? []).find((x) => x.key === app)?.name ?? account;
+    failed.push(/ads_management|ads_read|#200|permission/i.test(msg) ? `${name} : le jeton n'a pas accès à ce compte pub (donner l'accès « Voir les performances » à l'utilisateur système dans le Business Manager)` : `${name} : ${msg.slice(0, 140)}`);
+   }
   }
   await upsertChunks(db, "meta_spend_daily", spend, "date,campaign_id");
   await upsertChunks(db, "ads_ads", ads, "id");
   await upsertChunks(db, "ads_daily", daily, "date,ad_id");
+  if (failed.length) throw new Error(failed.join(" · "));
   return spend.length + daily.length + ads.length;
 }

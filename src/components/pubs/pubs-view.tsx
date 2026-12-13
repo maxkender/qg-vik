@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ImageOff, Languages, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { ImageOff, Languages, Plus, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { Assets } from "@/components/pubs/assets";
+import { Campaigns } from "@/components/pubs/campaigns";
+import { Coach } from "@/components/pubs/coach";
+import { Formats } from "@/components/pubs/formats";
 import { Library } from "@/components/pubs/library";
 import { Pilotage } from "@/components/pubs/pilotage";
 import { AppLogo } from "@/components/apps/shared";
@@ -16,14 +19,14 @@ import { adsAccountsStore, adsAdsStore, adsCreasStore, adsDailyStore, adsTestsSt
 import { eur, int, shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import type { AdsCrea, AdsDaily, AdsTest } from "@/lib/types";
+import type { AdsCrea, AdsDaily, AdsPlan, AdsTest } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["pilotage", "Pilotage"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["assets", "Assets"], ["tests", "Tests"]] as const;
+const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["formats", "Formats"], ["assets", "Assets"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -61,6 +64,7 @@ export function PubsView() {
   };
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7);
   const [syncing, setSyncing] = useState(false);
+  const [coach, setCoach] = useState<{ seed: { text: string; key: string } | null; plan: AdsPlan | null } | null>(null);
   const [ready, setReady] = useState<boolean | null>(null);
   const runs = useRows(syncRunsStore).filter((r) => r.source === "meta").sort((a, b) => b.started_at.localeCompare(a.started_at));
   const last = runs[0];
@@ -97,9 +101,10 @@ export function PubsView() {
           {PERIODS.map((d) => <option key={d} value={d}>{d} derniers jours</option>)}
         </select>
         <span className="hidden text-[12px] text-muted-foreground sm:inline">{last ? `Synchro ${since(last.finished_at ?? last.started_at)}` : ""}</span>
+        <button type="button" onClick={() => setCoach({ seed: null, plan: null })} className={btn}><Sparkles className="size-3.5 text-now" aria-hidden /> Coach</button>
         <button type="button" onClick={() => void sync()} disabled={syncing || ready === false} className={btn}><RefreshCw className={cn("size-3.5", syncing && "animate-spin")} aria-hidden /> Actualiser</button>
       </ViewHeader>
-      <nav className="mb-3 flex gap-1 px-4 md:px-6" aria-label="Onglets">
+      <nav className="mb-3 flex gap-1 overflow-x-auto px-4 md:px-6" aria-label="Onglets">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => go({ onglet: k })} className={cn("h-8 rounded-lg px-3 text-[13px] font-medium transition-colors duration-100", tab === k ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>{label}</button>
         ))}
@@ -108,12 +113,15 @@ export function PubsView() {
         {ready === false && (tab === "resultats" || tab === "pilotage") && <Connect />}
         {last && !last.ok && last.error && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-bad">Dernière synchro Meta : {last.error}</p>}
         {tab === "pilotage" && <Pilotage days={days} onOpen={(s) => go({ app: s, onglet: "resultats" })} />}
+        {slug && tab === "campagnes" && <Campaigns slug={slug} onCoach={(text, plan) => setCoach({ seed: { text, key: newId() }, plan })} />}
+        {tab === "formats" && <Formats />}
         {slug && tab === "resultats" && <Results slug={slug} days={days} />}
         {slug && tab === "creas" && <Creas slug={slug} days={days} />}
         {slug && tab === "tests" && <Tests slug={slug} />}
         {tab === "bibliotheque" && <Library slug={slug} />}
         {slug && tab === "assets" && <Assets slug={slug} />}
       </div>
+      <Coach open={coach !== null} onClose={() => setCoach(null)} app={slug} plan={coach?.plan ?? undefined} seed={coach?.seed ?? null} />
     </div>
   );
 }

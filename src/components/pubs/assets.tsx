@@ -5,6 +5,7 @@ import { Download, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { btn, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
+import { FormatSelect, useFormats } from "@/components/pubs/library";
 import { adsAssetsStore } from "@/lib/data";
 import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -24,6 +25,8 @@ export function Assets({ slug }: { slug: string }) {
   const [portee, setPortee] = useState<"app" | "commun">("app");
   const [type, setType] = useState<AdsAsset["type"] | "">("");
   const [tag, setTag] = useState("");
+  const [fmt, setFmt] = useState("");
+  const formats = useFormats();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(0);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -32,7 +35,7 @@ export function Assets({ slug }: { slug: string }) {
   const scope = all.filter((a) => (portee === "app" ? a.app_slug === slug : !a.app_slug));
   const tags = [...new Set(scope.flatMap((a) => a.tags))].sort();
   const list = scope
-    .filter((a) => (!type || a.type === type) && (!tag || a.tags.includes(tag)) && (!q.trim() || a.nom.toLowerCase().includes(q.trim().toLowerCase())))
+    .filter((a) => (!type || a.type === type) && (!tag || a.tags.includes(tag)) && (!fmt || (a.formats ?? []).includes(fmt)) && (!q.trim() || a.nom.toLowerCase().includes(q.trim().toLowerCase())))
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   useEffect(() => {
@@ -54,7 +57,7 @@ export function Assets({ slug }: { slug: string }) {
       const path = `assets/${portee === "app" ? slug : "commun"}/${id}-${file.name.replace(/[^\w.-]+/g, "_")}`;
       const { error } = await supabaseBrowser().storage.from(BUCKET).upload(path, file, { contentType: file.type });
       if (error) toast.error(`${file.name} : ${error.message}`);
-      else await adsAssetsStore.insert({ id, app_slug: portee === "app" ? slug : null, type: kind, nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: tag ? [tag] : [], created_by: me.short, created_at: new Date().toISOString() });
+      else await adsAssetsStore.insert({ id, app_slug: portee === "app" ? slug : null, type: kind, nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: tag ? [tag] : [], formats: fmt ? [fmt] : [], created_by: me.short, created_at: new Date().toISOString() });
       setBusy((n) => n - 1);
     }
   }
@@ -78,6 +81,11 @@ export function Assets({ slug }: { slug: string }) {
           <button type="button" className={chip(!type)} onClick={() => setType("")}>Tout</button>
           {(Object.keys(TYPES) as AdsAsset["type"][]).map((t) => <button key={t} type="button" className={chip(type === t)} onClick={() => setType(t)}>{TYPES[t]} <span className="font-mono opacity-70">{scope.filter((a) => a.type === t).length}</span></button>)}
         </div>
+        <select value={fmt} onChange={(e) => setFmt(e.target.value)} aria-label="Format" className={cn(field, "h-8 text-[12.5px]")}>
+          <option value="">Tous formats</option>
+          <optgroup label="Statiques">{formats.filter((f) => f.type === "statique").map((f) => <option key={f.id} value={f.id}>{f.nom} · {scope.filter((a) => (a.formats ?? []).includes(f.id)).length}</option>)}</optgroup>
+          <optgroup label="Vidéos">{formats.filter((f) => f.type === "video").map((f) => <option key={f.id} value={f.id}>{f.nom} · {scope.filter((a) => (a.formats ?? []).includes(f.id)).length}</option>)}</optgroup>
+        </select>
         <label className="relative min-w-[160px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher" aria-label="Chercher un asset" className={cn(field, "h-8 w-full pl-8")} />
@@ -111,6 +119,10 @@ export function Assets({ slug }: { slug: string }) {
                   {url && <a href={url} download={a.nom} className="text-muted-foreground hover:text-foreground" aria-label="Télécharger"><Download className="size-3.5" /></a>}
                   <button type="button" onClick={() => void remove(a)} className="text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad" aria-label="Supprimer"><Trash2 className="size-3.5" /></button>
                 </div>
+                <div className="flex flex-wrap gap-1">
+                  {(a.formats ?? []).map((f) => <button key={f} type="button" onClick={() => void adsAssetsStore.update(a.id, { formats: a.formats.filter((x) => x !== f) })} className="rounded bg-muted px-1.5 py-0.5 text-[10.5px] font-medium hover:line-through" title="Retirer">{formats.find((x) => x.id === f)?.nom ?? f}</button>)}
+                </div>
+                <FormatSelect value={null} formats={formats.filter((f) => !(a.formats ?? []).includes(f.id))} onChange={(v) => v && void adsAssetsStore.update(a.id, { formats: [...(a.formats ?? []), v] })} className="w-full" />
                 <input key={a.tags.join(",")} defaultValue={a.tags.join(", ")} onBlur={(e) => setTags(a, e.target.value)} aria-label="Tags" placeholder="tags" className="bg-transparent text-[11.5px] text-muted-foreground outline-none" />
                 <span className="font-mono text-[10.5px] text-faint">{size(a.taille)}</span>
               </div>

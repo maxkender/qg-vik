@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addCompetitor, analyseCompetitor, appllamaInfo, discoverCompetitors, storeData } from "@/lib/competitors";
+import { addCompetitor, proposeApps, analyseCompetitor, appllamaInfo, discoverCompetitors, storeData } from "@/lib/competitors";
 import { adlibReady, adlibStatus, refreshAds } from "@/lib/integrations/adlibrary";
 import { appllama, appllamaReady, appllamaScreens } from "@/lib/integrations/appllama";
 import { adminDb } from "@/lib/sync/admin";
@@ -40,6 +40,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { action?: string; query?: string; app?: string | null; id?: string; section?: string };
   const db = adminDb();
   try {
+    if (body.action === "proposer" && body.query?.trim()) return NextResponse.json({ apps: await proposeApps(body.query.trim()) });
     if (body.action === "ajouter" && body.query?.trim()) return NextResponse.json(await addCompetitor(db, { query: body.query, app: body.app || null, who: profile.short }));
     if (body.action === "analyser" && body.id) return NextResponse.json(await analyseCompetitor(db, body.id));
     if (body.action === "store" && body.id && /^\d{6,}$/.test(body.id)) return NextResponse.json(await storeData(body.id));

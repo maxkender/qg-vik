@@ -317,9 +317,15 @@ export type AdsCrea = { id: string; app_slug: string; titre: string; langue?: st
 export type AdsVeille = {
   id: string; page_id: string | null; page_name: string | null; texte: string | null; titre: string | null; debut: string | null; fin: string | null; jours: number | null; active: boolean | null;
   plateformes: string[] | null; langues: string[] | null; portee: number | null; variantes: number | null; fichier: string | null; video_url: string | null;
-  statut: "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
+  statut: "nouveau" | "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
+  logo?: string | null; format_id?: string | null; media?: "image" | "video" | null; langue?: string | null; source?: string;
+};
+export type AdsFormat = { id: string; type: "statique" | "video"; nom: string; description: string | null; exemples: string[]; sort_order: number; created_by: string | null; created_at: string };
+export type AdsPlan = {
+  id: string; app_slug: string; nom: string; objectif: "installs" | "essais" | "achats"; phase: "test" | "scale"; pays: string[]; budget_jour: number | null;
+  formats: string[]; creas: string[]; etapes: Record<string, boolean>; notes: string | null; statut: "brouillon" | "prete" | "lancee" | "terminee"; created_by: string | null; created_at: string; updated_at: string;
 };
 export type AdsConcurrent = { id: string; app_slug: string; nom: string; page_id: string; logo: string | null; likes: number | null; created_by: string | null; created_at: string };
 export type AdsSetup = { app_slug: string; cle: string; ok: boolean; note: string | null; updated_by: string | null; updated_at: string };
-export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "video" | "son"; nom: string; fichier: string; taille: number | null; tags: string[]; created_by: string | null; created_at: string };
+export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "video" | "son"; nom: string; fichier: string; taille: number | null; tags: string[]; formats: string[]; created_by: string | null; created_at: string };
 export type AdsTest = { id: string; app_slug: string; date: string; hypothese: string; resultat: string | null; decision: "garder" | "couper" | "doubler" | null; created_by: string | null; created_at: string };
