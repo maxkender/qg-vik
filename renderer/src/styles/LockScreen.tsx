@@ -50,12 +50,12 @@ export function LockScreen({ fond, anim, frames, date, heure, mot, definition }:
       <div
         style={{
           position: "absolute", top: 560 * k * top, left: 92 * k, width: 600 * k, padding: `${24 * k}px ${30 * k}px`, borderRadius: 34 * k,
-          background: "rgba(255,255,255,0.20)", backdropFilter: `blur(${24 * k}px)`, WebkitBackdropFilter: `blur(${24 * k}px)`, border: `${1.5 * k}px solid rgba(255,255,255,0.22)`,
+          background: "rgba(30,30,34,0.34)", backdropFilter: `blur(${30 * k}px) saturate(1.4)`, WebkitBackdropFilter: `blur(${30 * k}px) saturate(1.4)`, border: `${1.5 * k}px solid rgba(255,255,255,0.16)`,
           opacity: widgetIn, transform: `translateY(${(1 - widgetIn) * 14 * k}px)`,
         }}
       >
         <div style={{ ...ui, textShadow: "none", fontSize: 46 * k, fontWeight: 700, lineHeight: 1.1 }}>{mot}</div>
-        <div style={{ ...ui, textShadow: "none", fontSize: 30 * k, fontWeight: 500, lineHeight: 1.28, marginTop: 8 * k, opacity: 0.92 }}>{def}</div>
+        <div style={{ ...ui, textShadow: "none", fontSize: 32 * k, fontWeight: 500, lineHeight: 1.28, marginTop: 8 * k, opacity: 0.95 }}>{def}</div>
       </div>
       {/* Lampe, appareil photo et barre du bas */}
       {height > 1500 && (

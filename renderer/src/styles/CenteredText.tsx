@@ -21,7 +21,7 @@ export function CenteredText({ fond, anim, frames, texte }: { fond: Fond; anim: 
             opacity: appear, transform: `translateY(${(1 - appear) * 18 * k}px)`,
           }}
         >
-          {texte}
+          {texte.replace(/ (h|%|\?|!|:|;)(?=\s|$)/g, "\u00a0$1")}
         </p>
       </AbsoluteFill>
     </AbsoluteFill>
