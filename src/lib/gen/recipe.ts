@@ -1,0 +1,17 @@
+/**
+ * Recette d'une créa vidéo : une suite de plans, chacun avec un fond, un style visuel, des textes, une durée et une animation.
+ * Partagé entre le QG et le moteur de rendu (renderer/), sans dépendance.
+ */
+export const FPS = 30;
+export type Fond = { type: "image"; url: string } | { type: "video"; url: string } | { type: "couleur"; couleur: string };
+export type Style = "centered_text" | "lockscreen" | "image";
+export type Anim = "zoom_lent" | "fondu" | "aucune";
+export type Plan = { style: Style; fond: Fond; duree: number; anim: Anim; textes: Record<string, string> };
+export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; plans: Plan[] };
+export type Ratio = "9:16" | "1:1" | "4:5";
+export const SIZES: Record<Ratio, { width: number; height: number }> = { "9:16": { width: 1080, height: 1920 }, "1:1": { width: 1080, height: 1080 }, "4:5": { width: 1080, height: 1350 } };
+export const totalFrames = (p: RenderProps) => Math.max(1, Math.round(p.plans.reduce((s, x) => s + x.duree, 0) * FPS));
+
+/** La recette stockée dans ads_formats.recette : les plans à remplir par le tirage. */
+export type RecipePlan = { style: Style; fond: "tableau" | "capture" | "couleur"; duree: number; anim: Anim; textes?: Record<string, "accroche" | "mot" | "definition">; optionnel?: boolean };
+export type Recipe = { duree_max?: number; son?: "musique" | null; plans: RecipePlan[] };

@@ -5,7 +5,7 @@ import type { AppFaq, AppTodo, FeedbackItem, FeedbackTopic, MailDigestItem, Mail
 import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
 import type {
-  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, AdsPlan, AdsSetup, AdsTest, AdsVeille, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
+  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, GenCrea, GenHook, AdsPlan, AdsSetup, AdsTest, AdsVeille, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
   ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor,
 } from "@/lib/types";
 
@@ -48,6 +48,8 @@ export const adsCreasStore = new TableStore<AdsCrea>("ads_creas", "id");
 export const adsTestsStore = new TableStore<AdsTest>("ads_tests", "id");
 export const adsFormatsStore = new TableStore<AdsFormat>("ads_formats", "id");
 export const adsPlansStore = new TableStore<AdsPlan>("ads_plans", "id");
+export const genHooksStore = new TableStore<GenHook>("gen_hooks", "id");
+export const genCreasStore = new TableStore<GenCrea>("gen_creas", "id");
 export const adsConcurrentsStore = new TableStore<AdsConcurrent>("ads_concurrents", "id");
 export const adsSetupStore = new TableStore<AdsSetup>("ads_setup", "app_slug", (r) => `${r.app_slug}|${r.cle}`, "app_slug,cle");
 export const adsAssetsStore = new TableStore<AdsAsset>("ads_assets", "id");

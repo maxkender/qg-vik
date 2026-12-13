@@ -9,6 +9,7 @@ import { Assets } from "@/components/pubs/assets";
 import { Campaigns } from "@/components/pubs/campaigns";
 import { Coach } from "@/components/pubs/coach";
 import { Formats } from "@/components/pubs/formats";
+import { Generator } from "@/components/pubs/generator";
 import { Library } from "@/components/pubs/library";
 import { Pilotage } from "@/components/pubs/pilotage";
 import { AppLogo } from "@/components/apps/shared";
@@ -26,7 +27,7 @@ const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["formats", "Formats"], ["assets", "Assets"], ["tests", "Tests"]] as const;
+const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["generateur", "Générateur"], ["formats", "Formats"], ["assets", "Assets"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -115,6 +116,7 @@ export function PubsView() {
         {tab === "pilotage" && <Pilotage days={days} onOpen={(s) => go({ app: s, onglet: "resultats" })} />}
         {slug && tab === "campagnes" && <Campaigns slug={slug} onCoach={(text, plan) => setCoach({ seed: { text, key: newId() }, plan })} />}
         {tab === "formats" && <Formats />}
+        {slug && tab === "generateur" && <Generator slug={slug} />}
         {slug && tab === "resultats" && <Results slug={slug} days={days} />}
         {slug && tab === "creas" && <Creas slug={slug} days={days} />}
         {slug && tab === "tests" && <Tests slug={slug} />}

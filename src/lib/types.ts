@@ -320,12 +320,19 @@ export type AdsVeille = {
   statut: "nouveau" | "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
   logo?: string | null; format_id?: string | null; media?: "image" | "video" | null; langue?: string | null; source?: string;
 };
-export type AdsFormat = { id: string; type: "statique" | "video"; nom: string; description: string | null; exemples: string[]; sort_order: number; created_by: string | null; created_at: string };
+export type AdsFormat = { id: string; type: "statique" | "video"; nom: string; description: string | null; exemples: string[]; recette?: unknown; sort_order: number; created_by: string | null; created_at: string };
 export type AdsPlan = {
   id: string; app_slug: string; nom: string; objectif: "installs" | "essais" | "achats"; phase: "test" | "scale"; pays: string[]; budget_jour: number | null;
   formats: string[]; creas: string[]; etapes: Record<string, boolean>; notes: string | null; statut: "brouillon" | "prete" | "lancee" | "terminee"; created_by: string | null; created_at: string; updated_at: string;
 };
 export type AdsConcurrent = { id: string; app_slug: string; nom: string; page_id: string; logo: string | null; likes: number | null; created_by: string | null; created_at: string };
 export type AdsSetup = { app_slug: string; cle: string; ok: boolean; note: string | null; updated_by: string | null; updated_at: string };
-export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "video" | "son"; nom: string; fichier: string; taille: number | null; tags: string[]; formats: string[]; created_by: string | null; created_at: string };
+export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "video" | "son"; nom: string; fichier: string; taille: number | null; tags: string[]; formats: string[]; source?: string | null; licence?: string | null; meta?: Record<string, unknown> | null; created_by: string | null; created_at: string };
 export type AdsTest = { id: string; app_slug: string; date: string; hypothese: string; resultat: string | null; decision: "garder" | "couper" | "doubler" | null; created_by: string | null; created_at: string };
+
+export type GenHook = { id: string; app_slug: string; langue: string; code: string; texte: string; actif: boolean; created_by: string | null; created_at: string };
+export type GenCrea = {
+  id: string; app_slug: string; format_id: string; nom: string; langue: string; hook_id: string | null; hook_texte: string | null; mot: string | null; mot_def: string | null;
+  tableaux: string[]; musique: string | null; props: Record<string, unknown>; statut: "en_attente" | "rendu" | "gardee" | "jetee" | "erreur"; fichier: string | null; apercu: string | null;
+  asset_id: string | null; erreur: string | null; lot: string | null; created_by: string | null; created_at: string; updated_at: string;
+};
