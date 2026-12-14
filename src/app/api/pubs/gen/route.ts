@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     // Le rendu part tout seul sur GitHub ; s'il ne peut pas partir, les créas restent en attente.
     const render = () => launchRender(db, { who }).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (body.action === "preparer" && body.app && body.format && body.langue) {
-      const out = await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds });
+      const out = await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds, musique: body.musique || undefined });
       return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "commander" && body.id && body.ordre?.trim()) {

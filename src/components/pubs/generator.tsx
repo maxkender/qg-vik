@@ -28,12 +28,14 @@ export function Generator({ slug }: { slug: string }) {
   const [n, setN] = useState(5);
   const cats = useRows(adsImageCatsStore).filter((c) => c.usage !== "ads").sort((a, b) => a.sort_order - b.sort_order);
   const [fonds, setFonds] = useState("tableau");
+  const [sonCat, setSonCat] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
   const fmt = format || formats[0]?.id || "";
   const tableaux = assets.filter((a) => a.type === "image" && a.tags.includes("tableau")).length;
   const musiques = assets.filter((a) => a.type === "son" && a.source).length;
+  const sonCats = [...new Set(assets.filter((a) => a.type === "son").flatMap((a) => a.tags).filter((t) => !["musique", "musopen"].includes(t)))].sort();
   const langs = [...new Set(["fr", ...hooks.map((h) => h.langue)])];
   const actives = hooks.filter((h) => h.langue === langue && h.actif).length;
   const shown = creas.filter((c) => (vue === "valider" ? c.statut === "rendu" || c.statut === "en_attente" || c.statut === "erreur" : vue === "gardees" ? c.statut === "gardee" : true));
@@ -65,8 +67,14 @@ export function Generator({ slug }: { slug: string }) {
             {cats.map((c) => <option key={c.id} value={c.id}>Fonds : {c.nom}</option>)}
           </select>
         )}
+        {sonCats.length > 1 && (
+          <select value={sonCat} onChange={(e) => setSonCat(e.target.value)} aria-label="Musique" className={cn(field, "h-9")}>
+            <option value="">Musique : toutes</option>
+            {sonCats.map((t) => <option key={t} value={t}>Musique : {t}</option>)}
+          </select>
+        )}
         <div className="flex gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
-        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
+        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
         <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
         <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>

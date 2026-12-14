@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; langues?: string[]; ratio?: number; terms?: string; page_id?: string; pays?: string; actives?: boolean; ad?: LibAd; statut?: string; app?: string | null; image?: string | null; video?: string | null; page_name?: string; logo?: string | null };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; langues?: string[]; ratio?: number; terms?: string; page_id?: string; pays?: string; actives?: boolean; ad?: LibAd; statut?: string; app?: string | null; image?: string | null; video?: string | null; page_name?: string; logo?: string | null; nom?: string; categorie?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const { data: me } = await adminDb().from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
   try {
@@ -38,18 +38,25 @@ export async function POST(request: NextRequest) {
     if (body.action === "enregistrer") {
       return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?" }));
     }
-    if (body.action === "copier_video" && body.id && /^\d+$/.test(body.id)) {
+    if ((body.action === "copier_video" || body.action === "son") && body.id && /^\d+$/.test(body.id)) {
       // Copie la vidéo d'une pub de la veille dans le stockage du QG (les liens Meta expirent).
       const db = adminDb();
-      const { data: ad } = await db.from("ads_veille").select("id, video_url").eq("id", body.id).maybeSingle();
+      const { data: ad } = await db.from("ads_veille").select("id, video_url, page_name").eq("id", body.id).maybeSingle();
       if (!ad?.video_url || !/^https:\/\/[a-z0-9.-]+\.(fbcdn\.net|facebook\.com)\//.test(ad.video_url)) return NextResponse.json({ error: "Pas de vidéo." }, { status: 404 });
-      const res = await fetch(ad.video_url, { cache: "no-store" });
-      if (!res.ok) return NextResponse.json({ error: `Vidéo indisponible (${res.status}).` }, { status: 502 });
       const path = `veille/${ad.id}.mp4`;
-      await db.storage.from("creas").remove([path]);
-      const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "video/mp4" });
+      const { data: there } = await db.storage.from("creas").list("veille", { search: `${ad.id}.mp4` });
+      if (!there?.some((f) => f.name === `${ad.id}.mp4`)) {
+        const res = await fetch(ad.video_url, { cache: "no-store" });
+        if (!res.ok) return NextResponse.json({ error: `Vidéo plus disponible chez Meta (${res.status}) : réimporte ce concurrent.` }, { status: 502 });
+        const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "video/mp4" });
+        if (error) throw new Error(error.message);
+      }
+      if (body.action === "copier_video") return NextResponse.json({ path });
+      // Le son : la vidéo elle-même, lue comme une piste audio (le rendu en extrait et normalise le son).
+      const tag = (body.categorie ?? "").trim().toLowerCase().slice(0, 30) || "tendance";
+      const { error } = await db.from("ads_assets").insert({ app_slug: null, type: "son", nom: (body.nom ?? "").trim().slice(0, 80) || `Son · ${ad.page_name ?? ad.id}`, fichier: path, taille: null, tags: ["musique", tag], formats: [], source: `veille:${ad.id}`, licence: "À vérifier (son d'une pub)", meta: { veille: ad.id, page: ad.page_name }, created_by: me?.short ?? "?" });
       if (error) throw new Error(error.message);
-      return NextResponse.json({ path });
+      return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Action inconnue." }, { status: 400 });
   } catch (e) {

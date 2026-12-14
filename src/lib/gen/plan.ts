@@ -64,14 +64,14 @@ const weekdays = (langue: string, count: number) => Array.from({ length: count }
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
  */
-export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string }) {
+export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string }) {
   const n = Math.max(1, Math.min(50, q.n));
   const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableauxRaw }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
+    q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]) : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
@@ -86,7 +86,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const perCrea = Math.max(3, ...recipe.plans.map((p) => p.oeuvres ?? 0));
   if (needsHook && !hooks?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
   if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
-  if (recipe.son === "musique" && !sons?.length) throw new Error("Aucune musique dans les assets : importe-les d'abord.");
+  if (recipe.son === "musique" && !sons?.length) throw new Error(q.musique ? `Aucune musique dans la catégorie « ${q.musique} ».` : "Aucune musique dans les assets : importe-les d'abord.");
 
   const taken = new Set((used ?? []).map((u) => (u.mot as string | null)?.toLowerCase()).filter(Boolean));
   const words = needsWord ? shuffle((await loadWords(db, q.app, q.langue)).filter((w) => !taken.has(w.lemma.toLowerCase()))) : [];

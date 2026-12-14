@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Bookmark, ExternalLink, Play, Plus, RefreshCw, Repeat, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Bookmark, ExternalLink, Music, Play, Plus, RefreshCw, Repeat, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -128,6 +128,16 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     set(s, { statut: "recree" });
     toast("Créa ajoutée dans Créas");
   }
+  async function grabSound(s: AdsVeille) {
+    const nom = window.prompt("Nom du son", `Son · ${s.page_name ?? "pub"}`)?.trim();
+    if (!nom) return;
+    const categorie = window.prompt("Catégorie de musique (ex. classique, tendance, calme)", "tendance")?.trim().toLowerCase();
+    if (!categorie) return;
+    const t = toast.loading("Récupération du son…");
+    const r = await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "son", id: s.id, nom, categorie, app: slug || null }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }));
+    toast.dismiss(t);
+    if (r.error) toast.error(r.error); else toast.success(`« ${nom} » ajouté aux sons (${categorie})`);
+  }
   async function remove(s: AdsVeille) {
     if (s.fichier) await supabaseBrowser().storage.from("creas").remove([s.fichier]);
     void adsVeilleStore.remove(s.id);
@@ -214,6 +224,7 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
                   <select value={s.statut} aria-label="Statut" onChange={(e) => set(s, { statut: e.target.value as AdsVeille["statut"] })} className="h-7 min-w-0 flex-1 rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
                     {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]}</option>)}
                   </select>
+                  {s.media === "video" && s.video_url && <button type="button" onClick={() => void grabSound(s)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} title="Récupérer le son de cette pub" aria-label="Récupérer le son"><Music className="size-3" aria-hidden /></button>}
                   {s.statut !== "recree" && <button type="button" onClick={() => void recreate(s)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} title="Créer la créa dans Créas"><Sparkles className="size-3" aria-hidden /> Recréer</button>}
                 </div>
               </div>
