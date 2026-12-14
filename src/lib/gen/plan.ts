@@ -155,7 +155,8 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const recipe = fmt?.recette as Recipe | null;
   if (!recipe?.plans?.length) throw new Error("Ce format n'a pas encore de recette.");
   const needsHook = recipe.plans.some((p) => Object.values(p.textes ?? {}).includes("accroche"));
-  const needsWord = recipe.plans.some((p) => Object.values(p.textes ?? {}).some((v) => v === "mot" || v === "definition"));
+  // Un écran verrouillé qui fait défiler des œuvres prend leurs titres : pas de mot du jour.
+  const needsWord = recipe.plans.some((p) => !p.oeuvres && Object.values(p.textes ?? {}).some((v) => v === "mot" || v === "definition"));
   // Un montage sur une catégorie de photos en prend une dizaine ; les autres plans, une chacun.
   const nbTableaux = recipe.plans.reduce((n, p) => n + (p.fond === "tableau" ? (p.style === "montage" ? p.oeuvres ?? 10 : 1) : 0), 0);
   const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen" || (p.style === "montage" && p.fond !== "tableau"));
