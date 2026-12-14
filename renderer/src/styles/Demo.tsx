@@ -30,7 +30,7 @@ export function Demo({ video, debut, fond, frames, texte, points, start, beats, 
     <AbsoluteFill style={{ backgroundColor: "#111" }}>
       {fond && <Img src={fond} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: `blur(${40 * k}px) brightness(0.65)`, transform: "scale(1.15)" }} />}
       <Sequence durationInFrames={a}><Phone video={video} from={debut} frames={a} pulse={pulse} zoom={false} k={k} /></Sequence>
-      {full && <Sequence from={a} durationInFrames={b}><Detail video={video} at={debut + (a / FPS) * SPEED} frames={b} /></Sequence>}
+      {full && <Sequence from={a} durationInFrames={b}><Detail video={video} at={debut} frames={b} /></Sequence>}
       {full && <Sequence from={a + b} durationInFrames={c}><Phone video={video} from={debut + ((a + b) / FPS) * SPEED} frames={c} pulse={pulse} zoom k={k} /></Sequence>}
       {line && <SafeText k={k} position="haut" opacity={appear}><InstaText texte={line} size={textSize(line, k, reglage?.taille)} variante={reglage?.style ?? "boite"} /></SafeText>}
     </AbsoluteFill>
@@ -63,7 +63,7 @@ function Detail({ video, at, frames }: { video: string; at: number; frames: numb
   // Dans l'app, le tableau occupe le haut de l'écran du cours : on cadre dessus, puis on s'approche.
   return (
     <AbsoluteFill style={{ overflow: "hidden", opacity: appear, backgroundColor: "#000" }}>
-      <OffthreadVideo src={video} startFrom={Math.round(Math.max(0, at - 1.2) * FPS)} playbackRate={0.04} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${2.7 + p * 1.1}) translate(${p * 4}%, ${3 - p * 2}%)`, transformOrigin: "50% 36%" }} />
+      <OffthreadVideo src={video} startFrom={Math.round(at * FPS)} playbackRate={0.04} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${2.3 + p * 0.9}) translate(${p * 3}%, ${-p * 1.5}%)`, transformOrigin: "50% 24%" }} />
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.45) 100%)" }} />
     </AbsoluteFill>
   );
