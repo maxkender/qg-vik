@@ -115,9 +115,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ url: data.signedUrl });
     }
     if (body.action === "fini") {
-      const clips = (body.clips ?? []).filter((c) => job.langues.includes(c.langue)).slice(0, 40);
+      const clips = (body.clips ?? []).filter((c) => job.langues.includes(c.langue)).slice(0, 120);
       const rows = clips.map((c) => ({
-        app_slug: "artura", type: "video", nom: `Artura · ${c.n === 2 ? "fil" : "cours"} · ${c.langue}`, fichier: clipPath(job.id, c.langue, c.n), taille: null,
+        app_slug: "artura", type: "video", nom: `Artura · ${c.n === 2 ? "fil" : `cours ${c.n === 1 ? 1 : c.n - 1}`} · ${c.langue}`, fichier: clipPath(job.id, c.langue, c.n), taille: null,
         tags: ["enregistrement", c.langue, ...(c.n === 2 ? ["fil"] : [])], formats: ["9:16"], source: `simulateur:${job.id}:${c.langue}:${c.n}`, licence: "Notre app", meta: { job: job.id, langue: c.langue, secondes: c.secondes ?? null }, created_by: job.created_by,
       }));
       if (rows.length) { const { error } = await db.from("ads_assets").insert(rows); if (error) throw new Error(error.message); }

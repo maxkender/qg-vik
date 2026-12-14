@@ -4,7 +4,7 @@ import { ENDPOINT, MODEL } from "@/lib/assistant/gemini";
 
 /** Un passage d'une vidéo de l'app : ce qu'on y voit, et si le tableau remplit l'écran. */
 export type Moment = { debut: number; fin: number; quoi: string; immersif: boolean };
-export type Candidat = Moment & { src: string };
+export type Candidat = Moment & { src: string; fil?: boolean };
 
 const FILES = "https://generativelanguage.googleapis.com";
 

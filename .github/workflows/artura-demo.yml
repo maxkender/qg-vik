@@ -18,7 +18,7 @@ concurrency:
 jobs:
   record:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 150
     env:
       JOB: ${{ inputs.job }}
       QG: ${{ inputs.qg }}
@@ -73,18 +73,25 @@ jobs:
           maestro --device "$DEVICE" test .github/maestro/artura-permissions.yaml || true
           xcrun simctl terminate "$DEVICE" $B
           mkdir -p clips; CLIPS="[]"; ERR=""
-          # Deux parcours par langue : n=1 le cours (touche « Découvrir l'histoire »), n=2 le fil qui défile.
+          # Par langue : n=2 le fil qui défile ; n=1, 3, 4… un cours chaque fois sur une œuvre différente
+          # (on descend dans le fil de k œuvres avant de toucher « Découvrir l'histoire »).
+          NL=$(echo $LANGUES | wc -w); COURS=$(( NL <= 2 ? 8 : NL <= 4 ? 4 : 2 ))
+          mkdir -p flows
           for L in $LANGUES; do
             LOC=$(echo "$L" | tr '-' '_'); case "$LOC" in *_*) ;; *) LOC="${LOC}_$(echo "$L" | tr a-z A-Z)";; esac
             [ "$L" = "en" ] && LOC=en_US
-            for N in 1 2; do
-              if [ $N = 1 ]; then FLOW=artura-cours; MARK="74%"; else FLOW=artura-fil; MARK="80%"; fi
+            for N in $(seq 1 $((COURS + 1))); do
+              if [ $N = 2 ]; then FLOW=.github/maestro/artura-fil.yaml; MARK="80%"
+              else
+                K=$(( N == 1 ? 0 : N - 2 )); FLOW="flows/cours-$K.yaml"; MARK="74%"
+                python3 .github/maestro/cours.py "$K" > "$FLOW"
+              fi
               V="clips/$L-$N.mp4"
               xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "$V" & REC=$!
               sleep 1.5
               T0=$(python3 -c 'import time; print(int(time.time() * 1000))')
               xcrun simctl launch "$DEVICE" $B $ARGS -AppleLanguages "($L)" -AppleLocale "$LOC" >/dev/null
-              maestro --device "$DEVICE" test --debug-output "dbg/$L-$N" ".github/maestro/$FLOW.yaml"; OK=$?
+              maestro --device "$DEVICE" test --debug-output "dbg/$L-$N" "$FLOW"; OK=$?
               # L'instant du premier geste utile (journal de Maestro) : la vidéo commence 1 s avant.
               TAP=$(find "dbg/$L-$N" -name 'commands-*.json' -exec cat {} + 2>/dev/null | jq -s --arg m "$MARK" '[.[][] | select((.command | tostring) | contains($m))][0].metadata.timestamp // empty' 2>/dev/null)
               OFF=$(python3 -c "import sys; t='$TAP'; print(max(0.0, (int(t) - $T0) / 1000 - 1.0) if t else 0)")

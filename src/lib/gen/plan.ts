@@ -233,11 +233,18 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   if (recipe.plans.some((p) => p.fond === "enregistrement")) {
     const { data: recs } = await db.from("ads_assets").select("id, fichier, tags, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["enregistrement"]).order("created_at", { ascending: false }).limit(60);
     const lang = (r: { tags: unknown }, exact: boolean) => (r.tags as string[]).some((t) => (exact ? t === c.langue : t.slice(0, 2) === c.langue.slice(0, 2)));
-    const find = (fil: boolean) => { const l = (recs ?? []).filter((r) => (r.tags as string[]).includes("fil") === fil); return l.find((r) => lang(r, true)) ?? l.find((r) => lang(r, false)); };
-    const [rec, recFil] = [find(false), find(true)];
+    // Tous les enregistrements de la langue (plusieurs cours, chacun sur une œuvre différente, et le fil).
+    const all = (recs ?? []).filter((r) => lang(r, true));
+    const mine = all.length ? all : (recs ?? []).filter((r) => lang(r, false));
+    const cours = mine.filter((r) => !(r.tags as string[]).includes("fil"));
+    const fils = mine.filter((r) => (r.tags as string[]).includes("fil"));
+    const want = (c.props as { moment?: { src: string } } | null)?.moment?.src;
+    const byId = (src: string | undefined) => mine.find((r) => `rec:${r.id}` === src);
+    const rec = (want && byId(want) && !(byId(want)!.tags as string[]).includes("fil") ? byId(want) : null) ?? cours[Math.floor(seed(c.id, 17) * cours.length)];
+    const recFil = (want && byId(want) && (byId(want)!.tags as string[]).includes("fil") ? byId(want) : null) ?? fils[0];
     if (rec) clip = (await db.storage.from("creas").createSignedUrl(rec.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
     if (recFil) clipFil = (await db.storage.from("creas").createSignedUrl(recFil.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
-    for (const [src, r] of [["cours", rec], ["fil", recFil]] as const) for (const m of (r?.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src });
+    for (const r of mine) for (const m of (r.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `rec:${r.id}`, fil: (r.tags as string[]).includes("fil") });
   }
   // Démos filmées à la main (déposées dans le Générateur) : une créa sur deux en prend un passage.
   let filmee: { url: string; secondes: number | null } | null = null;
@@ -263,9 +270,8 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     if (moment) await db.from("gen_creas").update({ props: { ...(c.props ?? {}), moment } }).eq("id", c.id);
   }
   if (moment?.src.startsWith("filmee:") && !filmee) moment = null;
-  if (moment?.src === "fil" && !clipFil) moment = null;
-  if (moment?.src === "cours" && !clip) moment = null;
-  if (moment && !moment.src.startsWith("filmee:")) { if (moment.src === "fil") clip = clipFil; clipFil = null; }
+  if (moment?.src.startsWith("rec:") && !candidats.some((k) => k.src === moment!.src)) moment = null;
+  if (moment && !moment.src.startsWith("filmee:")) { if (moment.fil) clip = clipFil; clipFil = null; }
   const auto = moment ? (moment.src.startsWith("filmee:") ? "filmee" : moment.immersif ? "plein" : (["plein", "main"] as const)[Math.floor(seed(c.id) * 2)]) : filmee && seed(c.id, 5) < 0.5 ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
   const variante = cpd.demo && DEMOS.includes(cpd.demo) && (cpd.demo !== "filmee" || filmee) ? cpd.demo : auto;
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
