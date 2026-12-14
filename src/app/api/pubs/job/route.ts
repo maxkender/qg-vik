@@ -16,31 +16,35 @@ export async function POST(request: NextRequest) {
     if (job.kind === "rendu") {
       const faits = job.resultat?.faits ?? [];
       if (body.action === "suivante") {
-        // Un rendu peut d'abord prendre les sons des concurrents et les répartir sur toutes les créas en cours.
-        const r = (job.resultat ?? {}) as { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; importer?: boolean; importer_fait?: boolean };
-        // Lancer des vidéos Veo demandées avec le travail (elles arrivent ensuite dans Photos, à valider).
+        // Préparatifs demandés avec le travail, une étape par demande (chacune a ses 5 min) ; le rendu commence ensuite.
+        type Prep = { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[] };
+        const r = (job.resultat ?? {}) as Prep;
+        const save = async (extra: Record<string, unknown>) => { job.resultat = { ...job.resultat, ...extra } as typeof job.resultat; await touch({ resultat: job.resultat }); };
+        const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        // 1. Vidéos Veo (elles arrivent ensuite dans Photos, à valider).
         if (r.veo?.length && !r.veo_fait) {
-          await touch({ resultat: { ...job.resultat, veo_fait: true } });
-          job.resultat = { ...job.resultat, veo_fait: true } as typeof job.resultat;
+          await save({ veo_fait: true });
           const veo = await import("@/lib/pubs/veo");
           const errs: string[] = [];
-          for (const v of r.veo.slice(0, 12)) await veo.startVideos(db, { categorie: v.categorie, prompt: v.prompt.slice(0, 1200), n: 1, app_slug: null, who: job.created_by ?? "?" }).catch((e) => errs.push(e instanceof Error ? e.message : String(e)));
-          if (errs.length) { job.resultat = { ...job.resultat, veo_erreur: errs[0].slice(0, 300) } as typeof job.resultat; await touch({ resultat: job.resultat }); }
+          for (const v of r.veo.slice(0, 12)) await veo.startVideos(db, { categorie: v.categorie, prompt: v.prompt.slice(0, 1200), n: 1, app_slug: null, who: job.created_by ?? "?" }).catch((e) => errs.push(msg(e)));
+          if (errs.length) await save({ veo_erreur: errs[0] });
+          return NextResponse.json({ sauter: true });
         }
-        // Importer les concurrents encore vides (Apify peut être long : une étape à elle seule, au passage suivant).
-        if (r.importer && !r.importer_fait && r.sons_fait) {
-          job.resultat = { ...job.resultat, importer_fait: true } as typeof job.resultat;
-          await touch({ resultat: job.resultat });
-          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, appliquer: false }).then((o) => ({ import_bilan: o }), (e) => ({ import_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
-          job.resultat = { ...job.resultat, ...out } as typeof job.resultat;
-          await touch({ resultat: job.resultat });
+        // 2. Réimport d'un concurrent (liens vidéo neufs : ceux de Meta expirent), un par demande.
+        const reste = (r.rafraichir ?? []).filter((p) => !(r.rafraichis ?? []).includes(p));
+        if (reste.length) {
+          await save({ rafraichis: [...(r.rafraichis ?? []), reste[0]] });
+          const { data: c } = await db.from("ads_concurrents").select("nom, page_id, app_slug").eq("page_id", reste[0]).maybeSingle();
+          const { importAds } = await import("@/lib/pubs/importer");
+          await importAds(db, { page_id: reste[0], page_name: c?.nom ?? "", app_slug: c?.app_slug ?? null, who: job.created_by ?? "?" }).catch(async (e) => save({ [`import_${reste[0]}`]: msg(e) }));
+          return NextResponse.json({ sauter: true });
         }
+        // 3. Sons des concurrents, répartis sur toutes les créas en cours.
         if (r.sons && !r.sons_fait) {
-          await touch({ resultat: { ...job.resultat, sons_fait: true } });
-          job.resultat = { ...job.resultat, sons_fait: true } as typeof job.resultat;
-          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
-          job.resultat = { ...job.resultat, ...out } as typeof job.resultat;
-          await touch({ resultat: job.resultat });
+          await save({ sons_fait: true });
+          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: msg(e) }));
+          await save(out);
+          return NextResponse.json({ sauter: true });
         }
         // La plus ancienne créa en attente de la semaine, pas encore tentée par ce travail.
         const { data: rows } = await db.from("gen_creas").select("id, nom").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
