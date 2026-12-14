@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Film, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -49,6 +49,8 @@ export function Generator({ slug }: { slug: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
+  const [showDemos, setShowDemos] = useState(false);
+  const demos = assets.filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee"));
   const fmt = format || formats[0]?.id || "";
   const tableaux = assets.filter((a) => a.type === "image" && a.tags.includes("tableau")).length;
   const musiques = assets.filter((a) => a.type === "son" && a.source).length;
@@ -101,10 +103,12 @@ export function Generator({ slug }: { slug: string }) {
         <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
         <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>
         <button type="button" disabled={busy !== null} title="Prend les sons des pubs vidéo des concurrents, les met sur toutes les créas en cours et relance le rendu" onClick={() => void run("sons_concurrents", {}, "Sons des concurrents sur {n} créas")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "sons_concurrents" && "animate-spin")} aria-hidden /> {busy === "sons_concurrents" ? "Récupération des sons…" : "Sons des concurrents"}</button>
+        <button type="button" onClick={() => setShowDemos((v) => !v)} title="Tes vidéos de l'app filmée à la main : le montage en prend un passage" className={cn(btn, "h-8 text-[12.5px]")}><Film className="size-3.5" aria-hidden /> Démos filmées <span className="font-mono">{demos.length}</span></button>
         <button type="button" onClick={() => setShowHooks((v) => !v)} className={cn(btn, "h-8 text-[12.5px]")}>Accroches <span className="font-mono">{actives}</span><ChevronDown className={cn("size-3.5 transition-transform", showHooks && "rotate-180")} aria-hidden /></button>
       </div>
 
       {showHooks && <Hooks slug={slug} langue={langue} all={hooks} />}
+      {showDemos && <DemosFilmees slug={slug} demos={demos} />}
 
       <div className="flex gap-1">
         {([["valider", "À valider"], ["gardees", "Gardées"], ["toutes", "Toutes"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(vue === k)} onClick={() => setVue(k)}>{l} <span className="font-mono opacity-60">{k === "valider" ? creas.filter((c) => c.statut !== "gardee").length : k === "gardees" ? creas.filter((c) => c.statut === "gardee").length : creas.length}</span></button>)}
@@ -183,7 +187,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
 
 type Art = { slug: string; titre: string; artiste?: string; image: string };
 type Reglage = { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" };
-const DEMOS = [["plein", "Écran plein"], ["main", "En main"], ["coupes", "Coupes"], ["zoom", "Zoom tableau"]] as const;
+const DEMOS = [["plein", "Écran plein"], ["main", "En main"], ["coupes", "Coupes"], ["zoom", "Zoom tableau"], ["filmee", "Filmée"]] as const;
 const STYLES_TEXTE = [["boite", "Boîte noire"], ["classique", "Blanc"], ["boite_blanche", "Boîte blanche"], ["contour", "Contour"]] as const;
 
 /** Édition à la main : accroche, musique, texte, œuvres et durées. Enregistrer relance le rendu. */
@@ -409,6 +413,54 @@ function Hooks({ slug, langue, all }: { slug: string; langue: string; all: GenHo
               <span className="flex-1">{v}</span>
               <button type="button" onClick={() => { add(v); setVariantes((l) => l?.filter((x) => x !== v) ?? null); }} className={cn(btn, "h-7 px-2 text-[12px]")}><Plus className="size-3" aria-hidden /> Garder</button>
             </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Démos filmées à la main (l'app dans un vrai téléphone) : on les dépose entières, le montage en prend un passage. */
+function DemosFilmees({ slug, demos }: { slug: string; demos: AdsAsset[] }) {
+  const me = useMe();
+  const [busy, setBusy] = useState(0);
+  const urls = useSigned(demos.map((d) => d.fichier));
+  async function upload(files: FileList | null) {
+    for (const file of Array.from(files ?? []).filter((f) => f.type.startsWith("video/"))) {
+      if (file.size > 300 * 1024 * 1024) { toast.error(`${file.name} : plus de 300 Mo, exporte-la plus légère.`); continue; }
+      setBusy((n) => n + 1);
+      // Durée lue dans le navigateur : le montage choisit un passage qui tient dedans.
+      const secondes = await new Promise<number | null>((ok) => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { ok(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null); URL.revokeObjectURL(v.src); }; v.onerror = () => ok(null); v.src = URL.createObjectURL(file); });
+      const id = newId();
+      const ext = (file.name.split(".").pop() ?? "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+      const path = `assets/${slug}/demos/${id}.${ext}`;
+      const { error } = await supabaseBrowser().storage.from("creas").upload(path, file, { contentType: file.type });
+      if (error) toast.error(`${file.name} : ${error.message}`);
+      else await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: "filmee", licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
+      setBusy((n) => n - 1);
+    }
+  }
+  async function remove(d: AdsAsset) {
+    await supabaseBrowser().storage.from("creas").remove([d.fichier]);
+    void adsAssetsStore.remove(d.id);
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
+      <div className="flex items-center gap-2">
+        <label className={cn(btn, "h-8 cursor-pointer text-[12.5px]")}>
+          <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi (${busy})…` : "Déposer des vidéos"}
+          <input type="file" accept="video/*" multiple className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+        </label>
+        <span className="text-[12px] text-muted-foreground">Entières, sans couper : chaque créa en prend un passage différent.</span>
+      </div>
+      {demos.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {demos.map((d) => (
+            <figure key={d.id} className="group relative w-24 overflow-hidden rounded-lg border border-line bg-muted">
+              {urls[d.fichier] ? <video src={urls[d.fichier]} muted loop playsInline autoPlay className="aspect-[9/16] w-full object-cover" /> : <div className="aspect-[9/16]" />}
+              {typeof (d.meta as { secondes?: number } | null)?.secondes === "number" && <span className="absolute bottom-1 left-1 rounded bg-foreground/80 px-1 font-mono text-[10px] text-background">{Math.round((d.meta as { secondes: number }).secondes)} s</span>}
+              <button type="button" onClick={() => void remove(d)} aria-label="Retirer" className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-md bg-card/90 text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad"><Trash2 className="size-3" /></button>
+            </figure>
           ))}
         </div>
       )}

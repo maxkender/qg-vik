@@ -3,7 +3,7 @@ import { FPS, type TexteStyle } from "../../../src/lib/gen/recipe";
 import { InstaText, SafeText, textSize } from "./insta";
 
 const SPEED = 1.3;
-type Variante = "plein" | "main" | "coupes" | "zoom";
+type Variante = "plein" | "main" | "coupes" | "zoom" | "filmee";
 
 /** Un léger tremblé de main : quelques sinusoïdes lentes, jamais deux fois le même (graine). */
 const sway = (f: number, s: number, amp: number) => amp * (Math.sin(f / 23 + s) * 0.6 + Math.sin(f / 9.7 + s * 2.1) * 0.25 + Math.sin(f / 4.3 + s * 3.3) * 0.15);
@@ -13,9 +13,10 @@ const sway = (f: number, s: number, amp: number) => amp * (Math.sin(f / 23 + s) 
  * - plein : l'écran en plein cadre, comme une capture filmée à la main ;
  * - main : l'iPhone tenu à la main devant le tableau flouté ;
  * - coupes : trois moments coupés sur la musique (le fil, le cours, le détail) ;
- * - zoom : l'iPhone, le tableau plein écran, puis on plonge dans le cours.
+ * - zoom : l'iPhone, le tableau plein écran, puis on plonge dans le cours ;
+ * - filmee : une de nos vraies vidéos de l'app filmée à la main, prise à un endroit différent pour chaque créa.
  */
-export function Demo({ video, fil, variante = "zoom", debut, fond, frames, texte, points, start, beats, reglage }: { video: string; fil?: string | null; variante?: Variante; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
+export function Demo({ video, fil, filmee, filmeeDebut = 0, variante = "zoom", debut, fond, frames, texte, points, start, beats, reglage }: { video: string; fil?: string | null; filmee?: string; filmeeDebut?: number; variante?: Variante; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
   const f = useCurrentFrame();
   const { width } = useVideoConfig();
   const k = width / 1080;
@@ -43,6 +44,7 @@ export function Demo({ video, fil, variante = "zoom", debut, fond, frames, texte
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#111" }}>
+      {variante === "filmee" && filmee && <Filmee video={filmee} from={filmeeDebut} frames={frames} />}
       {variante === "plein" && <Plein video={src} from={from0} frames={frames} k={k} pulse={pulse} />}
       {variante === "main" && <>{bg}<Phone video={src} from={from0} frames={frames} pulse={pulse} zoom={false} k={k} hand /></>}
       {variante === "coupes" && (
@@ -106,6 +108,17 @@ function Detail({ video, at, frames }: { video: string; at: number; frames: numb
     <AbsoluteFill style={{ overflow: "hidden", opacity: appear, backgroundColor: "#000" }}>
       <OffthreadVideo src={video} startFrom={Math.round(at * FPS)} playbackRate={0.04} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${2.3 + p * 0.9}) translate(${p * 3}%, ${-p * 1.5}%)`, transformOrigin: "50% 24%" }} />
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.45) 100%)" }} />
+    </AbsoluteFill>
+  );
+}
+
+/** Démo filmée à la main : déjà vraie, on la laisse telle quelle, à peine resserrée pour remplir le cadre vertical. */
+function Filmee({ video, from, frames }: { video: string; from: number; frames: number }) {
+  const f = useCurrentFrame();
+  const z = interpolate(f, [0, frames], [1.0, 1.05], { extrapolateRight: "clamp" });
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${z})` }} />
     </AbsoluteFill>
   );
 }

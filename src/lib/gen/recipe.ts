@@ -14,7 +14,8 @@ export type Plan = {
   oeuvres?: Oeuvre[]; jours?: string[]; app?: { nom: string; icone: string | null; widget: string };
   /** Démo : la vidéo de l'app (enregistrée sur le simulateur), et où commencer dedans (s). */
   video?: string; debut?: number;
-  /** Démo : le fil de l'app filmé (tableaux qui défilent) et la mise en scène tirée pour cette créa. */ fil?: string | null; variante?: "plein" | "main" | "coupes" | "zoom";
+  /** Démo : le fil de l'app filmé (tableaux qui défilent) et la mise en scène tirée pour cette créa. */ fil?: string | null; variante?: "plein" | "main" | "coupes" | "zoom" | "filmee";
+  /** Démo filmée à la main (vraie vidéo, montée telle quelle) et l'endroit où on y entre (s). */ filmee?: string; filmee_debut?: number;
   /** Montage : « nb » = noir et blanc, grain, vignette ; les photos montent sur les temps forts. */ look?: "nb";
   /** Légende dans une bulle blanche plutôt qu'en blanc sur l'image. */ bulle?: boolean; position?: "haut" | "centre" | "bas";
   /** Tweet : pseudo et avatar. */ pseudo?: string; icone?: string | null;

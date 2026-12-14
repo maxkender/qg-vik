@@ -82,7 +82,7 @@ const POINTS: Record<string, Record<string, string[]>> = {
 /** Un nombre stable tiré de l'id d'une créa : le même rendu à chaque fois, mais des créas toutes différentes. */
 const seed = (id: string, salt = 0) => { let h = 2166136261 ^ salt; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 const pickN = <T,>(arr: T[], n: number, id: string) => arr.map((x, i) => [seed(id, i + 7), x] as const).sort((a, b) => a[0] - b[0]).slice(0, n).map((p) => p[1]);
-const DEMOS = ["plein", "main", "coupes", "zoom"] as const;
+const DEMOS = ["plein", "main", "coupes", "zoom", "filmee"] as const;
 /** Les moments forts du cours filmé (s) : le titre et le tableau, le texte, le détail encadré, le détail cerclé. */
 const MOMENTS = [0.6, 1.9, 3.8, 5.8];
 /** Le temps qu'il faut pour lire un texte à l'écran (s) : ~3,3 mots par seconde, plus le temps de le repérer. */
@@ -235,9 +235,20 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     if (rec) clip = (await db.storage.from("creas").createSignedUrl(rec.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
     if (recFil) clipFil = (await db.storage.from("creas").createSignedUrl(recFil.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
   }
+  // Démos filmées à la main (déposées dans le Générateur) : une créa sur deux en prend un passage.
+  let filmee: { url: string; secondes: number | null } | null = null;
+  if (recipe.plans.some((p) => p.style === "demo")) {
+    const { data: fv } = await db.from("ads_assets").select("fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
+    if (fv?.length) {
+      const pick = fv[Math.floor(seed(c.id, 11) * fv.length)];
+      const { data: u } = await db.storage.from("creas").createSignedUrl(pick.fichier as string, 6 * 3600);
+      if (u?.signedUrl) filmee = { url: u.signedUrl, secondes: (pick.meta as { secondes?: number } | null)?.secondes ?? null };
+    }
+  }
   // La mise en scène de la démo et ses phrases changent d'une créa à l'autre (choix stable, modifiable à la main).
   const cpd = c.props as { demo?: (typeof DEMOS)[number] };
-  const variante = cpd.demo && DEMOS.includes(cpd.demo) ? cpd.demo : DEMOS[Math.floor(seed(c.id) * DEMOS.length)];
+  const auto = filmee && seed(c.id, 5) < 0.5 ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
+  const variante = cpd.demo && DEMOS.includes(cpd.demo) && (cpd.demo !== "filmee" || filmee) ? cpd.demo : auto;
   const pool = POINTS[c.app_slug]?.[lg] ?? POINTS[c.app_slug]?.en ?? [];
   const points = cp.points ?? pickN(pool, 3, c.id);
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
@@ -247,7 +258,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   for (const [pi, p] of recipe.plans.entries()) {
     if (p.fond === "capture" && !capture) { if (p.optionnel) continue; }
     if (p.fond === "reaction" && !cp.reaction) { if (p.optionnel) continue; throw new Error("Pas de réaction pour cette créa."); }
-    if (p.fond === "enregistrement" && !clip) { if (p.optionnel) continue; throw new Error(`Pas encore d'enregistrement de l'app en ${c.langue} : Assets › Enregistrer l'app.`); }
+    if (p.fond === "enregistrement" && !clip && !filmee) { if (p.optionnel) continue; throw new Error(`Pas encore d'enregistrement de l'app en ${c.langue} : Assets › Enregistrer l'app.`); }
     // Montage sur une catégorie de photos : il prend ses photos à la suite.
     const photos = p.style === "montage" && p.fond === "tableau" ? c.tableaux.slice(t, (t += p.oeuvres ?? 10)).map((id: string) => ({ image: urls.get(id) ?? "", titre: "", sous_titre: "", texte: "" })).filter((o: { image: string }) => o.image) : null;
     const url = photos ? photos[0]?.image : p.fond === "reaction" ? urls.get(cp.reaction!) : p.fond === "tableau" ? urls.get(c.tableaux[t++]) : p.fond === "oeuvre" || p.fond === "enregistrement" ? oeuvres[0]?.image : p.fond === "capture" && capture ? urls.get(capture) : undefined;
@@ -259,7 +270,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       ...(p.style === "tweet" ? { pseudo: fill.pseudo || appRow?.name || c.app_slug, icone: iconUrl?.signedUrl ?? null } : {}),
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
-      ...(p.style === "demo" && clip ? { video: clip, fil: clipFil, variante, debut: variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points } : {}),
+      ...(p.style === "demo" && (clip || filmee) ? { video: clip ?? filmee?.url ?? "", fil: clipFil, variante, debut: variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points, ...(variante === "filmee" && filmee ? { filmee: filmee.url, filmee_debut: filmee.secondes ? Math.round(seed(c.id, 13) * Math.max(0, filmee.secondes - (durees[pi] ?? p.duree) - 1) * 10) / 10 : 0 } : {}) } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
         jours: weekdays(c.langue, Math.max(1, oeuvres.length)),
