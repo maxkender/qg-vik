@@ -44,3 +44,4 @@ next-env.d.ts
 # renderer
 /renderer/node_modules
 /renderer/out
+out/
