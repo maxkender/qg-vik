@@ -51,7 +51,7 @@ function toPins(items: Obj[]): Pin[] {
 }
 
 async function gemini(parts: unknown[]): Promise<Obj | null> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) return null;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }).catch(() => null);
   const out = (await res?.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;

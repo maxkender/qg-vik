@@ -9,7 +9,7 @@ export type Source = { title: string; url: string };
  * avec les pages qu'il a réellement consultées. Lecture seule.
  */
 export async function webJson<T>(schema: z.ZodType<T>, system: string, prompt: string): Promise<{ data: T; sources: Source[] }> {
-  const key = (process.env.GEMINI_API_KEY ?? "").trim();
+  const key = ((process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY) ?? "").trim();
   if (!key) throw new Error("GEMINI_API_KEY manquante dans Vercel.");
   const res = await fetch(`${ENDPOINT}/${MODEL}:generateContent`, {
     method: "POST", cache: "no-store",

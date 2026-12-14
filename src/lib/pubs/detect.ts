@@ -45,7 +45,7 @@ const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+
  * et ajoute au Générateur les formats nouveaux, avec quelques accroches adaptées à l'app.
  */
 export async function detectFormats(db: SupabaseClient, q: { page_id: string; app: string; who: string }) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const [{ data: ads }, { data: formats }, { data: app }] = await Promise.all([
     db.from("ads_veille").select("id, fichier, media, texte, titre, jours, active, variantes").eq("page_id", q.page_id).not("fichier", "is", null).order("jours", { ascending: false }).limit(48),

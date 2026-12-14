@@ -11,7 +11,7 @@ export async function assistantSession() {
   if (!auth.user) return { error: NextResponse.json({ error: "Non connecté." }, { status: 401 }) };
   const { data: profile } = await db.from("profiles").select("id, short").eq("id", auth.user.id).maybeSingle();
   if (!profile || !isWho(profile.short)) return { error: NextResponse.json({ error: "Accès réservé aux membres du QG." }, { status: 403 }) };
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!apiKey) return { error: NextResponse.json({ error: "L'assistant n'est pas encore branché : il manque la variable GEMINI_API_KEY dans Vercel." }, { status: 503 }) };
   return { db, me: profile.short as Who, userId: auth.user.id, apiKey };
 }

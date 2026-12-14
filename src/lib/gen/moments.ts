@@ -32,7 +32,7 @@ async function envoyer(key: string, bytes: Buffer, mime: string, nom: string) {
 
 /** Découpe une vidéo de l'app (enregistrement ou démo filmée) en passages décrits, gardés dans meta.moments. */
 export async function analyserVideo(db: SupabaseClient, id: string): Promise<Moment[]> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY manquante.");
   const { data: a } = await db.from("ads_assets").select("id, nom, fichier, meta").eq("id", id).single();
   if (!a) throw new Error("Vidéo introuvable.");
@@ -68,7 +68,7 @@ export async function aAnalyser(db: SupabaseClient) {
 
 /** Le passage qui illustre le mieux ce que dit la créa (accroche + phrases). Repli : null. */
 export async function choisirMoment(texte: string, candidats: Candidat[], duree: number): Promise<Candidat | null> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   const ok = candidats.filter((c) => c.fin - c.debut >= Math.min(2, duree * 0.5));
   if (!key || !ok.length || !texte.trim()) return null;
   const liste = ok.map((c, i) => `${i}. ${c.quoi}${c.immersif ? " (le tableau remplit l'écran)" : ""} [${c.fin - c.debut} s]`).join("\n");

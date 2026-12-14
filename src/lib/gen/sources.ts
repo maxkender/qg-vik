@@ -45,7 +45,7 @@ async function aicSearch(theme: string, max: number): Promise<Found[]> {
  * Renvoie null si la vérification n'a pas pu se faire (le tableau reste alors hors tirage).
  */
 export async function adSafe(buf: Buffer, mime: string): Promise<{ ok: boolean; raison: string } | null> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) return null;
   const res = await callGemini(key, "generateContent", {
     contents: [{ role: "user", parts: [
@@ -216,7 +216,7 @@ export async function artworkTeaser(repo: string, slug: string): Promise<string 
 /** Traduit titres et accroches dans la langue de la créa (titre d'usage : « La Nuit étoilée »). En anglais, rien à faire. */
 export async function translateArtworks(items: { slug: string; title: string; artist: string; teaser: string }[], langue: string) {
   const same = new Map(items.map((i) => [i.slug, { titre: i.title, texte: i.teaser }]));
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (langue.startsWith("en") || !key || !items.length) return same;
   const res = await callGemini(key, "generateContent", {
     contents: [{ role: "user", parts: [{ text: `Traduis pour un widget d'app d'art, en langue « ${langue} ». Pour chaque œuvre : "titre" = le titre sous lequel l'œuvre est connue dans cette langue ; "texte" = l'accroche traduite naturellement, moins de 100 caractères, sans guillemets. Réponds par un tableau JSON [{"slug","titre","texte"}].\n${JSON.stringify(items.map(({ slug, title, artist, teaser }) => ({ slug, title, artist, teaser })))}` }] }],

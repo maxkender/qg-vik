@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     if (body.action === "variantes" && body.app && body.langue) {
-      const key = process.env.GEMINI_API_KEY;
+      const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
       if (!key) throw new Error("GEMINI_API_KEY absente.");
       const { data: hooks } = await db.from("gen_hooks").select("texte").eq("app_slug", body.app).eq("langue", body.langue);
       const { data: app } = await db.from("apps").select("name").eq("slug", body.app).maybeSingle();

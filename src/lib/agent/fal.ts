@@ -10,7 +10,7 @@ const falKey = () => (process.env.FAL_API_KEY ?? process.env.FAL_KEY ?? "").trim
 export const falReady = () => Boolean(falKey() || geminiKey());
 export const FAL_MODEL = () => (falKey() ? process.env.FAL_LLM_MODEL || "google/gemini-2.5-flash" : MODEL);
 
-const geminiKey = () => (process.env.GEMINI_API_KEY ?? "").trim();
+const geminiKey = () => ((process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY) ?? "").trim();
 /** Sans clé FAL, le classement passe par la clé Gemini du QG (celle de l'assistant). */
 const viaGemini = () => !falKey() && Boolean(geminiKey());
 

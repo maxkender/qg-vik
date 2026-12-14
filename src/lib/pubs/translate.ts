@@ -13,7 +13,7 @@ const RATIOS = ["1:1", "4:5", "3:4", "2:3", "9:16", "16:9", "4:3", "3:2", "5:4"]
 const closest = (r: number) => RATIOS.map((x) => { const [a, b] = x.split(":").map(Number); return { x, d: Math.abs(a / b - r) }; }).sort((a, b) => a.d - b.d)[0].x;
 
 async function edit(image: { mime: string; data: string }, langue: string, ratio: number) {
-  const key = (process.env.GEMINI_API_KEY ?? "").trim();
+  const key = ((process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY) ?? "").trim();
   if (!key) throw new Error("GEMINI_API_KEY manquante dans Vercel.");
   const prompt = `This is a mobile app ad. Translate every piece of text in the image into ${LANGUES[langue]}, including text shown inside phone screenshots. Keep EVERYTHING else identical: layout, image, people, colors, fonts, font weights, text sizes and positions, emojis, logos and app name. The translation must sound natural and punchy for a native ${LANGUES[langue]} speaker (an ad, not a literal translation), and fit in the same space. Do not add or remove anything.`;
   const res = await fetch(`${ENDPOINT}/${MODEL()}:generateContent`, {

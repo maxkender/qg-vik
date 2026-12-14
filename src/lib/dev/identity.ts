@@ -47,7 +47,7 @@ const ICON_RULES = "Square 1:1 iOS app icon artwork, full-bleed background filli
 
 /** Une icône générée (PNG en base64). Avec une image de départ, c'est une retouche. */
 async function generate(prompt: string, base?: { mime: string; data: string }) {
-  const key = (process.env.GEMINI_API_KEY ?? "").trim();
+  const key = ((process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY) ?? "").trim();
   if (!key) throw new Error("GEMINI_API_KEY manquante dans Vercel.");
   const parts: Record<string, unknown>[] = [{ text: base ? `Edit this app icon: ${prompt}. Keep it a ${ICON_RULES}` : `${prompt}. ${ICON_RULES}` }];
   if (base) parts.push({ inlineData: { mimeType: base.mime, data: base.data } });

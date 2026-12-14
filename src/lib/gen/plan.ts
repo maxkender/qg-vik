@@ -119,7 +119,7 @@ const PITCH: Record<string, string> = {
 
 /** Les textes longs écrits par Gemini pour chaque créa : l'« histoire » (style GenK) et le pseudo du faux tweet. */
 async function writeTexts(app: string, langue: string, n: number, histoire: boolean): Promise<{ histoire?: string; pseudo?: string }[]> {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const { callGemini } = await import("@/lib/assistant/gemini");
   const prompt = `${PITCH[app] ?? app}

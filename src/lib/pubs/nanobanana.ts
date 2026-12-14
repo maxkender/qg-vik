@@ -43,7 +43,7 @@ async function one(key: string, model: string, prompt: string, refs: Img[]): Pro
 
 /** Génère N images verticales pour une catégorie de photos ; elles arrivent « proposées », à garder ou jeter. */
 export async function generateImages(db: SupabaseClient, q: { categorie: string; prompt: string; n: number; app_slug: string | null; who: string; style?: boolean }) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const model = await imageModel(key);
   // Les photos déjà gardées de la catégorie servent de référence de style (3 au plus).

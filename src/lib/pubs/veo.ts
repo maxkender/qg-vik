@@ -27,7 +27,7 @@ async function videoModels(key: string): Promise<string[]> {
   const vus = [...names.filter((n) => /fast/.test(n)).sort(byVersion), ...names.filter((n) => !/fast/.test(n)).sort(byVersion)];
   return [...new Set([...vus, ...CONNUS])];
 }
-const key = () => { const k = process.env.GEMINI_API_KEY; if (!k) throw new Error("GEMINI_API_KEY absente."); return k; };
+const key = () => { const k = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY); if (!k) throw new Error("GEMINI_API_KEY absente."); return k; };
 
 /** Le cadrage ajouté au prompt : selfie filmé à la main pour les réactions, plan d'ambiance au téléphone sinon. */
 function cadrage(categorie: string) {

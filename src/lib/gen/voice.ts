@@ -43,7 +43,7 @@ export async function speak(db: SupabaseClient, q: { voix: string; texte: string
 
 /** Écrit N textes de voix-off courts (environ 2,5 mots par seconde), dans la langue de la créa. */
 export async function writeVoiceScripts(pitch: string, langue: string, n: number, secondes: number, accroches: (string | null)[]): Promise<string[]> {
-  const gk = process.env.GEMINI_API_KEY;
+  const gk = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!gk) throw new Error("GEMINI_API_KEY absente.");
   const { callGemini } = await import("@/lib/assistant/gemini");
   const mots = Math.max(8, Math.round(secondes * 2.5));

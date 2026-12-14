@@ -14,7 +14,7 @@ type Choix = {
  * devient un tirage précis : format, langue, fonds, musique, voix-off, accroches et style du texte.
  */
 export async function brief(db: SupabaseClient, q: { app: string; texte: string; who: string; langue?: string; image?: { mimeType: string; data: string }; force?: { format?: string; son?: string } }) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const [{ data: formats }, { data: cats }, { data: sons }] = await Promise.all([
     db.from("ads_formats").select("id, nom, description, recette").not("recette", "is", null),

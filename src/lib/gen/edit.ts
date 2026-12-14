@@ -19,7 +19,7 @@ export type Changes = {
  * Gemini traduit la commande en changements précis ; la créa repasse « en attente » pour être rendue de nouveau.
  */
 export async function commander(db: SupabaseClient, q: { id: string; ordre: string }) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const { data: c } = await db.from("gen_creas").select("*").eq("id", q.id).single();
   if (!c) throw new Error("Créa introuvable.");

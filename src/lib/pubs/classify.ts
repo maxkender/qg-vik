@@ -19,7 +19,7 @@ export async function formatExamples(db: SupabaseClient, formats: AdsFormat[]): 
 
 /** Range chaque pub dans un des formats définis (ou aucun), d'après son visuel et son texte. Gemini, par paquets de 10. */
 export async function classifyFormats(items: Item[], formats: AdsFormat[], examples: { id: string; img: Img }[]): Promise<Record<string, string | null>> {
-  const key = (process.env.GEMINI_API_KEY ?? "").trim();
+  const key = ((process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY) ?? "").trim();
   if (!key || !formats.length || !items.length) return {};
   const ids = new Set(formats.map((f) => f.id));
   const intro = [
