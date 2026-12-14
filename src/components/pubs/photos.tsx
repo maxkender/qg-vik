@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Link2, Plus, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
@@ -22,7 +22,7 @@ const meta = (a: AdsAsset) => (a.meta ?? {}) as { statut?: string; exemple?: boo
 export function Photos() {
   const me = useMe();
   const cats = useRows(adsImageCatsStore).sort((a, b) => a.sort_order - b.sort_order || a.nom.localeCompare(b.nom));
-  const photos = useRows(adsAssetsStore).filter((a) => a.type === "image");
+  const photos = useRows(adsAssetsStore).filter((a) => a.type === "image" || a.type === "video");
   const [sel, setSel] = useState("");
   const cat = cats.find((c) => c.id === sel) ?? cats[0];
   const inCat = cat ? photos.filter((p) => p.tags.includes(cat.id)) : [];
@@ -38,6 +38,34 @@ export function Photos() {
   const [ia, setIa] = useState<string | null>(null);
   const [nIa, setNIa] = useState(4);
   const [styleIa, setStyleIa] = useState(true);
+  const [video, setVideo] = useState(false);
+  // Les vidéos Veo en cours (une à trois minutes chacune) : le serveur les suit, la page demande où ça en est.
+  const [enCours, setEnCours] = useState(0);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let stop = false;
+    const t = setTimeout(async () => {
+      const r = (await post({ action: "video_suivre" })) as { restants?: number; pretes?: number; echecs?: number; error?: string };
+      if (stop) return;
+      if (r.error) { setEnCours(0); return; }
+      if (r.pretes) { toast(`${r.pretes} vidéo${r.pretes > 1 ? "s" : ""} prête${r.pretes > 1 ? "s" : ""} · à garder ou jeter`); void adsAssetsStore.load(); }
+      if (r.echecs) toast.error(`${r.echecs} vidéo${r.echecs > 1 ? "s" : ""} refusée${r.echecs > 1 ? "s" : ""} par Veo`);
+      setEnCours(r.restants ?? 0);
+      if (r.restants) setTick((x) => x + 1);
+    }, tick ? 12_000 : 300);
+    return () => { stop = true; clearTimeout(t); };
+  }, [tick]);
+  async function lancerVideos() {
+    if (!cat || !ia?.trim()) return;
+    setBusy("video");
+    const r = (await post({ action: "video_lancer", categorie: cat.id, prompt: ia, n: nIa })) as { ops?: object[]; error?: string };
+    setBusy(null);
+    if (r.error) return void toast.error(r.error);
+    setEnCours((x) => x + (r.ops?.length ?? 0));
+    setTick((x) => x + 1);
+    setVue("proposees");
+    toast(`${r.ops?.length ?? 0} vidéo${(r.ops?.length ?? 0) > 1 ? "s" : ""} en tournage · 1 à 3 min`);
+  }
   const input = useRef<HTMLInputElement>(null);
 
   async function run(action: string, extra: object, done: (r: Record<string, number>) => string) {
@@ -119,12 +147,14 @@ export function Photos() {
           </div>
           {ia !== null && (
             <div className="flex flex-col gap-2">
-              <textarea autoFocus value={ia} onChange={(e) => setIa(e.target.value)} rows={3} placeholder="Ex. : une jeune femme dans sa chambre le soir, choquée en regardant son téléphone, lumière de l'écran sur son visage" aria-label="Prompt de l'image" className={cn(field, "py-2 text-[12.5px]")} />
+              <textarea autoFocus value={ia} onChange={(e) => setIa(e.target.value)} rows={3} placeholder={video ? "Ex. : une jeune femme à Times Square la nuit, néons, elle lit son téléphone puis devient choquée" : "Ex. : une jeune femme dans sa chambre le soir, choquée en regardant son téléphone, lumière de l'écran sur son visage"} aria-label="Prompt" className={cn(field, "py-2 text-[12.5px]")} />
               <div className="flex flex-wrap items-center gap-2">
-                {[1, 4, 8].map((x) => <button key={x} type="button" className={chip(nIa === x)} onClick={() => setNIa(x)}>{x}</button>)}
-                {gardees.length > 0 && <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground"><input type="checkbox" checked={styleIa} onChange={(e) => setStyleIa(e.target.checked)} className="accent-foreground" /> Suivre le style des photos gardées</label>}
+                <div className="flex gap-1">{([[false, "Image"], [true, "Vidéo"]] as const).map(([v, l]) => <button key={l} type="button" className={chip(video === v)} onClick={() => { setVideo(v); setNIa(v ? 2 : 4); }}>{l}</button>)}</div>
+                <span className="h-4 w-px bg-line" />
+                {(video ? [1, 2, 4] : [1, 4, 8]).map((x) => <button key={x} type="button" className={chip(nIa === x)} onClick={() => setNIa(x)}>{x}</button>)}
+                {!video && gardees.length > 0 && <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground"><input type="checkbox" checked={styleIa} onChange={(e) => setStyleIa(e.target.checked)} className="accent-foreground" /> Suivre le style des photos gardées</label>}
                 <span className="flex-1" />
-                <button type="button" disabled={busy !== null || !ia.trim()} onClick={() => void run("generer", { prompt: ia, n: nIa, style: styleIa }, (r) => { setVue("proposees"); return `${r.proposees} image${r.proposees > 1 ? "s" : ""} générée${r.proposees > 1 ? "s" : ""} · à garder ou jeter`; })} className={cn(btnMain, "h-8 text-[12.5px]")}><Wand2 className="size-3.5" aria-hidden /> {busy === "generer" ? "Nano Banana dessine…" : "Générer"}</button>
+                {video ? <button type="button" disabled={busy !== null || !ia.trim()} onClick={() => void lancerVideos()} className={cn(btnMain, "h-8 text-[12.5px]")}><Wand2 className="size-3.5" aria-hidden /> {busy === "video" ? "Lancement…" : "Générer"}</button> : <button type="button" disabled={busy !== null || !ia.trim()} onClick={() => void run("generer", { prompt: ia, n: nIa, style: styleIa }, (r) => { setVue("proposees"); return `${r.proposees} image${r.proposees > 1 ? "s" : ""} générée${r.proposees > 1 ? "s" : ""} · à garder ou jeter`; })} className={cn(btnMain, "h-8 text-[12.5px]")}><Wand2 className="size-3.5" aria-hidden /> {busy === "generer" ? "Nano Banana dessine…" : "Générer"}</button>}
                 <button type="button" onClick={() => setIa(null)} className={cn(btn, "h-8 text-[12.5px]")}>Annuler</button>
               </div>
             </div>
@@ -145,6 +175,7 @@ export function Photos() {
         <div className="flex items-center gap-1">
           <button type="button" className={chip(vue === "gardees")} onClick={() => setVue("gardees")}>Gardées <span className="font-mono opacity-70">{gardees.length}</span></button>
           <button type="button" className={chip(vue === "proposees")} onClick={() => setVue("proposees")}>À valider <span className="font-mono opacity-70">{proposees.length}</span></button>
+          {enCours > 0 && <span className="ml-2 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className="size-1.5 animate-pulse rounded-full bg-now" />{enCours} vidéo{enCours > 1 ? "s" : ""} en tournage</span>}
           {vue === "proposees" && proposees.length > 1 && <button type="button" onClick={() => proposees.forEach((p) => void keep(p))} className="ml-2 text-[12px] text-muted-foreground hover:text-foreground">Tout garder</button>}
         </div>
       )}
@@ -156,7 +187,7 @@ export function Photos() {
           return (
             <figure key={p.id} className="group relative overflow-hidden rounded-xl border border-line bg-muted">
               {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé, URL signée */}
-              {urls[p.fichier] ? <img src={urls[p.fichier]} alt="" loading="lazy" className="aspect-[4/5] w-full object-cover" /> : <div className="aspect-[4/5]" />}
+              {urls[p.fichier] ? p.type === "video" ? <video src={urls[p.fichier]} muted loop playsInline autoPlay className="aspect-[4/5] w-full object-cover" /> : <img src={urls[p.fichier]} alt="" loading="lazy" className="aspect-[4/5] w-full object-cover" /> : <div className="aspect-[4/5]" />}
               {m.exemple && <span className="absolute top-1.5 left-1.5 rounded bg-foreground/80 px-1.5 py-0.5 text-[10px] font-semibold text-background">Exemple</span>}
               <div className={cn("absolute inset-x-1.5 bottom-1.5 flex items-center gap-1 transition-opacity duration-100", vue === "proposees" ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
                 {vue === "proposees" && <button type="button" onClick={() => void keep(p)} className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-foreground text-[11.5px] font-semibold text-background"><Check className="size-3.5" aria-hidden /> Garder</button>}

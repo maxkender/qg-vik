@@ -17,7 +17,9 @@ export async function POST(request: NextRequest) {
   const who = me?.short ?? "?";
   const app_slug = body.app_slug ?? null;
   try {
+    if (body.action === "video_suivre") return NextResponse.json(await (await import("@/lib/pubs/veo")).followVideos(db, { who }));
     if (!body.categorie) throw new Error("Choisis une catégorie.");
+    if (body.action === "video_lancer" && body.prompt?.trim()) return NextResponse.json(await (await import("@/lib/pubs/veo")).startVideos(db, { categorie: body.categorie, prompt: body.prompt.trim().slice(0, 1200), n: Number(body.n) || 1, app_slug, who }));
     if (body.action === "epingles") return NextResponse.json(await addPins(db, { liens: body.liens ?? [], categorie: body.categorie, app_slug, who }));
     if (body.action === "analyse") return NextResponse.json(await analyse(db, body.categorie));
     if (body.action === "similaires") return NextResponse.json(await similaires(db, { categorie: body.categorie, n: Number(body.n) || 20, app_slug, who }));

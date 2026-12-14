@@ -22,7 +22,7 @@ const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((
  * Sons des concurrents : importe les concurrents encore vides, copie leurs pubs vidéo dans le stockage,
  * garde les plus durables comme musiques, les répartit sur toutes les créas en cours et relance le rendu.
  */
-export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean }) {
+export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean; lancer?: boolean }) {
   const parPage = Math.min(12, Math.max(1, q.parPage ?? 8));
   const notes: string[] = [];
 
@@ -79,7 +79,7 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
       await db.from("gen_creas").update({ musique: pool.pop(), statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", c.id);
       creas++;
     }
-    if (creas) await launchRender(db, { who: q.who });
+    if (creas && q.lancer !== false) await launchRender(db, { who: q.who });
   }
   return { sons: sons.length, videos: copiees, creas, notes };
 }
