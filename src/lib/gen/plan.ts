@@ -60,6 +60,30 @@ const weekdays = (langue: string, count: number) => Array.from({ length: count }
   return s.charAt(0).toUpperCase() + s.slice(1);
 });
 
+/** Ce que fait chaque app, pour écrire les textes des pubs. */
+const PITCH: Record<string, string> = {
+  artura: "Artura : chaque jour une œuvre d'art (peinture, sculpture) et son histoire racontée en 2 minutes, un quiz pour retenir, un widget « Œuvre du jour » sur l'écran d'accueil. Pour devenir cultivé en art sans effort, au lieu de scroller.",
+  bovary: "Bovary : un mot de vocabulaire rare par jour sur l'écran de verrouillage, avec sa définition, pour parler mieux.",
+};
+
+/** Les textes longs écrits par Gemini pour chaque créa : l'« histoire » (style GenK) et le pseudo du faux tweet. */
+async function writeTexts(app: string, langue: string, n: number, histoire: boolean): Promise<{ histoire?: string; pseudo?: string }[]> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY absente.");
+  const { callGemini } = await import("@/lib/assistant/gemini");
+  const prompt = `${PITCH[app] ?? app}
+Écris ${n} textes de pub, en langue « ${langue} », différents les uns des autres. Pour chacun :
+${histoire ? `- "histoire" : 6 à 9 paragraphes courts (séparés par \n), ton de révélation : « En 2023, une historienne de l'art… ». Le problème (on scrolle des heures sans rien retenir), l'idée, l'app (nommée), ce qu'on y apprend, une preuve sociale crédible sans chiffre inventé précis, et la fin « Disponible gratuitement sur l'App Store. ». Mets 6 à 10 groupes de mots clés entre *astérisques*. Pas d'emoji.
+` : ""}- "pseudo" : un pseudo de compte X drôle qui compare deux personnes (ex. « Génie>>>Elon M », « Vinci>>>Zuckerberg »).
+Réponds par un tableau JSON d'objets.`;
+  const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } });
+  const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
+  try {
+    const list = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "[]") as { histoire?: string; pseudo?: string }[];
+    return Array.isArray(list) ? list.map((x) => ({ histoire: typeof x.histoire === "string" ? x.histoire.slice(0, 1400) : undefined, pseudo: typeof x.pseudo === "string" ? x.pseudo.slice(0, 40) : undefined })) : [];
+  } catch { return []; }
+}
+
 /**
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
@@ -81,8 +105,14 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   if (!recipe?.plans?.length) throw new Error("Ce format n'a pas encore de recette.");
   const needsHook = recipe.plans.some((p) => Object.values(p.textes ?? {}).includes("accroche"));
   const needsWord = recipe.plans.some((p) => Object.values(p.textes ?? {}).some((v) => v === "mot" || v === "definition"));
-  const nbTableaux = recipe.plans.filter((p) => p.fond === "tableau").length;
-  const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen" || p.style === "montage");
+  // Un montage sur une catégorie de photos en prend une dizaine ; les autres plans, une chacun.
+  const nbTableaux = recipe.plans.reduce((n, p) => n + (p.fond === "tableau" ? (p.style === "montage" ? p.oeuvres ?? 10 : 1) : 0), 0);
+  const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen" || (p.style === "montage" && p.fond !== "tableau"));
+  const kinds = new Set(recipe.plans.flatMap((p) => Object.values(p.textes ?? {})));
+  const { data: reactions } = recipe.plans.some((p) => p.fond === "reaction")
+    ? await db.from("ads_assets").select("id").contains("tags", ["reaction"]).or(`app_slug.eq.${q.app},app_slug.is.null`)
+    : { data: [] as { id: string }[] };
+  if (recipe.plans.some((p) => p.fond === "reaction" && !p.optionnel) && !reactions?.length) throw new Error("Aucune vidéo ou photo de réaction : ajoute-en dans Assets avec l'étiquette « reaction ».");
   const perCrea = Math.max(3, ...recipe.plans.map((p) => p.oeuvres ?? 0));
   if (needsHook && !hooks?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
   if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
@@ -100,6 +130,8 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     const m = /^(.*)_v(\d+)$/.exec(r.nom as string);
     if (m) version.set(m[1], Math.max(version.get(m[1]) ?? 0, Number(m[2])));
   }
+  const textes = kinds.has("histoire") || kinds.has("pseudo") ? await writeTexts(q.app, q.langue, n, kinds.has("histoire")) : [];
+  const reactOrder = shuffle(reactions ?? []);
   const rows = [];
   const lot = crypto.randomUUID().slice(0, 8);
   for (let i = 0; i < n; i++) {
@@ -115,7 +147,8 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     rows.push({
       id: crypto.randomUUID(), app_slug: q.app, format_id: q.format, nom: `${base}_v${v}`, langue: q.langue,
       hook_id: hook?.id ?? null, hook_texte: hook?.texte ?? null, mot: word?.lemma ?? null, mot_def: word?.definition ?? null,
-      tableaux: pics, musique: son, props: art ? { capture, oeuvres: art } : { capture }, statut: "en_attente", lot, created_by: q.who,
+      tableaux: pics, musique: son, statut: "en_attente", lot, created_by: q.who,
+      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}) },
     });
   }
   const { error } = await db.from("gen_creas").insert(rows);
@@ -138,13 +171,15 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const recipe = fmt?.recette as Recipe;
   const capture = (c.props as { capture?: string | null })?.capture ?? null;
   const oeuvres = (c.props as { oeuvres?: ArtPick[] })?.oeuvres ?? [];
-  const needsApp = recipe.plans.some((p) => p.style === "homescreen");
+  const needsApp = recipe.plans.some((p) => p.style === "homescreen" || p.style === "tweet");
+  const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string };
   const [icon, { data: appRow }] = needsApp ? await Promise.all([appIcon(db, c.app_slug), db.from("apps").select("name").eq("slug", c.app_slug).maybeSingle()]) : [null, { data: null }];
   const { data: iconUrl } = icon ? await db.storage.from("creas").createSignedUrl(icon, 6 * 3600) : { data: null };
   const { data: artUrls } = oeuvres.length ? await db.storage.from("creas").createSignedUrls(oeuvres.map((o) => o.image), 6 * 3600) : { data: [] };
   for (const [i, o] of oeuvres.entries()) o.image = artUrls?.[i]?.signedUrl ?? o.image;
-  const urls = await sign(db, [...c.tableaux, ...(c.musique ? [c.musique] : []), ...(capture ? [capture] : [])]);
-  const fill = { accroche: c.hook_texte ?? "", mot: c.mot ?? "", definition: c.mot_def ?? "", cta: CTA[c.langue.slice(0, 2)] ?? CTA.en } as Record<string, string>;
+  const urls = await sign(db, [...c.tableaux, ...(c.musique ? [c.musique] : []), ...(capture ? [capture] : []), ...(cp.reaction ? [cp.reaction] : [])]);
+  const { data: reactRow } = cp.reaction ? await db.from("ads_assets").select("type").eq("id", cp.reaction).maybeSingle() : { data: null };
+  const fill = { accroche: c.hook_texte ?? "", mot: c.mot ?? "", definition: c.mot_def ?? "", cta: CTA[c.langue.slice(0, 2)] ?? CTA.en, histoire: cp.histoire ?? "", pseudo: cp.pseudo ?? "" } as Record<string, string>;
   // La vraie app filmée sur le simulateur, dans la langue de la créa (la plus récente).
   let clip: string | null = null;
   if (recipe.plans.some((p) => p.fond === "enregistrement")) {
@@ -157,13 +192,18 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const plans: Plan[] = [];
   for (const [pi, p] of recipe.plans.entries()) {
     if (p.fond === "capture" && !capture) { if (p.optionnel) continue; }
+    if (p.fond === "reaction" && !cp.reaction) { if (p.optionnel) continue; throw new Error("Pas de réaction pour cette créa."); }
     if (p.fond === "enregistrement" && !clip) { if (p.optionnel) continue; throw new Error(`Pas encore d'enregistrement de l'app en ${c.langue} : Assets › Enregistrer l'app.`); }
-    const url = p.fond === "tableau" ? urls.get(c.tableaux[t++]) : p.fond === "oeuvre" || p.fond === "enregistrement" ? oeuvres[0]?.image : p.fond === "capture" && capture ? urls.get(capture) : undefined;
+    // Montage sur une catégorie de photos : il prend ses photos à la suite.
+    const photos = p.style === "montage" && p.fond === "tableau" ? c.tableaux.slice(t, (t += p.oeuvres ?? 10)).map((id: string) => ({ image: urls.get(id) ?? "", titre: "", sous_titre: "", texte: "" })).filter((o: { image: string }) => o.image) : null;
+    const url = photos ? photos[0]?.image : p.fond === "reaction" ? urls.get(cp.reaction!) : p.fond === "tableau" ? urls.get(c.tableaux[t++]) : p.fond === "oeuvre" || p.fond === "enregistrement" ? oeuvres[0]?.image : p.fond === "capture" && capture ? urls.get(capture) : undefined;
     plans.push({
       style: p.style, duree: durees[pi] ?? p.duree, anim: p.anim,
-      fond: url ? { type: "image", url } : { type: "couleur", couleur: "#111" },
+      fond: url ? { type: p.fond === "reaction" && reactRow?.type === "video" ? "video" : "image", url } : { type: "couleur", couleur: "#111" },
+      ...(p.look ? { look: p.look } : {}), ...(p.bulle ? { bulle: true } : {}), ...(p.position ? { position: p.position } : {}),
+      ...(p.style === "tweet" ? { pseudo: fill.pseudo || appRow?.name || c.app_slug, icone: iconUrl?.signedUrl ?? null } : {}),
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
-      ...(p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
+      ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
       ...(p.style === "demo" && clip ? { video: clip, debut: 1.5 } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { apifyReady, searchVisuals } from "@/lib/pubs/apify";
 import { importAds } from "@/lib/pubs/importer";
 import { findPages, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
+import { detectFormats } from "@/lib/pubs/detect";
 import { launchRecording } from "@/lib/pubs/recording";
 import { translateCrea } from "@/lib/pubs/translate";
 import { adminDb } from "@/lib/sync/admin";
@@ -34,6 +35,9 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === "garder" && body.ad && ["a_recreer", "inspiration", "recree"].includes(body.statut ?? "")) {
       return NextResponse.json(await saveAd(adminDb(), body.ad, { statut: body.statut!, app_slug: body.app ?? null, who: me?.short ?? "?", image: body.image, video: body.video }));
+    }
+    if (body.action === "formats" && body.page_id && /^\d+$/.test(body.page_id) && body.app) {
+      return NextResponse.json(await detectFormats(adminDb(), { page_id: body.page_id, app: body.app, who: me?.short ?? "?" }));
     }
     if (body.action === "enregistrer") {
       return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?" }));

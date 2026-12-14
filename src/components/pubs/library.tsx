@@ -276,6 +276,17 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
     const n = res.ajoutees ?? 0;
     toast(`${c.nom} : ${n} nouvelle${n > 1 ? "s" : ""} pub${n > 1 ? "s" : ""}`);
   }
+  async function detect(c: { page_id: string; nom: string }) {
+    if (!slug) return void toast.error("Choisis d'abord une app.");
+    setImporting(c.page_id);
+    const t = toast.loading(`Analyse des formats de ${c.nom}…`);
+    const res = (await post({ action: "formats", page_id: c.page_id, app: slug })) as { nouveaux?: string[]; existants?: string[]; analysees?: number; error?: string };
+    setImporting(null);
+    toast.dismiss(t);
+    if (res.error) return void toast.error(res.error);
+    void adsFormatsStore.load(); void adsVeilleStore.load();
+    toast.success(res.nouveaux?.length ? `${res.nouveaux.length} nouveau${res.nouveaux.length > 1 ? "x" : ""} format${res.nouveaux.length > 1 ? "s" : ""} dans le Générateur : ${res.nouveaux.join(", ")}` : `${res.analysees ?? 0} pubs analysées, aucun format nouveau`);
+  }
   function add(c: Cand) {
     if (!list.some((x) => x.page_id === c.page_id)) void adsConcurrentsStore.insert({ id: newId(), app_slug: slug, nom: c.nom, page_id: c.page_id, logo: c.logo, likes: c.likes, created_by: me.short, created_at: new Date().toISOString() });
     setAdding(false); setName(""); setCands(null);
@@ -291,6 +302,7 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
             <span key={c.id} className={cn(chip(active === c.page_id), "group inline-flex h-8 items-center gap-1.5 pr-1 pl-1")}>
               <button type="button" onClick={() => onPick(c.page_id)} className="inline-flex items-center gap-1.5"><Logo page_id={c.page_id} logo={c.logo} size={20} />{c.nom} <span className="font-mono opacity-60">{n}</span></button>
               <button type="button" aria-label={`Mettre à jour les pubs de ${c.nom}`} title="Mettre à jour ses pubs" disabled={importing === c.page_id} onClick={() => void importer(c)} className="opacity-50 hover:opacity-100"><RefreshCw className={cn("size-3", importing === c.page_id && "animate-spin")} /></button>
+              <button type="button" aria-label={`Détecter les formats de ${c.nom}`} title="Détecter ses formats et les ajouter au Générateur" disabled={importing === c.page_id} onClick={() => void detect(c)} className="opacity-50 hover:opacity-100"><Sparkles className="size-3" /></button>
               {c.manuel && <button type="button" aria-label={`Retirer ${c.nom}`} onClick={() => void adsConcurrentsStore.remove(c.id)} className="opacity-0 transition-opacity duration-100 group-hover:opacity-60 hover:opacity-100"><X className="size-3" /></button>}
             </span>
           );

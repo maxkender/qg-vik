@@ -4,7 +4,7 @@
  */
 export const FPS = 30;
 export type Fond = { type: "image"; url: string } | { type: "video"; url: string } | { type: "couleur"; couleur: string };
-export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo";
+export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo" | "story" | "tweet" | "reaction";
 export type Anim = "zoom_lent" | "fondu" | "aucune";
 /** Une œuvre montrée dans un widget (écran d'accueil Artura). */
 export type Oeuvre = { image: string; titre: string; sous_titre: string; texte: string };
@@ -14,6 +14,9 @@ export type Plan = {
   oeuvres?: Oeuvre[]; jours?: string[]; app?: { nom: string; icone: string | null; widget: string };
   /** Démo : la vidéo de l'app (enregistrée sur le simulateur), et où commencer dedans (s). */
   video?: string; debut?: number;
+  /** Montage : « nb » = noir et blanc, grain, vignette ; les photos montent sur les temps forts. */ look?: "nb";
+  /** Légende dans une bulle blanche plutôt qu'en blanc sur l'image. */ bulle?: boolean; position?: "haut" | "centre" | "bas";
+  /** Tweet : pseudo et avatar. */ pseudo?: string; icone?: string | null;
 };
 export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[]; /** Réglages du texte demandés par commande. */ texte?: { taille?: number; position?: "haut" | "centre" | "bas" } };
 export type Ratio = "9:16" | "1:1" | "4:5";
@@ -21,5 +24,5 @@ export const SIZES: Record<Ratio, { width: number; height: number }> = { "9:16":
 export const totalFrames = (p: RenderProps) => Math.max(1, Math.round(p.plans.reduce((s, x) => s + x.duree, 0) * FPS));
 
 /** La recette stockée dans ads_formats.recette : les plans à remplir par le tirage. */
-export type RecipePlan = { style: Style; fond: "tableau" | "oeuvre" | "capture" | "couleur" | "enregistrement"; duree: number; anim: Anim; textes?: Record<string, "accroche" | "mot" | "definition" | "cta">; oeuvres?: number; optionnel?: boolean };
+export type RecipePlan = { style: Style; fond: "tableau" | "oeuvre" | "capture" | "couleur" | "enregistrement" | "reaction"; duree: number; anim: Anim; textes?: Record<string, "accroche" | "mot" | "definition" | "cta" | "histoire" | "pseudo">; oeuvres?: number; look?: "nb"; bulle?: boolean; position?: "haut" | "centre" | "bas"; optionnel?: boolean };
 export type Recipe = { duree_max?: number; son?: "musique" | null; plans: RecipePlan[] };
