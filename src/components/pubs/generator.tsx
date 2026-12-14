@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Film, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -49,10 +49,7 @@ export function Generator({ slug }: { slug: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
-  // Lien direct : /pubs?app=…&onglet=generateur&demos=1 ouvre le dépôt des démos filmées.
-  const [showDemos, setShowDemos] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demos") === "1");
   const [lienSon, setLienSon] = useState<string | null>(null);
-  const demos = assets.filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee"));
   const fmt = format || formats[0]?.id || "";
   const tableaux = assets.filter((a) => a.type === "image" && a.tags.includes("tableau")).length;
   const musiques = assets.filter((a) => a.type === "son" && a.source).length;
@@ -111,12 +108,10 @@ export function Generator({ slug }: { slug: string }) {
               <input autoFocus value={lienSon} onChange={(e) => setLienSon(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setLienSon(null)} placeholder="Lien TikTok ou Reel Instagram" aria-label="Lien du son" className={cn(field, "h-8 w-60 text-[12.5px]")} />
               <button type="submit" disabled={busy !== null || !lienSon.trim()} className={cn(btnMain, "h-8 text-[12.5px]")}>{busy === "son_lien" ? "Récupération…" : "Ajouter"}</button>
             </form>}
-        <button type="button" onClick={() => setShowDemos((v) => !v)} title="Tes vidéos de l'app filmée à la main : le montage en prend un passage" className={cn(btn, "h-8 text-[12.5px]")}><Film className="size-3.5" aria-hidden /> Démos filmées <span className="font-mono">{demos.length}</span></button>
         <button type="button" onClick={() => setShowHooks((v) => !v)} className={cn(btn, "h-8 text-[12.5px]")}>Accroches <span className="font-mono">{actives}</span><ChevronDown className={cn("size-3.5 transition-transform", showHooks && "rotate-180")} aria-hidden /></button>
       </div>
 
       {showHooks && <Hooks slug={slug} langue={langue} all={hooks} />}
-      {showDemos && <DemosFilmees slug={slug} demos={demos} />}
 
       <div className="flex gap-1">
         {([["valider", "À valider"], ["gardees", "Gardées"], ["toutes", "Toutes"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(vue === k)} onClick={() => setVue(k)}>{l} <span className="font-mono opacity-60">{k === "valider" ? creas.filter((c) => c.statut !== "gardee").length : k === "gardees" ? creas.filter((c) => c.statut === "gardee").length : creas.length}</span></button>)}
@@ -429,8 +424,9 @@ function Hooks({ slug, langue, all }: { slug: string; langue: string; all: GenHo
 }
 
 /** Démos filmées à la main (l'app dans un vrai téléphone) : on les dépose entières, le montage en prend un passage. */
-function DemosFilmees({ slug, demos }: { slug: string; demos: AdsAsset[] }) {
+export function DemosFilmees({ slug }: { slug: string }) {
   const me = useMe();
+  const demos = useRows(adsAssetsStore).filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee")).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const [busy, setBusy] = useState(0);
   const urls = useSigned(demos.map((d) => d.fichier));
   async function upload(files: FileList | null) {
@@ -458,7 +454,8 @@ function DemosFilmees({ slug, demos }: { slug: string; demos: AdsAsset[] }) {
   }
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-[13px] font-semibold">Démos filmées</h3>
         <label className={cn(btn, "h-8 cursor-pointer text-[12.5px]")}>
           <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi (${busy})…` : "Déposer des vidéos"}
           <input type="file" accept="video/*" multiple className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />

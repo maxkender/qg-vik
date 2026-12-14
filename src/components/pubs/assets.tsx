@@ -5,6 +5,7 @@ import { Download, Search, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { btn, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
+import { DemosFilmees } from "@/components/pubs/generator";
 import { FormatSelect, useFormats } from "@/components/pubs/library";
 import { Recorder } from "@/components/pubs/recorder";
 import { adsAssetsStore } from "@/lib/data";
@@ -74,6 +75,7 @@ export function Assets({ slug }: { slug: string }) {
   return (
     <>
       {portee === "app" && <Recorder slug={slug} />}
+      <DemosFilmees slug={slug} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1">
           <button type="button" className={chip(portee === "app")} onClick={() => { setPortee("app"); setTag(""); }}>Cette app</button>
