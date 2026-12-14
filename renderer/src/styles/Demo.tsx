@@ -18,7 +18,7 @@ export function Demo({ video, debut, fond, frames, texte, start, beats }: { vide
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingTop: texte ? 170 * k : 0 }}>
         <div style={{ width: phoneW, height: Math.min(phoneH, height * 0.86), borderRadius: 110 * k, background: "#0a0a0a", padding: 18 * k, boxShadow: `0 ${40 * k}px ${90 * k}px rgba(0,0,0,0.5), inset 0 0 0 ${3 * k}px #2a2a2c`, transform: `translateY(${(1 - enter) * 120 * k}px) scale(${scale})`, opacity: enter }}>
           <div style={{ width: "100%", height: "100%", borderRadius: 94 * k, overflow: "hidden", position: "relative", background: "#fff" }}>
-            <OffthreadVideo src={video} startFrom={Math.round(debut * FPS)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <OffthreadVideo src={video} startFrom={Math.round(debut * FPS)} playbackRate={1.3} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </div>
         </div>
       </AbsoluteFill>
