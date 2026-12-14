@@ -46,17 +46,19 @@ export async function analyserVideo(db: SupabaseClient, id: string): Promise<Mom
     body: JSON.stringify({
       contents: [{ role: "user", parts: [
         { fileData: { mimeType: mime, fileUri: f.uri } },
-        { text: "Vidéo de notre app (enregistrement d'écran ou téléphone filmé à la main). Découpe-la en passages de 2 à 8 secondes qui se suivent. Pour chacun : debut et fin en secondes, quoi = ce qu'on voit concrètement en une phrase courte en français (ex. « on fait défiler le fil de tableaux du doigt », « un tableau en plein écran, on zoome sur un détail », « question du quiz », « texte de la leçon », « écran d'accueil »), immersif = vrai si un tableau remplit tout l'écran au point qu'on a l'impression d'être dedans." },
+        { text: "Vidéo de notre app (enregistrement d'écran ou téléphone filmé à la main). Découpe-la en passages de 2 à 8 secondes qui se suivent. Pour chacun : debut et fin en secondes, quoi = ce qu'on voit concrètement en une phrase courte en français (ex. « on fait défiler le fil de tableaux du doigt », « un tableau en plein écran, on zoome sur un détail », « question du quiz », « texte de la leçon », « écran d'accueil »), immersif = vrai si un tableau remplit tout l'écran au point qu'on a l'impression d'être dedans. Donne aussi « langue » : le code ISO (fr, en, es, de, it, pt, nl…) de la langue des textes de l'app à l'écran." },
       ] }],
-      generationConfig: { responseMimeType: "application/json", responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { debut: { type: "NUMBER" }, fin: { type: "NUMBER" }, quoi: { type: "STRING" }, immersif: { type: "BOOLEAN" } }, required: ["debut", "fin", "quoi", "immersif"] } } },
+      generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { langue: { type: "STRING" }, passages: { type: "ARRAY", items: { type: "OBJECT", properties: { debut: { type: "NUMBER" }, fin: { type: "NUMBER" }, quoi: { type: "STRING" }, immersif: { type: "BOOLEAN" } }, required: ["debut", "fin", "quoi", "immersif"] } } }, required: ["langue", "passages"] } },
     }),
   });
   await fetch(`${FILES}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": key } }).catch(() => {});
   if (!res.ok) throw new Error(`Analyse Gemini refusée (${res.status}).`);
   const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  const raw = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "[]") as Moment[];
+  const out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "{}") as { langue?: string; passages?: Moment[] };
+  const raw = out.passages ?? [];
+  const langue = (out.langue ?? "").toLowerCase().slice(0, 5) || null;
   const moments = raw.filter((m) => Number.isFinite(m.debut) && Number.isFinite(m.fin) && m.fin > m.debut).map((m) => ({ debut: Math.round(m.debut * 10) / 10, fin: Math.round(m.fin * 10) / 10, quoi: String(m.quoi).slice(0, 160), immersif: Boolean(m.immersif) }));
-  await db.from("ads_assets").update({ meta: { ...((a.meta as object) ?? {}), moments, moments_le: new Date().toISOString() } }).eq("id", id);
+  await db.from("ads_assets").update({ meta: { ...((a.meta as object) ?? {}), moments, langue, moments_le: new Date().toISOString() } }).eq("id", id);
   return moments;
 }
 

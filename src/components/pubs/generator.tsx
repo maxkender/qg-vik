@@ -10,6 +10,7 @@ import { useSigned } from "@/components/pubs/signed";
 import { adsAssetsStore, adsImageCatsStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
+import { uploadGros } from "@/lib/supabase/upload-gros";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsAsset, AdsFormat, GenCrea, GenHook } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -428,6 +429,7 @@ export function DemosFilmees({ slug }: { slug: string }) {
   const me = useMe();
   const demos = useRows(adsAssetsStore).filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee")).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const [busy, setBusy] = useState(0);
+  const [pct, setPct] = useState<number | null>(null);
   const urls = useSigned(demos.map((d) => d.fichier));
   async function upload(files: FileList | null) {
     for (const file of Array.from(files ?? []).filter((f) => f.type.startsWith("video/"))) {
@@ -437,10 +439,11 @@ export function DemosFilmees({ slug }: { slug: string }) {
       const id = newId();
       const ext = (file.name.split(".").pop() ?? "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
       const path = `assets/${slug}/demos/${id}.${ext}`;
-      const { error } = await supabaseBrowser().storage.from("creas").upload(path, file, { contentType: file.type });
-      if (error) toast.error(`${file.name} : ${error.message}`);
+      const err = await uploadGros("creas", path, file, (pct) => setPct(pct));
+      setPct(null);
+      if (err) toast.error(`${file.name} : ${/maximum allowed size|exceeded/i.test(err) ? "trop lourde pour la limite d'envoi de Supabase (Storage › Settings)" : err}`);
       else {
-        await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: "filmee", licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
+        await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: `filmee:${id}`, licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
         // L'IA la découpe en passages (le fil qui défile, un tableau en plein écran…) pour que chaque créa montre ce que dit son accroche.
         void fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyser_demo", id }) }).then((r) => r.json()).then((r: { moments?: unknown[]; error?: string }) => { if (r.moments) { toast.success(`${file.name} : ${r.moments.length} passages repérés`); void adsAssetsStore.load(); } else toast.error(`${file.name} : ${r.error ?? "analyse impossible"}`); });
       }
@@ -456,7 +459,7 @@ export function DemosFilmees({ slug }: { slug: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold">Démos filmées</h3>
         <label className={cn(btn, "h-8 cursor-pointer text-[12.5px]")}>
-          <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi (${busy})…` : "Déposer des vidéos"}
+          <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi${pct != null ? ` ${pct} %` : ""} (${busy})…` : "Déposer des vidéos"}
           <input type="file" accept="video/*" multiple className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         </label>
         <span className="text-[12px] text-muted-foreground">Entières, sans couper : chaque créa en prend un passage différent.</span>
@@ -466,7 +469,7 @@ export function DemosFilmees({ slug }: { slug: string }) {
           {demos.map((d) => (
             <figure key={d.id} className="group relative w-24 overflow-hidden rounded-lg border border-line bg-muted">
               {urls[d.fichier] ? <video src={urls[d.fichier]} muted loop playsInline autoPlay className="aspect-[9/16] w-full object-cover" /> : <div className="aspect-[9/16]" />}
-              {typeof (d.meta as { secondes?: number } | null)?.secondes === "number" && <span className="absolute bottom-1 left-1 rounded bg-foreground/80 px-1 font-mono text-[10px] text-background">{Math.round((d.meta as { secondes: number }).secondes)} s{(d.meta as { moments?: unknown[] }).moments ? ` · ${(d.meta as { moments: unknown[] }).moments.length} passages` : ""}</span>}
+              {typeof (d.meta as { secondes?: number } | null)?.secondes === "number" && <span className="absolute bottom-1 left-1 rounded bg-foreground/80 px-1 font-mono text-[10px] text-background">{Math.round((d.meta as { secondes: number }).secondes)} s{(d.meta as { langue?: string }).langue ? ` · ${(d.meta as { langue: string }).langue.toUpperCase()}` : ""}</span>}
               <button type="button" onClick={() => void remove(d)} aria-label="Retirer" className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-md bg-card/90 text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad"><Trash2 className="size-3" /></button>
             </figure>
           ))}

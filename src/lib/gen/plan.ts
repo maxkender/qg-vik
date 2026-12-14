@@ -266,10 +266,12 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   // Démos filmées à la main (déposées dans le Générateur) : une créa sur deux en prend un passage.
   let filmee: { url: string; secondes: number | null } | null = null;
   if (recipe.plans.some((p) => p.style === "demo")) {
-    const { data: fv } = await db.from("ads_assets").select("id, fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
-    for (const v of fv ?? []) for (const m of (v.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `filmee:${v.id}` });
+    // Seulement les démos filmées dans la langue de la créa (l'IA lit la langue de l'app à l'écran).
+    const { data: fvAll } = await db.from("ads_assets").select("id, fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
+    const fv = (fvAll ?? []).filter((v) => (v.meta as { langue?: string } | null)?.langue?.slice(0, 2) === c.langue.slice(0, 2));
+    for (const v of fv) for (const m of (v.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `filmee:${v.id}` });
     const cm = (c.props as { moment?: { src: string } } | null)?.moment;
-    if (fv?.length) {
+    if (fv.length) {
       const pick = (cm?.src.startsWith("filmee:") && fv.find((v) => `filmee:${v.id}` === cm.src)) || fv[Math.floor(seed(c.id, 11) * fv.length)];
       const { data: u } = await db.storage.from("creas").createSignedUrl(pick.fichier as string, 6 * 3600);
       if (u?.signedUrl) filmee = { url: u.signedUrl, secondes: (pick.meta as { secondes?: number } | null)?.secondes ?? null };
