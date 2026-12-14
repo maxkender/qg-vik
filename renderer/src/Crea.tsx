@@ -54,6 +54,8 @@ export function Crea(props: CreaProps) {
       {props.musique && (
         <Audio
           src={props.musique}
+          // Un son plus court que la vidéo repart du début au lieu de laisser un blanc.
+          loop
           // Avec une voix-off, la musique passe en fond.
           volume={(f) => interpolate(f, [0, 10, durationInFrames - FPS, durationInFrames], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) * (props.voix ? 0.22 : 0.8)}
         />
