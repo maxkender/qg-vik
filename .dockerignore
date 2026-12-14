@@ -1,0 +1,6 @@
+# Image du serveur de montage (renderer/Dockerfile) : seulement le moteur et les recettes.
+*
+!renderer
+!src/lib/gen/recipe.ts
+renderer/node_modules
+renderer/out
