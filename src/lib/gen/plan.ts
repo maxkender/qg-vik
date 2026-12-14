@@ -21,7 +21,9 @@ type ArtPick = { slug: string; titre: string; artiste: string; annee: string; te
  * pour l'app et la langue. Chaque œuvre a une leçon dans le dépôt et passe le contrôle « pas de nu ni de violence ».
  */
 export async function drawArtworks(db: SupabaseClient, app: string, langue: string, n: number, takenSlugs: string[], per = 3): Promise<ArtPick[][]> {
-  const { repo, list } = await loadArtworks(db, app);
+  const cat = await loadArtworks(db, app).catch((e: unknown) => e as Error);
+  if (cat instanceof Error) return drawFromQg(db, langue, n, per, cat);
+  const { repo, list } = cat;
   const taken = new Set(takenSlugs);
   const pool = shuffle(list.filter((a) => !taken.has(a.slug)));
   if (pool.length < n * per) throw new Error(`Plus que ${pool.length} œuvres jamais sorties en ${langue}.`);
@@ -50,6 +52,20 @@ export async function drawArtworks(db: SupabaseClient, app: string, langue: stri
   }))).filter((x): x is ArtPick => Boolean(x));
   if (picks.length < n * per) throw new Error("Copie des œuvres impossible.");
   return Array.from({ length: n }, (_, i) => picks.slice(i * per, i * per + per));
+}
+
+/**
+ * Repli quand le dépôt de l'app est illisible : les tableaux vérifiés du QG (titre et artiste connus).
+ * Chaque créa en tire un jeu mélangé ; un même tableau peut revenir d'une créa à l'autre.
+ */
+async function drawFromQg(db: SupabaseClient, langue: string, n: number, per: number, cause: Error): Promise<ArtPick[][]> {
+  const { data } = await db.from("ads_assets").select("id, fichier, meta").eq("type", "image").contains("tags", ["tableau"]);
+  const ok = (data ?? []).filter((a) => { const m = a.meta as { verifie?: boolean; statut?: string; titre?: string } | null; return m?.verifie && m.statut !== "proposee" && m.titre; });
+  if (ok.length < per) throw cause;
+  const items = ok.map((a) => { const m = a.meta as { titre: string; artiste?: string; annee?: string }; return { slug: a.id as string, title: m.titre, artist: m.artiste ?? "", year: m.annee ?? "", image: a.fichier as string }; });
+  const tr = await translateArtworks(items.map((i) => ({ slug: i.slug, title: i.title, artist: i.artist, teaser: "" })), langue);
+  const picks: ArtPick[] = items.map((i) => ({ slug: i.slug, titre: tr.get(i.slug)?.titre ?? i.title, artiste: i.artist, annee: i.year, texte: "", image: i.image }));
+  return Array.from({ length: n }, () => shuffle(picks).slice(0, per));
 }
 
 /** La phrase du plan « démo », sous l'accroche, dans la langue de la créa. */
