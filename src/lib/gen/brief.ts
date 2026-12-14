@@ -13,7 +13,7 @@ type Choix = {
  * « Nouvelle créa » : une demande en langage naturel (« pour Artura, des génies en noir et blanc, musique épique, 5 créas »)
  * devient un tirage précis : format, langue, fonds, musique, voix-off, accroches et style du texte.
  */
-export async function brief(db: SupabaseClient, q: { app: string; texte: string; who: string; langue?: string; image?: { mimeType: string; data: string } }) {
+export async function brief(db: SupabaseClient, q: { app: string; texte: string; who: string; langue?: string; image?: { mimeType: string; data: string }; force?: { format?: string; son?: string } }) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const [{ data: formats }, { data: cats }, { data: sons }] = await Promise.all([
@@ -45,10 +45,10 @@ N'invente aucun id : prends-les dans le catalogue.`;
   const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
   let c: Choix;
   try { c = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "{}") as Choix; } catch { throw new Error("Demande pas comprise, reformule."); }
-  const format = (formats ?? []).find((f) => f.id === c.format)?.id;
+  const format = (formats ?? []).find((f) => f.id === (q.force?.format ?? c.format))?.id;
   if (!format) throw new Error(c.reponse || "Aucun format ne correspond à cette demande.");
   const fonds = catalogue.fonds.some((f) => f.id === c.fonds) ? c.fonds : undefined;
-  const son = (sons ?? []).some((s) => s.id === c.musique_id) ? c.musique_id : undefined;
+  const son = q.force?.son ?? ((sons ?? []).some((s) => s.id === c.musique_id) ? c.musique_id : undefined);
   const musique = !son && c.musique_categorie && tags.includes(c.musique_categorie) ? c.musique_categorie : undefined;
   const voixId = voix.some((v) => v.id === c.voix) ? c.voix : undefined;
   const accroches = (c.accroches ?? []).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().slice(0, 160)).slice(0, 5);
@@ -61,19 +61,41 @@ N'invente aucun id : prends-les dans le catalogue.`;
  * Recrée une pub de la veille pour une de nos apps : Gemini regarde la pub (image et texte),
  * reprend sa mécanique (format, ton, type d'images, musique) et l'adapte à l'app choisie.
  */
+// Le format d'une pub concurrente, refait à l'identique pour une app qui n'a pas le même contenu (ex. Proust : mots → Artura : tableaux).
+const EQUIVALENT: Record<string, Record<string, string>> = { lockscreen: { artura: "lockscreen-tableaux" } };
+
 export async function recreate(db: SupabaseClient, q: { veille: string; app: string; who: string; langue?: string; consigne?: string }) {
-  const { data: ad } = await db.from("ads_veille").select("id, page_name, texte, titre, fichier, format_id, langue").eq("id", q.veille).single();
+  const { data: ad } = await db.from("ads_veille").select("id, page_name, texte, titre, fichier, format_id, langue, video_url, media").eq("id", q.veille).single();
   if (!ad) throw new Error("Pub introuvable.");
   let image: { mimeType: string; data: string } | undefined;
   if (ad.fichier && !/\.mp4$/i.test(ad.fichier as string)) {
     const { data: blob } = await db.storage.from("creas").download(ad.fichier as string);
     if (blob && blob.size < 1_500_000) image = { mimeType: blob.type || "image/jpeg", data: Buffer.from(await blob.arrayBuffer()).toString("base64") };
   }
-  const texte = `Recrée cette pub du concurrent « ${ad.page_name ?? "?"} » pour notre app ${q.app} : même mécanique (même format, même mise en page du texte, même type d'images et même énergie de musique), mais le message et les accroches adaptés à ${q.app}.
-${ad.format_id ? `Format déjà identifié pour cette pub : ${ad.format_id}.` : ""}
+  // Fidèle : même format (ou son équivalent pour l'app) et même musique que la pub.
+  const { data: fmts } = await db.from("ads_formats").select("id").not("recette", "is", null);
+  const fid = ad.format_id ? EQUIVALENT[ad.format_id as string]?.[q.app] ?? ad.format_id : null;
+  const format = fid && (fmts ?? []).some((f) => f.id === fid) ? (fid as string) : undefined;
+  let son: string | undefined;
+  if (ad.media === "video" && ad.video_url) {
+    const { data: deja } = await db.from("ads_assets").select("id").eq("source", `veille:${ad.id}`).eq("type", "son").maybeSingle();
+    if (deja) son = deja.id as string;
+    else {
+      const { copyVeilleVideo } = await import("@/lib/gen/sons");
+      const path = await copyVeilleVideo(db, ad as { id: string; video_url: string }).catch(() => null);
+      if (path) {
+        const tag = String(ad.page_name ?? "concurrent").split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9]/g, "") || "concurrent";
+        const { data: row } = await db.from("ads_assets").insert({ app_slug: null, type: "son", nom: `${ad.page_name ?? "Concurrent"} · recréée`, fichier: path, taille: null, tags: ["musique", tag, "concurrent"], formats: [], source: `veille:${ad.id}`, licence: "À vérifier (son d'une pub)", meta: { veille: ad.id, page: ad.page_name }, created_by: q.who }).select("id").single();
+        son = row?.id as string | undefined;
+      }
+    }
+  }
+  const texte = `Recrée FIDÈLEMENT cette pub du concurrent « ${ad.page_name ?? "?"} » pour notre app ${q.app} : même mécanique, même structure de phrase dans l'accroche, même ton, même rythme, même type d'images. Seuls changent les images et ce qui est propre à ${q.app}.
+Écris 5 accroches qui reprennent exactement la structure de l'accroche visible sur l'image (ex. « Pov : j'ai remarqué qu'une amie avait … sur son écran de verrouillage » devient pour une app de tableaux « Pov : j'ai remarqué qu'une amie avait un chef-d'œuvre différent sur son écran de verrouillage »), dans la langue demandée.
+${format ? `Le format est imposé : ${format}.` : ad.format_id ? `Format identifié pour cette pub : ${ad.format_id}.` : ""}
 Texte de la pub : « ${[ad.titre, ad.texte].filter(Boolean).join(" — ").slice(0, 700)} »
-${image ? "L'image jointe est la pub." : ""}${q.consigne ? `\nConsigne en plus : ${q.consigne}` : ""}`;
-  const out = await brief(db, { app: q.app, texte, who: q.who, langue: q.langue ?? "fr", image });
+${image ? "L'image jointe est la première image de la pub (l'accroche y est écrite)." : ""}${q.consigne ? `\nConsigne en plus : ${q.consigne}` : ""}`;
+  const out = await brief(db, { app: q.app, texte, who: q.who, langue: q.langue ?? "fr", image, force: { format, son } });
   await db.from("ads_veille").update({ statut: "recree", updated_at: new Date().toISOString() }).eq("id", ad.id);
   return out;
 }

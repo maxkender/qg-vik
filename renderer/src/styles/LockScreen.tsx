@@ -1,5 +1,5 @@
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import type { Anim, Fond } from "../../../src/lib/gen/recipe";
+import type { Anim, Fond, Oeuvre } from "../../../src/lib/gen/recipe";
 import { Background } from "./Background";
 
 const shadow = "0 2px 18px rgba(0,0,0,0.25)";
@@ -23,17 +23,22 @@ function Camera({ size }: { size: number }) {
  * Style « écran de verrouillage iPhone » : la date du jour, l'heure en grand, et un widget
  * avec un mot en gras et sa définition courte. Le fond (un tableau) zoome lentement.
  */
-export function LockScreen({ fond, anim, frames, date, heure, mot, definition }: { fond: Fond; anim: Anim; frames: number; date: string; heure: string; mot: string; definition: string }) {
+export function LockScreen({ fond, anim, frames, date, heure, mot, definition, oeuvres }: { fond: Fond; anim: Anim; frames: number; date: string; heure: string; mot: string; definition: string; oeuvres?: Oeuvre[] }) {
   const frame = useCurrentFrame();
+  // Défilé : toutes les ~1,1 s l'heure avance d'une heure et le widget (et le fond) passe au chef-d'œuvre suivant.
+  const n = oeuvres?.length ?? 0;
+  const idx = n ? Math.min(n - 1, Math.floor((frame / frames) * n)) : 0;
+  const cur = n ? oeuvres![idx] : null;
+  if (cur) { fond = { type: "image", url: cur.image }; mot = cur.titre; definition = cur.sous_titre; heure = `${String(idx + 1).padStart(2, "0")}:00`; }
   const { width, height } = useVideoConfig();
   const k = width / 1080;
   const top = height > 1500 ? 1 : 0.55; // en 1:1 et 4:5, tout remonte
-  const widgetIn = interpolate(frame, [6, 18], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const widgetIn = n ? 1 : interpolate(frame, [6, 18], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const def = definition.length > 90 ? `${definition.slice(0, 88).replace(/\s+\S*$/, "")}…` : definition;
   const ui = { fontFamily: "Inter, sans-serif", color: "#fff", textShadow: shadow } as const;
   return (
     <AbsoluteFill>
-      <Background fond={fond} anim={anim} frames={frames} />
+      <Background fond={fond} anim={n ? "aucune" : anim} frames={frames} />
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.12) 38%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.25) 100%)" }} />
       {/* Barre d'état */}
       <div style={{ ...ui, position: "absolute", top: 46 * k * top + 8 * k, left: 92 * k, right: 80 * k, display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 34 * k, fontWeight: 600 }}>
