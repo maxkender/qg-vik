@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   record:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 150
     env:
       JOB: ${{ inputs.job }}
