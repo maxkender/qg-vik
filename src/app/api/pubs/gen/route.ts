@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { callGemini } from "@/lib/assistant/gemini";
-import { commander } from "@/lib/gen/edit";
+import { commander, modifier, type Changes } from "@/lib/gen/edit";
 import { prepare, renderProps } from "@/lib/gen/plan";
 import { launchRender } from "@/lib/pubs/recording";
 import { importMusic, importPaintings } from "@/lib/gen/sources";
@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; changes?: Changes };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -30,6 +30,10 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === "commander" && body.id && body.ordre?.trim()) {
       const out = await commander(db, { id: body.id, ordre: body.ordre.trim().slice(0, 500) });
+      return NextResponse.json({ ...out, rendu: out.change ? await render() : null });
+    }
+    if (body.action === "modifier" && body.id && body.changes && typeof body.changes === "object") {
+      const out = await modifier(db, { id: body.id, changes: body.changes });
       return NextResponse.json({ ...out, rendu: out.change ? await render() : null });
     }
     if (body.action === "rendre") return NextResponse.json({ rendu: await render() });

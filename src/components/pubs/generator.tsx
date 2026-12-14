@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, CornerDownLeft, Download, Plus, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -10,7 +10,7 @@ import { useSigned } from "@/components/pubs/signed";
 import { adsAssetsStore, adsImageCatsStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
-import type { GenCrea, GenHook } from "@/lib/types";
+import type { AdsAsset, AdsFormat, GenCrea, GenHook } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const post = (body: object) => fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "réseau" }));
@@ -93,12 +93,13 @@ export function Generator({ slug }: { slug: string }) {
           <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button>
         </p>
       )}
-      <Grid creas={shown} onAction={(action, id) => void run(action, { id })} />
+      <Grid creas={shown} formats={formats} assets={assets} onAction={(action, id) => void run(action, { id })} />
     </>
   );
 }
 
-function Grid({ creas, onAction }: { creas: GenCrea[]; onAction: (action: "garder" | "jeter", id: string) => void }) {
+function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats: AdsFormat[]; assets: AdsAsset[]; onAction: (action: "garder" | "jeter", id: string) => void }) {
+  const [edit, setEdit] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
   return (
     <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -116,8 +117,10 @@ function Grid({ creas, onAction }: { creas: GenCrea[]; onAction: (action: "garde
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
               {c.erreur && <p className="text-[11.5px] text-bad">{c.erreur}</p>}
               {c.statut !== "jetee" && <Commande id={c.id} />}
+              {edit === c.id && <Editor crea={c} format={formats.find((f) => f.id === c.format_id)} assets={assets} onClose={() => setEdit(null)} />}
               <div className="mt-1 flex gap-1">
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
+                <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
                 <button type="button" onClick={() => onAction("jeter", c.id)} className={cn(btn, "h-7 px-2 text-[12px]", c.statut !== "rendu" && "ml-auto")} aria-label="Jeter"><Trash2 className="size-3" /></button>
               </div>
@@ -125,6 +128,109 @@ function Grid({ creas, onAction }: { creas: GenCrea[]; onAction: (action: "garde
           </article>
         );
       })}
+    </div>
+  );
+}
+
+type Art = { slug: string; titre: string; artiste?: string; image: string };
+type Reglage = { taille?: number; position?: "haut" | "centre" | "bas" };
+
+/** Édition à la main : accroche, musique, texte, œuvres et durées. Enregistrer relance le rendu. */
+function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: AdsFormat; assets: AdsAsset[]; onClose: () => void }) {
+  const sons = assets.filter((a) => a.type === "son");
+  const fichiers = new Map(assets.map((a) => [a.id, a.fichier]));
+  const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage };
+  const plans = ((format?.recette as { plans?: { style: string; duree: number }[] } | undefined)?.plans ?? []);
+  const oeuvres0 = props.oeuvres ?? [];
+  const [accroche, setAccroche] = useState(crea.hook_texte ?? "");
+  const [musique, setMusique] = useState(crea.musique ?? "");
+  const [taille, setTaille] = useState(props.texte?.taille ?? 1);
+  const [position, setPosition] = useState<Reglage["position"]>(props.texte?.position);
+  const [ordre, setOrdre] = useState(oeuvres0.map((_, i) => i + 1));
+  const [remplacer, setRemplacer] = useState<number[]>([]);
+  const [durees, setDurees] = useState<Record<string, number>>(Object.fromEntries(plans.map((p, i) => [String(i), props.durees?.[i] ?? p.duree])));
+  const [busy, setBusy] = useState(false);
+  const [photos, setPhotos] = useState(oeuvres0.length ? [] : crea.tableaux);
+  const thumbs = useSigned([...oeuvres0.map((o) => o.image), ...crea.tableaux.map((id) => fichiers.get(id) ?? null)]);
+
+  function move(k: number) { setOrdre((o) => { const n = [...o]; [n[k - 1], n[k]] = [n[k], n[k - 1]]; return n; }); }
+  async function save() {
+    const changes: Record<string, unknown> = {};
+    if (accroche.trim() && accroche.trim() !== (crea.hook_texte ?? "")) changes.accroche = accroche.trim();
+    if (musique && musique !== crea.musique) changes.musique = musique;
+    if (taille !== (props.texte?.taille ?? 1) || position !== props.texte?.position) changes.texte = { taille, ...(position ? { position } : {}) };
+    if (ordre.length !== oeuvres0.length || ordre.some((n, i) => n !== i + 1)) changes.ordre_oeuvres = ordre;
+    if (remplacer.length) changes.remplacer_oeuvres = remplacer.map((n) => ordre.indexOf(n) + 1).filter((n) => n > 0);
+    const d = Object.fromEntries(Object.entries(durees).filter(([k, v]) => v !== (props.durees?.[Number(k)] ?? plans[Number(k)]?.duree)));
+    if (Object.keys(d).length) changes.durees = d;
+    if (photos.length && photos.join() !== crea.tableaux.join()) changes.tableaux = photos;
+    if (!Object.keys(changes).length) return onClose();
+    setBusy(true);
+    const res = (await post({ action: "modifier", id: crea.id, changes })) as { error?: string; rendu?: string | null };
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    toast("Modifiée · nouveau rendu en cours");
+    if (res.rendu) toast.error(`Rendu pas lancé : ${res.rendu}`);
+    void genCreasStore.load();
+    onClose();
+  }
+
+  const label = "text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground";
+  return (
+    <div className="mt-1 flex flex-col gap-2 rounded-lg border border-line bg-background/60 p-2">
+      {crea.hook_texte !== null && <label className="flex flex-col gap-1"><span className={label}>Accroche</span><textarea value={accroche} onChange={(e) => setAccroche(e.target.value)} rows={2} className={cn(field, "h-auto py-1 text-[12px]")} /></label>}
+      <label className="flex flex-col gap-1"><span className={label}>Musique</span>
+        <select value={musique} onChange={(e) => setMusique(e.target.value)} className={cn(field, "h-7 text-[12px]")}>
+          {!musique && <option value="">—</option>}
+          {sons.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-col gap-1"><span className={label}>Texte</span>
+        <div className="flex items-center gap-2">
+          <input type="range" min={0.6} max={1.6} step={0.1} value={taille} onChange={(e) => setTaille(Number(e.target.value))} aria-label="Taille du texte" className="flex-1 accent-foreground" />
+          <span className="w-8 text-right font-mono text-[11px]">×{taille.toFixed(1)}</span>
+        </div>
+        <div className="flex gap-1">{(["haut", "centre", "bas"] as const).map((p) => <button key={p} type="button" className={chip(position === p)} onClick={() => setPosition(position === p ? undefined : p)}>{p}</button>)}</div>
+      </div>
+      {ordre.length > 0 && (
+        <div className="flex flex-col gap-1"><span className={label}>Œuvres</span>
+          {ordre.map((n, k) => { const o = oeuvres0[n - 1]; const swap = remplacer.includes(n); return (
+            <div key={n} className={cn("flex items-center gap-1.5", swap && "opacity-50")}>
+              {thumbs[o.image] ? <img src={thumbs[o.image]} alt="" className="size-7 shrink-0 rounded object-cover" /> : <span className="size-7 shrink-0 rounded bg-muted" />}
+              <span className="min-w-0 flex-1 truncate text-[11.5px]" title={o.titre}>{swap ? "Remplacée au rendu" : o.titre}</span>
+              <button type="button" disabled={k === 0} onClick={() => move(k)} className="text-muted-foreground hover:text-foreground disabled:opacity-30" aria-label="Monter"><ArrowUp className="size-3" /></button>
+              <button type="button" onClick={() => setRemplacer((r) => (swap ? r.filter((x) => x !== n) : [...r, n]))} className={cn("hover:text-foreground", swap ? "text-foreground" : "text-muted-foreground")} aria-label="Remplacer"><Shuffle className="size-3" /></button>
+              <button type="button" disabled={ordre.length <= 1} onClick={() => { setOrdre((o) => o.filter((x) => x !== n)); setRemplacer((r) => r.filter((x) => x !== n)); }} className="text-muted-foreground hover:text-bad disabled:opacity-30" aria-label="Retirer"><X className="size-3" /></button>
+            </div>
+          ); })}
+        </div>
+      )}
+      {photos.length > 0 && (
+        <div className="flex flex-col gap-1"><span className={label}>Photos · {photos.length}</span>
+          <div className="flex flex-wrap gap-1">{photos.map((id, k) => { const f = fichiers.get(id); return (
+            <div key={id} className="group relative size-11 shrink-0 overflow-hidden rounded">
+              {f && thumbs[f] ? <img src={thumbs[f]} alt="" className="size-full object-cover" /> : <span className="block size-full bg-muted" />}
+              <div className="absolute inset-0 flex items-start justify-between p-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
+                <button type="button" disabled={k === 0} onClick={() => setPhotos((l) => { const n = [...l]; [n[k - 1], n[k]] = [n[k], n[k - 1]]; return n; })} className="rounded bg-black/60 p-0.5 text-white disabled:opacity-0" aria-label="Avancer"><ArrowUp className="size-3 -rotate-90" /></button>
+                <button type="button" disabled={photos.length <= 3} onClick={() => setPhotos((l) => l.filter((x) => x !== id))} className="rounded bg-black/60 p-0.5 text-white disabled:opacity-0" aria-label="Retirer"><X className="size-3" /></button>
+              </div>
+            </div>
+          ); })}</div>
+        </div>
+      )}
+      {plans.length > 0 && (
+        <div className="flex flex-col gap-1"><span className={label}>Durées (s)</span>
+          <div className="flex flex-wrap gap-1">{plans.map((p, i) => (
+            <label key={i} className="flex items-center gap-1 text-[11px] text-muted-foreground">{p.style}
+              <input type="number" min={1} max={15} step={0.5} value={durees[String(i)]} onChange={(e) => setDurees((d) => ({ ...d, [String(i)]: Number(e.target.value) }))} className={cn(field, "h-6 w-12 px-1 font-mono text-[11px]")} />
+            </label>
+          ))}</div>
+        </div>
+      )}
+      <div className="flex gap-1">
+        <button type="button" disabled={busy} onClick={() => void save()} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}>{busy ? "Envoi…" : "Re-rendre"}</button>
+        <button type="button" onClick={onClose} className={cn(btn, "h-7 px-2 text-[12px]")}>Annuler</button>
+      </div>
     </div>
   );
 }

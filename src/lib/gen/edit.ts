@@ -5,11 +5,11 @@ import { drawArtworks } from "@/lib/gen/plan";
 import type { Recipe } from "@/lib/gen/recipe";
 
 type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
-type Changes = {
+export type Changes = {
   accroche?: string | null; musique?: string | null;
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
   durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas" } | null;
-  reponse?: string;
+  tableaux?: string[]; reponse?: string;
 };
 
 /**
@@ -54,6 +54,14 @@ Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
   let ch: Changes;
   try { ch = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "{}") as Changes; } catch { throw new Error("Commande pas comprise, reformule."); }
 
+  return applyChanges(db, c, recipe, ch, q.ordre);
+}
+
+/** Applique des changements précis à une créa et la remet en attente de rendu. Partagé par la commande et l'édition manuelle. */
+async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { id: string; app_slug: string; langue: string; props: unknown }, recipe: Recipe, ch: Changes, label: string) {
+  const { data: sons } = await db.from("ads_assets").select("id").eq("type", "son");
+  const props = (c.props ?? {}) as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Changes["texte"]; [k: string]: unknown };
+  const oeuvres = props.oeuvres ?? [];
   const patch: Record<string, unknown> = {};
   const next = { ...props };
   if (typeof ch.accroche === "string" && ch.accroche.trim()) { patch.hook_texte = ch.accroche.trim().slice(0, 160); patch.hook_id = null; }
@@ -86,9 +94,21 @@ Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
     if (ch.texte.position && ["haut", "centre", "bas"].includes(ch.texte.position)) t.position = ch.texte.position;
     next.texte = t;
   }
+  // Photos d'un montage (catégorie de photos) : réordonner ou retirer, jamais en ajouter d'inconnues.
+  const tabs = (c.tableaux as string[] | undefined) ?? [];
+  if (ch.tableaux?.length) { const t = ch.tableaux.filter((id) => tabs.includes(id)); if (t.length && JSON.stringify(t) !== JSON.stringify(tabs)) patch.tableaux = t; }
   const changed = Object.keys(patch).length > 0 || JSON.stringify(next) !== JSON.stringify(props);
   if (!changed) return { reponse: ch.reponse || "Rien à changer.", change: false };
-  const hist = [...((props.commandes as string[] | undefined) ?? []), q.ordre].slice(-20);
-  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", q.id);
+  const hist = [...((props.commandes as string[] | undefined) ?? []), label].slice(-20);
+  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", c.id);
   return { reponse: ch.reponse || "C'est fait.", change: true };
+}
+
+/** Édition manuelle : mêmes changements que la commande, choisis à la main. */
+export async function modifier(db: SupabaseClient, q: { id: string; changes: Changes }) {
+  const { data: c } = await db.from("gen_creas").select("*").eq("id", q.id).single();
+  if (!c) throw new Error("Créa introuvable.");
+  const { data: fmt } = await db.from("ads_formats").select("recette").eq("id", c.format_id).single();
+  const ch: Changes = { ...q.changes, reponse: undefined };
+  return applyChanges(db, c, fmt?.recette as Recipe, ch, "modif manuelle");
 }
