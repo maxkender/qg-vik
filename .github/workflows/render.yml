@@ -31,7 +31,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: renderer/package-lock.json }
       - name: ffmpeg et polices
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji >/dev/null
+        timeout-minutes: 12
+        run: |
+          # Les miroirs apt bloquent parfois : on réessaie, puis ffmpeg statique en dernier recours.
+          for i in 1 2 3; do
+            timeout 180 sudo apt-get update -qq -o Acquire::Retries=2 && timeout 240 sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji >/dev/null && exit 0
+            sleep 5
+          done
+          curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz | tar xJ -C /tmp
+          sudo cp /tmp/ffmpeg-*-static/ffmpeg /tmp/ffmpeg-*-static/ffprobe /usr/local/bin/
       - name: Dépendances
         working-directory: renderer
         run: npm ci --no-audit --no-fund
