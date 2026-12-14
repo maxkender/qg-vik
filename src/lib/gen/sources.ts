@@ -44,7 +44,7 @@ async function aicSearch(theme: string, max: number): Promise<Found[]> {
  * Meta refuse la nudité et la violence, même dans la peinture classique : Gemini regarde chaque tableau.
  * Renvoie null si la vérification n'a pas pu se faire (le tableau reste alors hors tirage).
  */
-async function adSafe(buf: Buffer, mime: string): Promise<{ ok: boolean; raison: string } | null> {
+export async function adSafe(buf: Buffer, mime: string): Promise<{ ok: boolean; raison: string } | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
   const res = await callGemini(key, "generateContent", {
@@ -167,4 +167,83 @@ export async function loadWords(db: SupabaseClient, app: string, langue: string)
   if (!repo) throw new Error(`Pas de dépôt pour ${app}.`);
   const raw = await gh<string>(`/repos/${repo}/contents/content/${encodeURIComponent(langue)}/pilot_words.json`, true);
   return (JSON.parse(raw) as Word[]).filter((w) => w.lemma && w.definition);
+}
+
+/** Un CSV simple (guillemets doublés pris en charge). */
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...rest] = rows;
+  return rest.filter((r) => r.length === head.length).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+
+export type CatalogArtwork = { slug: string; title: string; artist: string; year: string; large: string; thumb: string };
+
+async function appRepo(db: SupabaseClient, app: string) {
+  const { data } = await db.from("dev_app_settings").select("repo").eq("app_slug", app).maybeSingle();
+  const repo = repoOf(data?.repo);
+  if (!repo) throw new Error(`Pas de dépôt pour ${app}.`);
+  return repo;
+}
+
+/** Le catalogue d'œuvres d'Artura (catalog/images_manifest.csv du dépôt) : domaine public, peintures et dessins seulement. */
+export async function loadArtworks(db: SupabaseClient, app: string): Promise<{ repo: string; list: CatalogArtwork[] }> {
+  const repo = await appRepo(db, app);
+  const csv = await gh<string>(`/repos/${repo}/contents/catalog/images_manifest.csv`, true);
+  const list = parseCsv(csv)
+    .filter((r) => r.slug && r.large_url && /public domain|cc0|pd/i.test(r.license ?? "") && (r.kind ?? "2d") === "2d")
+    .map((r) => ({ slug: r.slug, title: r.title, artist: r.artist, year: r.year, large: r.large_url, thumb: r.thumb_url || r.large_url }));
+  return { repo, list };
+}
+
+/** L'accroche courte (teaser) d'une œuvre, lue dans sa leçon. Null si la leçon n'existe pas. */
+export async function artworkTeaser(repo: string, slug: string): Promise<string | null> {
+  const raw = await gh<string>(`/repos/${repo}/contents/catalog/lessons/${encodeURIComponent(slug)}.json`, true).catch(() => null);
+  if (!raw) return null;
+  try { return (JSON.parse(raw) as { teaser?: string }).teaser ?? null; } catch { return null; }
+}
+
+/** Traduit titres et accroches dans la langue de la créa (titre d'usage : « La Nuit étoilée »). En anglais, rien à faire. */
+export async function translateArtworks(items: { slug: string; title: string; artist: string; teaser: string }[], langue: string) {
+  const same = new Map(items.map((i) => [i.slug, { titre: i.title, texte: i.teaser }]));
+  const key = process.env.GEMINI_API_KEY;
+  if (langue.startsWith("en") || !key || !items.length) return same;
+  const res = await callGemini(key, "generateContent", {
+    contents: [{ role: "user", parts: [{ text: `Traduis pour un widget d'app d'art, en langue « ${langue} ». Pour chaque œuvre : "titre" = le titre sous lequel l'œuvre est connue dans cette langue ; "texte" = l'accroche traduite naturellement, moins de 100 caractères, sans guillemets. Réponds par un tableau JSON [{"slug","titre","texte"}].\n${JSON.stringify(items.map(({ slug, title, artist, teaser }) => ({ slug, title, artist, teaser })))}` }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+  }).catch(() => null);
+  const out = (await res?.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
+  try {
+    const list = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "[]") as { slug: string; titre: string; texte: string }[];
+    for (const t of list) if (same.has(t.slug) && t.titre && t.texte) same.set(t.slug, { titre: t.titre, texte: t.texte });
+  } catch { /* on garde l'anglais */ }
+  return same;
+}
+
+/** L'icône de l'app, copiée une fois depuis son dépôt dans les assets (étiquette « icone »). */
+export async function appIcon(db: SupabaseClient, app: string): Promise<string | null> {
+  const { data: have } = await db.from("ads_assets").select("fichier").eq("app_slug", app).contains("tags", ["icone"]).limit(1).maybeSingle();
+  if (have?.fichier) return have.fichier as string;
+  const repo = await appRepo(db, app).catch(() => null);
+  if (!repo) return null;
+  const dir = await gh<{ name: string; path: string; size: number }[]>(`/repos/${repo}/contents/${encodeURIComponent(app.charAt(0).toUpperCase() + app.slice(1))}/Assets.xcassets/AppIcon.appiconset`).catch(() => []);
+  const png = dir.filter((f) => /\.png$/i.test(f.name)).sort((a, b) => b.size - a.size)[0];
+  if (!png) return null;
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents/${png.path.split("/").map(encodeURIComponent).join("/")}`, { headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: "application/vnd.github.raw" }, cache: "no-store" });
+  if (!res.ok) return null;
+  const path = `assets/${app}/icone.png`;
+  const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "image/png", upsert: true });
+  if (error) return null;
+  await db.from("ads_assets").insert({ id: crypto.randomUUID(), app_slug: app, type: "image", nom: "Icône de l'app", fichier: path, tags: ["icone"], formats: [], source: `repo:${repo}:icone`, meta: {}, created_by: "qg" });
+  return path;
 }

@@ -4,6 +4,7 @@ import type { CreaProps } from "./Root";
 import { CenteredText } from "./styles/CenteredText";
 import { LockScreen } from "./styles/LockScreen";
 import { Background } from "./styles/Background";
+import { HomeScreen } from "./styles/HomeScreen";
 
 const FADE = 8;
 
@@ -16,6 +17,7 @@ function PlanView({ plan, props, first }: { plan: Plan; props: CreaProps; first:
     <AbsoluteFill style={{ opacity }}>
       {plan.style === "centered_text" && <CenteredText fond={plan.fond} anim={plan.anim} frames={frames} texte={plan.textes.texte ?? ""} />}
       {plan.style === "lockscreen" && <LockScreen fond={plan.fond} anim={plan.anim} frames={frames} date={props.date} heure={props.heure} mot={plan.textes.mot ?? ""} definition={plan.textes.definition ?? ""} />}
+      {plan.style === "homescreen" && <HomeScreen fond={plan.fond} frames={frames} heure={props.heure} langue={props.langue} oeuvres={plan.oeuvres ?? []} jours={plan.jours ?? []} app={plan.app ?? { nom: "", icone: null, widget: "" }} />}
       {plan.style === "image" && <Background fond={plan.fond} anim={plan.anim} frames={frames} />}
     </AbsoluteFill>
   );

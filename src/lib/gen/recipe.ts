@@ -4,14 +4,20 @@
  */
 export const FPS = 30;
 export type Fond = { type: "image"; url: string } | { type: "video"; url: string } | { type: "couleur"; couleur: string };
-export type Style = "centered_text" | "lockscreen" | "image";
+export type Style = "centered_text" | "lockscreen" | "image" | "homescreen";
 export type Anim = "zoom_lent" | "fondu" | "aucune";
-export type Plan = { style: Style; fond: Fond; duree: number; anim: Anim; textes: Record<string, string> };
+/** Une œuvre montrée dans un widget (écran d'accueil Artura). */
+export type Oeuvre = { image: string; titre: string; sous_titre: string; texte: string };
+export type Plan = {
+  style: Style; fond: Fond; duree: number; anim: Anim; textes: Record<string, string>;
+  /** Écran d'accueil : les œuvres du widget, une par jour, le nom des jours, et l'app (nom, icône, titre du widget). */
+  oeuvres?: Oeuvre[]; jours?: string[]; app?: { nom: string; icone: string | null; widget: string };
+};
 export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; plans: Plan[] };
 export type Ratio = "9:16" | "1:1" | "4:5";
 export const SIZES: Record<Ratio, { width: number; height: number }> = { "9:16": { width: 1080, height: 1920 }, "1:1": { width: 1080, height: 1080 }, "4:5": { width: 1080, height: 1350 } };
 export const totalFrames = (p: RenderProps) => Math.max(1, Math.round(p.plans.reduce((s, x) => s + x.duree, 0) * FPS));
 
 /** La recette stockée dans ads_formats.recette : les plans à remplir par le tirage. */
-export type RecipePlan = { style: Style; fond: "tableau" | "capture" | "couleur"; duree: number; anim: Anim; textes?: Record<string, "accroche" | "mot" | "definition">; optionnel?: boolean };
+export type RecipePlan = { style: Style; fond: "tableau" | "oeuvre" | "capture" | "couleur"; duree: number; anim: Anim; textes?: Record<string, "accroche" | "mot" | "definition">; optionnel?: boolean };
 export type Recipe = { duree_max?: number; son?: "musique" | null; plans: RecipePlan[] };
