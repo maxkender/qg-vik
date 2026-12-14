@@ -23,12 +23,16 @@ export async function POST(request: NextRequest) {
           await touch({ resultat: { ...job.resultat, veo_fait: true } });
           job.resultat = { ...job.resultat, veo_fait: true } as typeof job.resultat;
           const veo = await import("@/lib/pubs/veo");
-          for (const v of r.veo.slice(0, 12)) await veo.startVideos(db, { categorie: v.categorie, prompt: v.prompt.slice(0, 1200), n: 1, app_slug: null, who: job.created_by ?? "?" }).catch((e) => console.error("veo", e));
+          const errs: string[] = [];
+          for (const v of r.veo.slice(0, 12)) await veo.startVideos(db, { categorie: v.categorie, prompt: v.prompt.slice(0, 1200), n: 1, app_slug: null, who: job.created_by ?? "?" }).catch((e) => errs.push(e instanceof Error ? e.message : String(e)));
+          if (errs.length) { job.resultat = { ...job.resultat, veo_erreur: errs[0].slice(0, 300) } as typeof job.resultat; await touch({ resultat: job.resultat }); }
         }
         if (r.sons && !r.sons_fait) {
           await touch({ resultat: { ...job.resultat, sons_fait: true } });
           job.resultat = { ...job.resultat, sons_fait: true } as typeof job.resultat;
-          await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false }).catch((e) => console.error("sons", e));
+          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
+          job.resultat = { ...job.resultat, ...out } as typeof job.resultat;
+          await touch({ resultat: job.resultat });
         }
         // La plus ancienne créa en attente de la semaine, pas encore tentée par ce travail.
         const { data: rows } = await db.from("gen_creas").select("id, nom").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
