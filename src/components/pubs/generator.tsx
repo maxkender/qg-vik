@@ -59,11 +59,11 @@ export function Generator({ slug }: { slug: string }) {
 
   async function run(action: string, extra: object = {}, label?: string) {
     setBusy(action);
-    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; refuses?: number; creas?: unknown[]; rendu?: string | null };
+    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; refuses?: number; creas?: unknown[] | number; rendu?: string | null };
     setBusy(null);
     if (res.error) { toast.error(res.error); return null; }
     if (res.rendu) toast.error(`Rendu pas lancé : ${res.rendu}`);
-    if (label) toast(label.replace("{n}", String(res.ajoutes ?? res.creas?.length ?? 0)) + (res.refuses ? ` · ${res.refuses} écartés (nudité ou violence)` : ""));
+    if (label) toast(label.replace("{n}", String(res.ajoutes ?? (Array.isArray(res.creas) ? res.creas.length : res.creas) ?? 0)) + (res.refuses ? ` · ${res.refuses} écartés (nudité ou violence)` : ""));
     void adsAssetsStore.load();
     void genCreasStore.load();
     return res;
@@ -100,6 +100,7 @@ export function Generator({ slug }: { slug: string }) {
         <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
         <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>
+        <button type="button" disabled={busy !== null} title="Prend les sons des pubs vidéo des concurrents, les met sur toutes les créas en cours et relance le rendu" onClick={() => void run("sons_concurrents", {}, "Sons des concurrents sur {n} créas")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "sons_concurrents" && "animate-spin")} aria-hidden /> {busy === "sons_concurrents" ? "Récupération des sons…" : "Sons des concurrents"}</button>
         <button type="button" onClick={() => setShowHooks((v) => !v)} className={cn(btn, "h-8 text-[12.5px]")}>Accroches <span className="font-mono">{actives}</span><ChevronDown className={cn("size-3.5 transition-transform", showHooks && "rotate-180")} aria-hidden /></button>
       </div>
 

@@ -5,6 +5,7 @@ import { findPages, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library
 import { detectFormats } from "@/lib/pubs/detect";
 import { launchRecording } from "@/lib/pubs/recording";
 import { translateCrea } from "@/lib/pubs/translate";
+import { copyVeilleVideo } from "@/lib/gen/sons";
 import { adminDb } from "@/lib/sync/admin";
 import { requireMember } from "@/lib/sync/guard";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -43,18 +44,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?" }));
     }
     if ((body.action === "copier_video" || body.action === "son") && body.id && /^\d+$/.test(body.id)) {
-      // Copie la vidéo d'une pub de la veille dans le stockage du QG (les liens Meta expirent).
       const db = adminDb();
       const { data: ad } = await db.from("ads_veille").select("id, video_url, page_name").eq("id", body.id).maybeSingle();
-      if (!ad?.video_url || !/^https:\/\/[a-z0-9.-]+\.(fbcdn\.net|facebook\.com)\//.test(ad.video_url)) return NextResponse.json({ error: "Pas de vidéo." }, { status: 404 });
-      const path = `veille/${ad.id}.mp4`;
-      const { data: there } = await db.storage.from("creas").list("veille", { search: `${ad.id}.mp4` });
-      if (!there?.some((f) => f.name === `${ad.id}.mp4`)) {
-        const res = await fetch(ad.video_url, { cache: "no-store" });
-        if (!res.ok) return NextResponse.json({ error: `Vidéo plus disponible chez Meta (${res.status}) : réimporte ce concurrent.` }, { status: 502 });
-        const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "video/mp4" });
-        if (error) throw new Error(error.message);
-      }
+      if (!ad?.video_url) return NextResponse.json({ error: "Pas de vidéo." }, { status: 404 });
+      const path = await copyVeilleVideo(db, ad);
       if (body.action === "copier_video") return NextResponse.json({ path });
       // Le son : la vidéo elle-même, lue comme une piste audio (le rendu en extrait et normalise le son).
       const tag = (body.categorie ?? "").trim().toLowerCase().slice(0, 30) || "tendance";
