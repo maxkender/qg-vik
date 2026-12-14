@@ -46,10 +46,35 @@ export async function launchRecording(db: SupabaseClient, opts: { langues: strin
 export async function launchRender(db: SupabaseClient, opts: { who: string }) {
   const { data: active } = await db.from("ads_jobs").select("id, statut, updated_at").eq("kind", "rendu").in("statut", ["lance", "en_cours"]).gt("updated_at", new Date(Date.now() - 12 * 60_000).toISOString()).limit(1);
   if (active?.length) return { job: active[0].id as string, deja: true };
+  // Serveur de montage branché (Railway) : le travail attend en file, le serveur le prend dans les secondes qui suivent.
+  if (process.env.RENDER_WORKER_SECRET) {
+    const { data: file } = await db.from("ads_jobs").select("id").eq("kind", "rendu").eq("statut", "file").limit(1);
+    if (file?.length) return { job: file[0].id as string, deja: true };
+    const { data: job, error } = await db.from("ads_jobs").insert({ kind: "rendu", statut: "file", token_hash: sha(randomBytes(24).toString("hex")), created_by: opts.who }).select("id").single();
+    if (error) throw new Error(error.message);
+    return { job: job.id as string, deja: false };
+  }
   return { job: await dispatch(db, { kind: "rendu", app: null, workflow: "render.yml", who: opts.who }), deja: false };
 }
 
 type Job = { id: string; kind: string; statut: string; token_hash: string; expires_at: string; langues: string[]; resultat: { faits?: string[]; clips?: number } | null; created_by: string | null };
+
+/** Le serveur de montage prend le plus ancien rendu en file : nouveau jeton à usage unique, valable 3 h. */
+export async function takeRenderJob(db: SupabaseClient) {
+  const { data: rows } = await db.from("ads_jobs").select("id").eq("kind", "rendu").eq("statut", "file").order("created_at").limit(1);
+  if (!rows?.length) return null;
+  const token = randomBytes(24).toString("hex");
+  const { data } = await db.from("ads_jobs").update({ statut: "lance", token_hash: sha(token), expires_at: new Date(Date.now() + 3 * 3600_000).toISOString(), updated_at: new Date().toISOString() }).eq("id", rows[0].id).eq("statut", "file").select("id");
+  return data?.length ? { job: rows[0].id as string, token } : null;
+}
+
+/** Vérifie le secret partagé avec le serveur de montage (RENDER_WORKER_SECRET, dans Vercel et Railway). */
+export function checkWorker(secret: string | null) {
+  const want = process.env.RENDER_WORKER_SECRET;
+  if (!want || !secret) return false;
+  const a = Buffer.from(sha(secret)), b = Buffer.from(sha(want));
+  return timingSafeEqual(a, b);
+}
 
 /** Vérifie le jeton d'un travail en cours. */
 export async function checkJob(db: SupabaseClient, id: string, token: string): Promise<Job | null> {
