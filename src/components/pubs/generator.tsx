@@ -428,27 +428,30 @@ function Hooks({ slug, langue, all }: { slug: string; langue: string; all: GenHo
 export function DemosFilmees({ slug }: { slug: string }) {
   const me = useMe();
   const demos = useRows(adsAssetsStore).filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee")).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const [busy, setBusy] = useState(0);
-  const [pct, setPct] = useState<number | null>(null);
+  // Plusieurs vidéos en même temps : 3 envois en parallèle, la progression de chacune affichée.
+  const [envois, setEnvois] = useState<Record<string, { nom: string; pct: number }>>({});
+  const busy = Object.keys(envois).length;
   const urls = useSigned(demos.map((d) => d.fichier));
-  async function upload(files: FileList | null) {
-    for (const file of Array.from(files ?? []).filter((f) => f.type.startsWith("video/"))) {
-      setBusy((n) => n + 1);
-      // Durée lue dans le navigateur : le montage choisit un passage qui tient dedans.
-      const secondes = await new Promise<number | null>((ok) => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { ok(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null); URL.revokeObjectURL(v.src); }; v.onerror = () => ok(null); v.src = URL.createObjectURL(file); });
-      const id = newId();
-      const ext = (file.name.split(".").pop() ?? "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
-      const path = `assets/${slug}/demos/${id}.${ext}`;
-      const err = await uploadGros("creas", path, file, (pct) => setPct(pct));
-      setPct(null);
-      if (err) toast.error(`${file.name} : ${/maximum allowed size|exceeded/i.test(err) ? "trop lourde pour la limite d'envoi de Supabase (Storage › Settings)" : err}`);
-      else {
-        await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: `filmee:${id}`, licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
-        // L'IA la découpe en passages (le fil qui défile, un tableau en plein écran…) pour que chaque créa montre ce que dit son accroche.
-        void fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyser_demo", id }) }).then((r) => r.json()).then((r: { moments?: unknown[]; error?: string }) => { if (r.moments) { toast.success(`${file.name} : ${r.moments.length} passages repérés`); void adsAssetsStore.load(); } else toast.error(`${file.name} : ${r.error ?? "analyse impossible"}`); });
-      }
-      setBusy((n) => n - 1);
+  async function envoyer(file: File) {
+    const id = newId();
+    setEnvois((e) => ({ ...e, [id]: { nom: file.name, pct: 0 } }));
+    // Durée lue dans le navigateur : le montage choisit un passage qui tient dedans.
+    const secondes = await new Promise<number | null>((ok) => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { ok(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null); URL.revokeObjectURL(v.src); }; v.onerror = () => ok(null); v.src = URL.createObjectURL(file); });
+    const ext = (file.name.split(".").pop() ?? "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+    const path = `assets/${slug}/demos/${id}.${ext}`;
+    const err = await uploadGros("creas", path, file, (pct) => setEnvois((e) => (e[id] ? { ...e, [id]: { ...e[id], pct } } : e)));
+    if (err) toast.error(`${file.name} : ${/maximum allowed size|exceeded/i.test(err) ? "trop lourde pour la limite d'envoi de Supabase (Storage › Settings)" : err}`);
+    else {
+      await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: `filmee:${id}`, licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
+      // L'IA la découpe en passages (le fil qui défile, un tableau en plein écran…) pour que chaque créa montre ce que dit son accroche.
+      void fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyser_demo", id }) }).then((r) => r.json()).then((r: { moments?: unknown[]; error?: string }) => { if (r.moments) { toast.success(`${file.name} : ${r.moments.length} passages repérés`); void adsAssetsStore.load(); } else toast.error(`${file.name} : ${r.error ?? "analyse impossible"}`); }).catch(() => toast.error(`${file.name} : analyse impossible`));
     }
+    setEnvois((e) => { const { [id]: _fini, ...reste } = e; void _fini; return reste; });
+  }
+  async function upload(files: FileList | null) {
+    const file = Array.from(files ?? []).filter((f) => f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name));
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(3, file.length) }, async () => { while (i < file.length) await envoyer(file[i++]); }));
   }
   async function remove(d: AdsAsset) {
     await supabaseBrowser().storage.from("creas").remove([d.fichier]);
@@ -459,11 +462,22 @@ export function DemosFilmees({ slug }: { slug: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold">Démos filmées</h3>
         <label className={cn(btn, "h-8 cursor-pointer text-[12.5px]")}>
-          <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi${pct != null ? ` ${pct} %` : ""} (${busy})…` : "Déposer des vidéos"}
-          <input type="file" accept="video/*" multiple className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+          <Upload className="size-3.5" aria-hidden /> {busy ? `Envoi (${busy})… ajouter` : "Déposer des vidéos"}
+          <input type="file" accept="video/*,.mov,.mp4,.m4v" multiple className="hidden" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         </label>
         <span className="text-[12px] text-muted-foreground">Entières, sans couper : chaque créa en prend un passage différent.</span>
       </div>
+      {busy > 0 && (
+        <ul className="flex flex-col gap-1">
+          {Object.entries(envois).map(([id, e]) => (
+            <li key={id} className="flex items-center gap-2 text-[12px]">
+              <span className="w-48 truncate">{e.nom}</span>
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-foreground transition-[width] duration-150" style={{ width: `${e.pct}%` }} /></span>
+              <span className="w-10 text-right font-mono text-muted-foreground">{e.pct} %</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {demos.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {demos.map((d) => (
