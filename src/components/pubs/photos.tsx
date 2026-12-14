@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Link2, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Check, Link2, Plus, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -35,6 +35,9 @@ export function Photos() {
   const [liens, setLiens] = useState<string | null>(null);
   const [nouvelle, setNouvelle] = useState<string | null>(null);
   const [n, setN] = useState(20);
+  const [ia, setIa] = useState<string | null>(null);
+  const [nIa, setNIa] = useState(4);
+  const [styleIa, setStyleIa] = useState(true);
   const input = useRef<HTMLInputElement>(null);
 
   async function run(action: string, extra: object, done: (r: Record<string, number>) => string) {
@@ -111,8 +114,21 @@ export function Photos() {
             <button type="button" disabled={busy !== null || !gardees.length} onClick={() => void run("similaires", { n }, (r) => { setVue("proposees"); return `${r.proposees} photos proposées · ${r.ecartees} écartées`; })} className={cn(btnMain, "h-8 text-[12.5px]")}>
               <Sparkles className="size-3.5" aria-hidden /> {busy === "similaires" ? "Recherche sur Pinterest…" : "Trouver des photos similaires"}
             </button>
+            <button type="button" onClick={() => setIa(ia === null ? "" : null)} disabled={busy !== null} className={cn(btn, "h-8 text-[12.5px]")}><Wand2 className="size-3.5" aria-hidden /> Générer avec l&apos;IA</button>
             {gardees.length > 0 && <button type="button" disabled={busy !== null} onClick={() => void run("analyse", {}, () => "Style mis à jour")} className="text-[12px] text-muted-foreground hover:text-foreground">{busy === "analyse" ? "Analyse…" : cat.description ? "Réanalyser le style" : "Analyser le style"}</button>}
           </div>
+          {ia !== null && (
+            <div className="flex flex-col gap-2">
+              <textarea autoFocus value={ia} onChange={(e) => setIa(e.target.value)} rows={3} placeholder="Ex. : une jeune femme dans sa chambre le soir, choquée en regardant son téléphone, lumière de l'écran sur son visage" aria-label="Prompt de l'image" className={cn(field, "py-2 text-[12.5px]")} />
+              <div className="flex flex-wrap items-center gap-2">
+                {[1, 4, 8].map((x) => <button key={x} type="button" className={chip(nIa === x)} onClick={() => setNIa(x)}>{x}</button>)}
+                {gardees.length > 0 && <label className="flex items-center gap-1.5 text-[12px] text-muted-foreground"><input type="checkbox" checked={styleIa} onChange={(e) => setStyleIa(e.target.checked)} className="accent-foreground" /> Suivre le style des photos gardées</label>}
+                <span className="flex-1" />
+                <button type="button" disabled={busy !== null || !ia.trim()} onClick={() => void run("generer", { prompt: ia, n: nIa, style: styleIa }, (r) => { setVue("proposees"); return `${r.proposees} image${r.proposees > 1 ? "s" : ""} générée${r.proposees > 1 ? "s" : ""} · à garder ou jeter`; })} className={cn(btnMain, "h-8 text-[12.5px]")}><Wand2 className="size-3.5" aria-hidden /> {busy === "generer" ? "Nano Banana dessine…" : "Générer"}</button>
+                <button type="button" onClick={() => setIa(null)} className={cn(btn, "h-8 text-[12.5px]")}>Annuler</button>
+              </div>
+            </div>
+          )}
           {liens !== null && (
             <div className="flex flex-col gap-2">
               <textarea autoFocus value={liens} onChange={(e) => setLiens(e.target.value)} rows={3} placeholder="Un lien d'épingle par ligne (pinterest.com/pin/…)" aria-label="Liens d'épingles" className={cn(field, "py-2 text-[12.5px]")} />

@@ -10,7 +10,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; categorie?: string; liens?: string[]; n?: number; app_slug?: string | null };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; categorie?: string; liens?: string[]; n?: number; app_slug?: string | null; prompt?: string; style?: boolean };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     if (body.action === "epingles") return NextResponse.json(await addPins(db, { liens: body.liens ?? [], categorie: body.categorie, app_slug, who }));
     if (body.action === "analyse") return NextResponse.json(await analyse(db, body.categorie));
     if (body.action === "similaires") return NextResponse.json(await similaires(db, { categorie: body.categorie, n: Number(body.n) || 20, app_slug, who }));
+    if (body.action === "generer" && body.prompt?.trim()) return NextResponse.json(await (await import("@/lib/pubs/nanobanana")).generateImages(db, { categorie: body.categorie, prompt: body.prompt.trim().slice(0, 1200), n: Number(body.n) || 4, app_slug, who, style: body.style }));
     return NextResponse.json({ error: "Action inconnue" }, { status: 400 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
