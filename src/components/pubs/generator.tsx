@@ -431,7 +431,6 @@ export function DemosFilmees({ slug }: { slug: string }) {
   const urls = useSigned(demos.map((d) => d.fichier));
   async function upload(files: FileList | null) {
     for (const file of Array.from(files ?? []).filter((f) => f.type.startsWith("video/"))) {
-      if (file.size > 300 * 1024 * 1024) { toast.error(`${file.name} : plus de 300 Mo, exporte-la plus légère.`); continue; }
       setBusy((n) => n + 1);
       // Durée lue dans le navigateur : le montage choisit un passage qui tient dedans.
       const secondes = await new Promise<number | null>((ok) => { const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { ok(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null); URL.revokeObjectURL(v.src); }; v.onerror = () => ok(null); v.src = URL.createObjectURL(file); });
