@@ -5,7 +5,7 @@ import type { AppFaq, AppTodo, FeedbackItem, FeedbackTopic, MailDigestItem, Mail
 import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
 import type {
-  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, GenCrea, GenHook, AdsPlan, AdsSetup, AdsTest, AdsVeille, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
+  AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, GenCrea, GenHook, AdsPlan, AdsSetup, AdsTest, AdsVeille, AdsJob, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
   ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor, AdsImageCat } from "@/lib/types";
 
 // Une instance par table, partagée par toute l'app.
@@ -52,6 +52,7 @@ export const genCreasStore = new TableStore<GenCrea>("gen_creas", "id");
 export const adsImageCatsStore = new TableStore<AdsImageCat>("ads_image_cats", "id");
 export const adsConcurrentsStore = new TableStore<AdsConcurrent>("ads_concurrents", "id");
 export const adsSetupStore = new TableStore<AdsSetup>("ads_setup", "app_slug", (r) => `${r.app_slug}|${r.cle}`, "app_slug,cle");
+export const adsJobsStore = new TableStore<AdsJob>("ads_jobs", "id");
 export const adsAssetsStore = new TableStore<AdsAsset>("ads_assets", "id");
 export const adsVeilleStore = new TableStore<AdsVeille>("ads_veille", "id");
 export const metaStore = new TableStore<MetaSpend>("meta_spend_daily", "date", (r) => `${r.date}|${r.campaign_id}`);

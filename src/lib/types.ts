@@ -331,6 +331,7 @@ export type AdsAsset = { id: string; app_slug: string | null; type: "image" | "v
 export type AdsTest = { id: string; app_slug: string; date: string; hypothese: string; resultat: string | null; decision: "garder" | "couper" | "doubler" | null; created_by: string | null; created_at: string };
 
 export type GenHook = { id: string; app_slug: string; langue: string; code: string; texte: string; actif: boolean; created_by: string | null; created_at: string };
+export type AdsJob = { id: string; kind: string; app_slug: string | null; langues: string[]; statut: "lance" | "en_cours" | "fini" | "erreur"; resultat: { clips?: number } | null; erreur: string | null; created_by: string | null; created_at: string; updated_at: string };
 export type AdsImageCat = { id: string; nom: string; usage: "ads" | "montage" | "les-deux"; description: string | null; recherches: string[]; sort_order: number; created_by: string | null; created_at: string };
 export type GenCrea = {
   id: string; app_slug: string; format_id: string; nom: string; langue: string; hook_id: string | null; hook_texte: string | null; mot: string | null; mot_def: string | null;

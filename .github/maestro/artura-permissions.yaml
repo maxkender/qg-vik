@@ -1,0 +1,14 @@
+# Premier lancement, en anglais : on répond aux demandes d'autorisation pour qu'elles n'apparaissent pas dans les vidéos.
+appId: com.vikstudios.artura
+---
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    text: "Ask App Not to Track"
+    optional: true
+- tapOn:
+    text: "Don.t Allow"
+    optional: true
+- tapOn:
+    text: "Allow"
+    optional: true

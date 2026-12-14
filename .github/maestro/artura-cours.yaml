@@ -1,0 +1,31 @@
+# Parcours enregistré : le fil s'ouvre sur l'œuvre du jour, on touche « Découvrir l'histoire », puis on lit le cours.
+# Les touches sont des positions à l'écran, pour marcher dans toutes les langues.
+appId: com.vikstudios.artura
+---
+- waitForAnimationToEnd:
+    timeout: 4000
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1800
+    optional: true
+- tapOn:
+    point: "50%,74%"
+- waitForAnimationToEnd:
+    timeout: 2500
+- repeat:
+    times: 6
+    commands:
+      - tapOn:
+          point: "50%,91%"
+      - extendedWaitUntil:
+          visible: "zzz_pause"
+          timeout: 2200
+          optional: true
+- swipe:
+    start: "50%,70%"
+    end: "50%,35%"
+    duration: 900
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1500
+    optional: true

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { apifyReady, searchVisuals } from "@/lib/pubs/apify";
 import { importAds } from "@/lib/pubs/importer";
 import { findPages, saveAd, searchLibrary, type LibAd } from "@/lib/pubs/library";
+import { launchRecording } from "@/lib/pubs/recording";
 import { translateCrea } from "@/lib/pubs/translate";
 import { adminDb } from "@/lib/sync/admin";
 import { requireMember } from "@/lib/sync/guard";
@@ -33,6 +34,9 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === "garder" && body.ad && ["a_recreer", "inspiration", "recree"].includes(body.statut ?? "")) {
       return NextResponse.json(await saveAd(adminDb(), body.ad, { statut: body.statut!, app_slug: body.app ?? null, who: me?.short ?? "?", image: body.image, video: body.video }));
+    }
+    if (body.action === "enregistrer") {
+      return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?", origin: request.nextUrl.origin }));
     }
     if (body.action === "copier_video" && body.id && /^\d+$/.test(body.id)) {
       // Copie la vidéo d'une pub de la veille dans le stockage du QG (les liens Meta expirent).

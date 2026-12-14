@@ -1,0 +1,95 @@
+name: Enregistrements Artura
+
+# Lancé par le QG (Pubs › Assets › « Enregistrer l'app »). Compile Artura pour le simulateur,
+# lit un cours dans chaque langue en filmant l'écran, et dépose les vidéos dans le stockage du QG.
+# Aucune clé ici : le QG donne un jeton à usage unique, un lien temporaire vers le code et des liens d'envoi.
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: "Travail du QG", required: true }
+      token: { description: "Jeton à usage unique", required: true }
+      qg: { description: "Adresse du QG", required: true }
+      langues: { description: "Langues", required: true, default: "fr" }
+
+concurrency:
+  group: artura-demo
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      JOB: ${{ inputs.job }}
+      QG: ${{ inputs.qg }}
+      LANGUES: ${{ inputs.langues }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Jeton
+        run: |
+          TOKEN=$(jq -r '.inputs.token' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$TOKEN"
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          case "$QG" in https://qg-vik.vercel.app|https://*-maxkenders-projects.vercel.app) ;; *) echo "::error::Adresse du QG inattendue"; exit 1;; esac
+      - name: Code d'Artura (lien temporaire donné par le QG)
+        run: |
+          call() { curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$1"; }
+          URL=$(call "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" '{job:$j,token:$t,action:"source"}')" | jq -r .url)
+          mkdir app && curl -sfL "$URL" | tar -xz -C app --strip-components=1
+          ls app | head
+      - name: Choix de Xcode
+        run: |
+          APP=$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$APP"; xcodebuild -version
+      - name: Compilation (simulateur)
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild -project Artura.xcodeproj -scheme Artura -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -n 20
+      - name: Maestro
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}"
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - name: Enregistrements
+        run: |
+          set +e
+          APP=$(find app/build/Build/Products -maxdepth 2 -name "Artura.app" | head -n 1)
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[6-9] Pro \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          [ -z "$DEVICE" ] && DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[0-9] \(" | tail -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Simulateur : $DEVICE"
+          xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+          xcrun simctl ui "$DEVICE" appearance light
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$DEVICE" "$APP"
+          B=com.vikstudios.artura
+          ARGS="-demoProfile YES -noSplash YES -appearance light"
+          xcrun simctl launch "$DEVICE" $B $ARGS -AppleLanguages "(en)" -AppleLocale en_US >/dev/null
+          maestro --device "$DEVICE" test .github/maestro/artura-permissions.yaml || true
+          xcrun simctl terminate "$DEVICE" $B
+          mkdir -p clips; CLIPS="[]"; ERR=""
+          for L in $LANGUES; do
+            LOC=$(echo "$L" | tr '-' '_'); case "$LOC" in *_*) ;; *) LOC="${LOC}_$(echo "$L" | tr a-z A-Z)";; esac
+            [ "$L" = "en" ] && LOC=en_US
+            xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "clips/$L.mp4" & REC=$!
+            sleep 1.5
+            xcrun simctl launch "$DEVICE" $B $ARGS -AppleLanguages "($L)" -AppleLocale "$LOC" >/dev/null
+            maestro --device "$DEVICE" test .github/maestro/artura-cours.yaml; OK=$?
+            kill -INT $REC; wait $REC
+            xcrun simctl terminate "$DEVICE" $B
+            if [ $OK -ne 0 ] || [ ! -s "clips/$L.mp4" ]; then ERR="$ERR $L"; continue; fi
+            SEC=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "clips/$L.mp4" 2>/dev/null || echo 0)
+            UP=$(curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --arg l "$L" '{job:$j,token:$t,action:"envoi",langue:$l,n:1}')" | jq -r .url)
+            curl -sf -X PUT "$UP" -H 'Content-Type: video/mp4' --data-binary "@clips/$L.mp4" >/dev/null || { ERR="$ERR $L(envoi)"; continue; }
+            CLIPS=$(echo "$CLIPS" | jq -c --arg l "$L" --arg s "$SEC" '. + [{langue:$l,n:1,secondes:($s|tonumber? // null)}]')
+            echo "$L : $SEC s"
+          done
+          MSG=""; [ -n "$ERR" ] && MSG="Échec :$ERR"
+          curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --argjson c "$CLIPS" --arg e "$MSG" '{job:$j,token:$t,action:"fini",clips:$c,erreur:(if $e=="" then null else $e end)}')"
+      - name: Échec
+        if: failure()
+        run: |
+          curl -s -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" '{job:$j,token:$t,action:"fini",clips:[],erreur:"Le Mac de GitHub a échoué (compilation ou simulateur)."}')"
