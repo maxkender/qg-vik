@@ -64,7 +64,7 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
   for (const [account, app] of list) {
    try {
     const insights = await pages<Insight>(`${GRAPH}/${account}/insights?${new URLSearchParams({
-      level: "ad", time_increment: "1", limit: "500",
+      level: "ad", time_increment: "1", limit: "250",
       fields: "ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,spend,impressions,clicks,account_currency,actions,action_values",
       time_range: JSON.stringify({ since, until }),
     })}`);
@@ -86,7 +86,7 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
     spend.push(...byCampaign.values());
     if (!app) continue;
     // Les pubs elles-mêmes : nom, statut, campagne, miniature de la créa.
-    const list = await pages<Ad>(`${GRAPH}/${account}/ads?${new URLSearchParams({ limit: "200", fields: "id,name,effective_status,adset{id,name},campaign{id,name},creative{id,thumbnail_url,image_url,title,body}" })}`);
+    const list = await pages<Ad>(`${GRAPH}/${account}/ads?${new URLSearchParams({ limit: "50", fields: "id,name,effective_status,adset{id,name},campaign{id,name},creative{id,thumbnail_url,image_url,title,body}" })}`);
     for (const a of list) {
       ads.push({
         id: a.id, app_slug: app, account_id: account, nom: a.name, campagne_id: a.campaign?.id ?? null, campagne: a.campaign?.name ?? null, adset_id: a.adset?.id ?? null, adset: a.adset?.name ?? null,
@@ -96,7 +96,7 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
    } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const name = (apps ?? []).find((x) => x.key === app)?.name ?? account;
-    failed.push(/ads_management|ads_read|#200|permission/i.test(msg) ? `${name} : le jeton n'a pas accès à ce compte pub (donner l'accès « Voir les performances » à l'utilisateur système dans le Business Manager)` : `${name} : ${msg.slice(0, 140)}`);
+    failed.push(/ads_management|ads_read|#200|permission/i.test(msg) ? `${name} : le jeton n'a pas accès à ce compte pub (donner l'accès « Voir les performances » à l'utilisateur système dans le Business Manager)` : /temporarily|"code":2,/i.test(msg) ? `${name} : Meta est momentanément indisponible, la prochaine synchro réessaiera` : `${name} : ${msg.slice(0, 140)}`);
    }
   }
   await upsertChunks(db, "meta_spend_daily", spend, "date,campaign_id");

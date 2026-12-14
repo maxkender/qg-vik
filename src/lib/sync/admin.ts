@@ -48,7 +48,13 @@ export async function getJson<T>(url: string, headers: Record<string, string>, l
       await new Promise((r) => setTimeout(r, wait * 1000));
       continue;
     }
-    const body = (await res.text()).slice(0, 200);
+    const full = await res.text();
+    // Meta répond parfois 400 pour une panne passagère (« Service temporarily unavailable », trop de données) : on réessaie.
+    if (res.status === 400 && attempt < 4 && /"code":(1|2|4|17|32|613),|temporarily|reduce the amount of data|"is_transient":true/i.test(full)) {
+      await new Promise((r) => setTimeout(r, (attempt + 1) * 5000));
+      continue;
+    }
+    const body = full.slice(0, 200);
     throw new Error(`${label} : réponse ${res.status}${body ? ` (${body})` : ""}`);
   }
 }
