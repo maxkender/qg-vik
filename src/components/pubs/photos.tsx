@@ -100,7 +100,7 @@ export function Photos() {
             {cat.id !== "tableau" && !inCat.length && <button type="button" onClick={() => { void adsImageCatsStore.remove(cat.id); setSel(""); }} className="text-muted-foreground hover:text-bad" aria-label="Supprimer la catégorie"><Trash2 className="size-3.5" /></button>}
           </div>
           {cat.description && (
-            <p className="text-[12.5px] text-muted-foreground">{cat.description} <span className="text-faint">· {cat.recherches.join(" · ")}</span></p>
+            <p title={`${cat.description}\n${cat.recherches.join(" · ")}`} className="line-clamp-2 text-[12.5px] text-muted-foreground">{cat.description}</p>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <input ref={input} type="file" multiple accept="image/*" className="sr-only" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />

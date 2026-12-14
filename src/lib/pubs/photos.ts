@@ -134,7 +134,9 @@ export async function similaires(db: SupabaseClient, q: { categorie: string; n: 
         { inlineData: { mimeType: img.type, data: img.buf.toString("base64") } },
       ]);
       if (!v || v.ok !== true || Number(v.style) < 7) { ecartees++; return; }
-      if (await save(db, p, img.buf, img.type, q, { statut: "proposee", verifie: true, note: Number(v.style) })) proposees++;
+      if (proposees >= n) return;
+      proposees++;
+      if (!(await save(db, p, img.buf, img.type, q, { statut: "proposee", verifie: true, note: Number(v.style) }))) proposees--;
     }));
   }
   return { trouvees: pins.length, proposees, ecartees };
