@@ -25,7 +25,7 @@ function ShotView({ shot, frames, i }: { shot: Shot; frames: number; i: number }
   const hit = interpolate(f, [0, 7], [0, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   let scale = 1.04 + 0.06 * t, tx = 0, ty = 0, blur = 0;
   if (shot.fx === "punch") scale = 1.22 - 0.16 * hit + 0.04 * t;
-  if (shot.fx === "detail") { scale = 2.1 + 0.25 * t; tx = (shot.x - 0.5) * -60 * (1 + t * 0.3); ty = (shot.y - 0.5) * -60; }
+  if (shot.fx === "detail") { scale = 1.55 + 0.2 * t; tx = (shot.x - 0.5) * -24 * (1 + t * 0.3); ty = (shot.y - 0.5) * -24; }
   if (shot.fx === "glisse") { tx = (1 - hit) * (i % 2 ? -1 : 1) * 38; blur = (1 - hit) * 18; scale = 1.08 + 0.05 * t; }
   const flash = shot.fx === "flash" ? interpolate(f, [0, 2, 6], [0.85, 0.6, 0], { extrapolateRight: "clamp" }) : 0;
   return (
