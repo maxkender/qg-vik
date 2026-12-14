@@ -54,6 +54,8 @@ jobs:
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          brew install ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+          ffmpeg -version | head -n 1
       - name: Enregistrements
         run: |
           set +e
@@ -81,9 +83,14 @@ jobs:
             kill -INT $REC; wait $REC
             xcrun simctl terminate "$DEVICE" $B
             if [ $OK -ne 0 ] || [ ! -s "clips/$L.mp4" ]; then ERR="$ERR $L"; continue; fi
+            # Les temps morts (écran figé pendant que Maestro réfléchit) sont raccourcis, puis la vidéo est réduite à 720 px.
+            ffmpeg -loglevel error -y -i "clips/$L.mp4" -vf "mpdecimate=hi=768:lo=320:frac=0.33:max=10,setpts=N/30/TB,scale=720:-2,fps=30" -an -c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -movflags +faststart "clips/$L-web.mp4" && mv "clips/$L-web.mp4" "clips/$L.mp4"
+            ls -la "clips/$L.mp4"
             SEC=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "clips/$L.mp4" 2>/dev/null || echo 0)
-            UP=$(curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --arg l "$L" '{job:$j,token:$t,action:"envoi",langue:$l,n:1}')" | jq -r .url)
-            curl -sf -X PUT "$UP" -H 'Content-Type: video/mp4' --data-binary "@clips/$L.mp4" >/dev/null || { ERR="$ERR $L(envoi)"; continue; }
+            UP=$(curl -s -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --arg l "$L" '{job:$j,token:$t,action:"envoi",langue:$l,n:1}')" | jq -r .url)
+            [ -z "$UP" ] || [ "$UP" = "null" ] && { echo "Pas de lien d'envoi"; ERR="$ERR $L(lien)"; continue; }
+            CODE=$(curl -s -o put.txt -w "%{http_code}" -X PUT "$UP" -H 'Content-Type: video/mp4' -H 'x-upsert: true' --data-binary "@clips/$L.mp4")
+            [ "$CODE" = "200" ] || { echo "Envoi refusé ($CODE) : $(head -c 300 put.txt)"; ERR="$ERR $L(envoi $CODE)"; continue; }
             CLIPS=$(echo "$CLIPS" | jq -c --arg l "$L" --arg s "$SEC" '. + [{langue:$l,n:1,secondes:($s|tonumber? // null)}]')
             echo "$L : $SEC s"
           done

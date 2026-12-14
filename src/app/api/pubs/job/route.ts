@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ url: await sourceLink() });
     }
     if (body.action === "envoi" && body.langue && job.langues.includes(body.langue)) {
-      const { data, error } = await db.storage.from("creas").createSignedUploadUrl(clipPath(job.id, body.langue, Number(body.n) || 1));
+      const { data, error } = await db.storage.from("creas").createSignedUploadUrl(clipPath(job.id, body.langue, Number(body.n) || 1), { upsert: true });
       if (error) throw new Error(error.message);
       return NextResponse.json({ url: data.signedUrl });
     }
