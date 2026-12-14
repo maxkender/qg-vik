@@ -9,17 +9,23 @@ import { ENDPOINT } from "@/lib/assistant/gemini";
  */
 const BASE = ENDPOINT.replace(/\/models$/, "");
 let cached: string | null = null;
-async function videoModel(key: string) {
-  if (process.env.GEMINI_VIDEO_MODEL) return process.env.GEMINI_VIDEO_MODEL;
-  if (cached) return cached;
-  const res = await fetch(`${ENDPOINT}?pageSize=200`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
-  const data = (await res.json().catch(() => ({}))) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
-  const names = (data.models ?? []).filter((m) => /veo/.test(m.name) && (m.supportedGenerationMethods ?? ["predictLongRunning"]).includes("predictLongRunning")).map((m) => m.name.replace(/^models\//, ""));
-  const byVersion = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
-  const pick = names.filter((n) => /fast/.test(n)).sort(byVersion)[0] ?? names.sort(byVersion)[0];
-  if (!pick) throw new Error("Aucun modèle vidéo Veo accessible avec cette clé Gemini.");
-  cached = pick;
-  return pick;
+// Noms connus, essayés dans l'ordre si la liste des modèles ne montre aucun Veo.
+const CONNUS = ["veo-3.1-fast-generate-preview", "veo-3.1-generate-preview", "veo-3.0-fast-generate-001", "veo-3.0-generate-001", "veo-2.0-generate-001"];
+async function videoModels(key: string): Promise<string[]> {
+  if (process.env.GEMINI_VIDEO_MODEL) return [process.env.GEMINI_VIDEO_MODEL];
+  if (cached) return [cached];
+  const names: string[] = [];
+  let page = "";
+  for (let i = 0; i < 5; i++) {
+    const res = await fetch(`${ENDPOINT}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
+    const data = (await res.json().catch(() => ({}))) as { models?: { name: string }[]; nextPageToken?: string };
+    names.push(...(data.models ?? []).map((m) => m.name.replace(/^models\//, "")).filter((n) => /^veo/.test(n)));
+    if (!data.nextPageToken) break;
+    page = data.nextPageToken;
+  }
+  const byVersion = (x: string, y: string) => y.localeCompare(x, undefined, { numeric: true });
+  const vus = [...names.filter((n) => /fast/.test(n)).sort(byVersion), ...names.filter((n) => !/fast/.test(n)).sort(byVersion)];
+  return [...new Set([...vus, ...CONNUS])];
 }
 const key = () => { const k = process.env.GEMINI_API_KEY; if (!k) throw new Error("GEMINI_API_KEY absente."); return k; };
 
@@ -36,27 +42,41 @@ export type VideoOp = { name: string; categorie: string; prompt: string; app_slu
 /** Lance N vidéos (4 au plus) ; renvoie les opérations à suivre. */
 export async function startVideos(db: SupabaseClient, q: { categorie: string; prompt: string; n: number; app_slug: string | null; who: string }) {
   const k = key();
-  const model = await videoModel(k);
+  let models = await videoModels(k);
   const n = Math.max(1, Math.min(4, q.n));
   const ops: VideoOp[] = [];
   // Chaque vidéo reçoit une petite consigne de variété pour ne pas sortir quatre fois la même personne.
   const VARIE = ["", " Different person, different place and outfit from the usual.", " A different age and ethnicity, a different city at night.", " A different setting, daytime instead of night."];
   for (let i = 0; i < n; i++) {
     const prompt = `${q.prompt.trim()}${i ? VARIE[i % VARIE.length] : ""}\n${cadrage(q.categorie)}`;
-    const res = await fetch(`${ENDPOINT}/${model}:predictLongRunning`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": k },
-      body: JSON.stringify({ instances: [{ prompt }], parameters: { aspectRatio: "9:16", personGeneration: "allow_all" } }),
-    });
-    const out = (await res.json().catch(() => ({}))) as { name?: string; error?: { message?: string } };
-    if (!res.ok || !out.name) {
-      if (res.status === 429) { if (ops.length) break; throw new Error("Quota Veo atteint, réessaie dans quelques minutes."); }
-      throw new Error(`Veo : ${res.status} ${out.error?.message?.slice(0, 200) ?? ""}`);
+    let out: { name?: string; error?: { message?: string } } = {};
+    let status = 0;
+    let pg: string | undefined = "allow_all";
+    // Premier modèle qui répond : les suivants ne servent que si celui-ci n'existe pas pour cette clé.
+    while (models.length) {
+      const res = await fetch(`${ENDPOINT}/${models[0]}:predictLongRunning`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": k },
+        body: JSON.stringify({ instances: [{ prompt }], parameters: { aspectRatio: "9:16", ...(pg ? { personGeneration: pg } : {}) } }),
+      });
+      status = res.status;
+      out = (await res.json().catch(() => ({}))) as typeof out;
+      // Certains modèles refusent « allow_all » : on réessaie le même modèle avec « allow_adult », puis sans réglage.
+      if (!res.ok && /person/i.test(out.error?.message ?? "") && pg) { pg = pg === "allow_all" ? "allow_adult" : undefined; continue; }
+      if (res.ok || ![400, 404].includes(res.status) || !/not found|not supported|unsupported/i.test(out.error?.message ?? "")) break;
+      pg = "allow_all";
+      models = models.slice(1);
+    }
+    if (!models.length) throw new Error("Aucun modèle Veo n'accepte cette clé Gemini (Veo demande un compte Google avec facturation).");
+    cached = models[0];
+    if (status < 200 || status >= 300 || !out.name) {
+      if (status === 429) { if (ops.length) break; throw new Error("Quota Veo atteint, réessaie dans quelques minutes."); }
+      throw new Error(`Veo (${models[0]}) : ${status} ${out.error?.message?.slice(0, 200) ?? ""}`);
     }
     ops.push({ name: out.name, categorie: q.categorie, prompt: q.prompt.trim().slice(0, 600), app_slug: q.app_slug });
   }
   if (ops.length) await db.from("ads_video_ops").insert(ops.map((o) => ({ ...o, created_by: q.who })));
-  return { ops, modele: model };
+  return { ops, modele: models[0] };
 }
 
 /** Où en sont les vidéos lancées ; celles qui sont prêtes sont rangées dans les assets (« proposées », à garder ou jeter). */
