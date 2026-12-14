@@ -61,17 +61,19 @@ const weekdays = (langue: string, count: number) => Array.from({ length: count }
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
  */
-export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string }) {
+export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string }) {
   const n = Math.max(1, Math.min(50, q.n));
-  const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableaux }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
+  const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableauxRaw }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
-    db.from("ads_assets").select("id").eq("type", "image").contains("tags", ["tableau"]).eq("meta->>verifie", "true"),
+    db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
     db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
+  // Les fonds : les photos gardées de la catégorie choisie (« Tableaux » par défaut), jamais les propositions pas encore validées.
+  const fonds = (tableauxRaw ?? []).filter((t) => (t.meta as { statut?: string } | null)?.statut !== "proposee" && (q.fonds && q.fonds !== "tableau" ? true : (t.meta as { verifie?: boolean } | null)?.verifie === true));
   const recipe = fmt?.recette as Recipe | null;
   if (!recipe?.plans?.length) throw new Error("Ce format n'a pas encore de recette.");
   const needsHook = recipe.plans.some((p) => Object.values(p.textes ?? {}).includes("accroche"));
@@ -79,7 +81,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const nbTableaux = recipe.plans.filter((p) => p.fond === "tableau").length;
   const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen");
   if (needsHook && !hooks?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
-  if ((tableaux?.length ?? 0) < nbTableaux) throw new Error("Pas assez de tableaux : importe-les d'abord.");
+  if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
   if (recipe.son === "musique" && !sons?.length) throw new Error("Aucune musique dans les assets : importe-les d'abord.");
 
   const taken = new Set((used ?? []).map((u) => (u.mot as string | null)?.toLowerCase()).filter(Boolean));
@@ -100,7 +102,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     const hook = hookOrder.length ? hookOrder[i % hookOrder.length] : null;
     const art = arts[i] ?? null;
     const word = art ? { lemma: art[0].titre, definition: art[0].texte } : words[i] ?? null;
-    const pics = shuffle(tableaux ?? []).slice(0, nbTableaux).map((t) => t.id as string);
+    const pics = shuffle(fonds).slice(0, nbTableaux).map((t) => t.id as string);
     const son = sonOrder.length ? (sonOrder[i % sonOrder.length].id as string) : null;
     const capture = captures?.length ? (pick(captures).id as string) : null;
     const base = `${code(q.app)}_${q.format}_${hook?.code ?? "x"}_${q.langue}`;

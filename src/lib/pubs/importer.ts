@@ -30,8 +30,8 @@ export async function importAds(db: SupabaseClient, q: { page_id: string; page_n
   if (!apifyReady()) throw new Error("Visuels non branchés (APIFY_TOKEN).");
   const visuals = async () => {
     // Apify rend parfois une liste vide : on réessaie une fois.
-    const r = await searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 120 });
-    return r.ads.length ? r : searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 120 });
+    const r = await searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 500 });
+    return r.ads.length ? r : searchVisuals({ page_id: q.page_id, pays: "ALL", actives: false, limit: 500 });
   };
   const [ap, meta] = await Promise.all([
     visuals(),
@@ -51,7 +51,7 @@ export async function importAds(db: SupabaseClient, q: { page_id: string; page_n
     if (g) { g.variantes += a.variantes; if (a.jours > g.jours) Object.assign(g, { jours: a.jours, debut: a.debut }); if (a.active) g.active = true; continue; }
     groups.set(k, { ...a, langues: m?.langues ?? [], portee: m?.portee ?? a.portee, image: v.image, video: v.video });
   }
-  const list = [...groups.values()].sort((a, b) => Number(b.active) - Number(a.active) || b.jours - a.jours).slice(0, q.limit ?? 40);
+  const list = [...groups.values()].sort((a, b) => Number(b.active) - Number(a.active) || b.jours - a.jours).slice(0, q.limit ?? 400);
   if (!list.length) return { ajoutees: 0, maj: 0 };
 
   const { data: known } = await db.from("ads_veille").select("id").in("id", list.map((a) => a.id));

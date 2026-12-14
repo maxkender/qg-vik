@@ -7,7 +7,7 @@ import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
 import { useFormats } from "@/components/pubs/library";
 import { useSigned } from "@/components/pubs/signed";
-import { adsAssetsStore, genCreasStore, genHooksStore } from "@/lib/data";
+import { adsAssetsStore, adsImageCatsStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
 import type { GenCrea, GenHook } from "@/lib/types";
@@ -26,6 +26,8 @@ export function Generator({ slug }: { slug: string }) {
   const [format, setFormat] = useState("");
   const [langue, setLangue] = useState("fr");
   const [n, setN] = useState(5);
+  const cats = useRows(adsImageCatsStore).filter((c) => c.usage !== "ads").sort((a, b) => a.sort_order - b.sort_order);
+  const [fonds, setFonds] = useState("tableau");
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
@@ -57,8 +59,13 @@ export function Generator({ slug }: { slug: string }) {
         <select value={langue} onChange={(e) => setLangue(e.target.value)} aria-label="Langue" className={cn(field, "h-9")}>
           {langs.map((l) => <option key={l} value={l}>{LANGUES[l] ?? l.toUpperCase()}</option>)}
         </select>
+        {(formats.find((f) => f.id === fmt)?.recette as { plans?: { fond?: string }[] } | undefined)?.plans?.some((p) => p.fond === "tableau") && (
+          <select value={fonds} onChange={(e) => setFonds(e.target.value)} aria-label="Fonds" className={cn(field, "h-9")}>
+            {cats.map((c) => <option key={c.id} value={c.id}>Fonds : {c.nom}</option>)}
+          </select>
+        )}
         <div className="flex gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
-        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
+        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
         <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
         <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>

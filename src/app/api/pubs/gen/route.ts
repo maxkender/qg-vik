@@ -12,7 +12,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   try {
     if (body.action === "tableaux") return NextResponse.json(await importPaintings(db, { themes: body.themes, parTheme: body.parTheme, who }));
     if (body.action === "musiques") return NextResponse.json(await importMusic(db, { who }));
-    if (body.action === "preparer" && body.app && body.format && body.langue) return NextResponse.json(await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who }));
+    if (body.action === "preparer" && body.app && body.format && body.langue) return NextResponse.json(await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds }));
     if (body.action === "props" && body.id) return NextResponse.json(await renderProps(db, body.id));
     if (body.action === "rendu" && body.id && body.fichier?.startsWith("gen/")) {
       await db.from("gen_creas").update({ statut: "rendu", fichier: body.fichier, apercu: body.apercu ?? null, erreur: null, updated_at: new Date().toISOString() }).eq("id", body.id);
