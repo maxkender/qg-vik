@@ -6,8 +6,7 @@ import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
 import type {
   AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, GenCrea, GenHook, AdsPlan, AdsSetup, AdsTest, AdsVeille, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
-  ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor,
-} from "@/lib/types";
+  ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor, AdsImageCat } from "@/lib/types";
 
 // Une instance par table, partagée par toute l'app.
 export const itemsStore = new TableStore<Item>("items", "id");
@@ -50,6 +49,7 @@ export const adsFormatsStore = new TableStore<AdsFormat>("ads_formats", "id");
 export const adsPlansStore = new TableStore<AdsPlan>("ads_plans", "id");
 export const genHooksStore = new TableStore<GenHook>("gen_hooks", "id");
 export const genCreasStore = new TableStore<GenCrea>("gen_creas", "id");
+export const adsImageCatsStore = new TableStore<AdsImageCat>("ads_image_cats", "id");
 export const adsConcurrentsStore = new TableStore<AdsConcurrent>("ads_concurrents", "id");
 export const adsSetupStore = new TableStore<AdsSetup>("ads_setup", "app_slug", (r) => `${r.app_slug}|${r.cle}`, "app_slug,cle");
 export const adsAssetsStore = new TableStore<AdsAsset>("ads_assets", "id");
