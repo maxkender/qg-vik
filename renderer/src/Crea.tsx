@@ -5,10 +5,12 @@ import { CenteredText } from "./styles/CenteredText";
 import { LockScreen } from "./styles/LockScreen";
 import { Background } from "./styles/Background";
 import { HomeScreen } from "./styles/HomeScreen";
+import { Montage } from "./styles/Montage";
+import { Demo } from "./styles/Demo";
 
 const FADE = 8;
 
-function PlanView({ plan, props, first }: { plan: Plan; props: CreaProps; first: boolean }) {
+function PlanView({ plan, props, first, start }: { plan: Plan; props: CreaProps; first: boolean; start: number }) {
   const frame = useCurrentFrame();
   // Fondu d'entrée entre deux plans (le premier plan arrive tout de suite).
   const opacity = first ? 1 : interpolate(frame, [0, FADE], [0, 1], { extrapolateRight: "clamp" });
@@ -18,6 +20,8 @@ function PlanView({ plan, props, first }: { plan: Plan; props: CreaProps; first:
       {plan.style === "centered_text" && <CenteredText fond={plan.fond} anim={plan.anim} frames={frames} texte={plan.textes.texte ?? ""} />}
       {plan.style === "lockscreen" && <LockScreen fond={plan.fond} anim={plan.anim} frames={frames} date={props.date} heure={props.heure} mot={plan.textes.mot ?? ""} definition={plan.textes.definition ?? ""} />}
       {plan.style === "homescreen" && <HomeScreen fond={plan.fond} frames={frames} heure={props.heure} langue={props.langue} oeuvres={plan.oeuvres ?? []} jours={plan.jours ?? []} app={plan.app ?? { nom: "", icone: null, widget: "" }} />}
+      {plan.style === "montage" && <Montage oeuvres={plan.oeuvres ?? []} frames={frames} start={start} beats={props.beats ?? []} texte={plan.textes.texte ?? ""} />}
+      {plan.style === "demo" && plan.video && <Demo video={plan.video} debut={plan.debut ?? 0} fond={plan.fond.type === "image" ? plan.fond.url : null} frames={frames} texte={plan.textes.texte ?? ""} start={start} beats={props.beats ?? []} />}
       {plan.style === "image" && <Background fond={plan.fond} anim={plan.anim} frames={frames} />}
     </AbsoluteFill>
   );
@@ -35,7 +39,7 @@ export function Crea(props: CreaProps) {
         from += frames;
         return (
           <Sequence key={i} from={start} durationInFrames={frames + (i < props.plans.length - 1 ? FADE : 0)}>
-            <PlanView plan={plan} props={props} first={i === 0} />
+            <PlanView plan={plan} props={props} first={i === 0} start={start / FPS} />
           </Sequence>
         );
       })}

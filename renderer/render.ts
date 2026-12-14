@@ -35,6 +35,7 @@ async function localize(props: Record<string, unknown>) {
   const urls = new Set<string>();
   JSON.stringify(props, (_k, v) => { if (typeof v === "string" && /^https?:\/\//.test(v)) urls.add(v); return v; });
   const map = new Map<string, string>();
+  let beats: number[] | null = null;
   let i = 0;
   for (const u of urls) {
     const res = await fetch(u);
@@ -48,11 +49,42 @@ async function localize(props: Record<string, unknown>) {
       served = `f${i - 1}-norm.m4a`;
       execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-loglevel", "error", "-y", "-i", path.join(dir, name), "-t", "40", "-af", "silenceremove=start_periods=1:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", path.join(dir, served)]);
     }
+    if (served.endsWith("-norm.m4a")) beats = detectBeats(path.join(dir, served));
     files.set(served, served);
     map.set(u, `${base}/${served}`);
   }
   const local = JSON.parse(JSON.stringify(props), (_k, v) => (typeof v === "string" && map.has(v) ? map.get(v) : v)) as Record<string, unknown>;
+  if (beats && !local.beats) local.beats = beats;
   return { props: local, close: () => { server.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+/**
+ * Les temps forts de la musique (s) : montées brusques d'énergie, avec un seuil qui suit le niveau du morceau.
+ * Suffit pour caler les coupes d'un montage, y compris sur du piano ou des cordes.
+ */
+export function detectBeats(file: string): number[] {
+  const RATE = 11025, HOP = 256, WIN = 1024;
+  const pcm = execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-loglevel", "error", "-i", file, "-t", "40", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { maxBuffer: 64 * 1024 * 1024 });
+  const x = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 4));
+  const env: number[] = [];
+  for (let s = 0; s + WIN < x.length; s += HOP) {
+    let e = 0, d = 0;
+    for (let j = s; j < s + WIN; j++) { e += x[j] * x[j]; if (j > s) d += Math.abs(x[j] - x[j - 1]); }
+    env.push(Math.log1p(1000 * e / WIN) + 0.5 * Math.log1p(100 * d / WIN));
+  }
+  const flux = env.map((v, i) => Math.max(0, v - (env[i - 1] ?? v)));
+  const dt = HOP / RATE, out: number[] = [];
+  const W = Math.round(0.6 / dt);
+  for (let i = 1; i < flux.length - 1; i++) {
+    const lo = Math.max(0, i - W), hi = Math.min(flux.length, i + W);
+    let m = 0; for (let j = lo; j < hi; j++) m += flux[j];
+    const mean = m / (hi - lo);
+    if (flux[i] > mean * 1.8 + 0.01 && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1]) {
+      const t = i * dt;
+      if (!out.length || t - out[out.length - 1] > 0.25) out.push(Math.round(t * 1000) / 1000);
+    }
+  }
+  return out;
 }
 
 /** Rend la vidéo MP4 (H.264 + AAC) et une image d'aperçu. */
