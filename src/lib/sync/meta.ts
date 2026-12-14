@@ -61,6 +61,7 @@ export async function syncMeta(db: SupabaseClient): Promise<number> {
   const now = new Date().toISOString();
   // Un compte sans accès ne bloque pas les autres : on note l'erreur et on continue.
   const failed: string[] = [];
+  const raw = (account: string) => account.replace(/^act_/, "");
   for (const [account, app] of list) {
    try {
     const insights = await pages<Insight>(`${GRAPH}/${account}/insights?${new URLSearchParams({

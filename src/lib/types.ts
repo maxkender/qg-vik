@@ -310,7 +310,7 @@ export type TagColor = { name: string; color: string; updated_at: string };
 export type Asset = { id: string; name: string; folder: string; path: string; mime: string | null; size: number | null; added_by: string | null; created_at: string };
 
 // ------------------------------------------------------------------ Meta Ads (écran Pubs)
-export type AdsAccount = { app_slug: string; account_id: string; devise: string; actif: boolean; roas_cible: number; updated_at: string };
+export type AdsAccount = { app_slug: string; account_id: string; devise: string; actif: boolean; roas_cible: number; acces_erreur?: string | null; updated_at: string };
 export type AdsAd = { id: string; app_slug: string; account_id: string; nom: string; campagne_id: string | null; campagne: string | null; adset_id: string | null; adset: string | null; statut: string | null; creative_id: string | null; miniature: string | null; titre: string | null; texte: string | null; updated_at: string };
 export type AdsDaily = { date: string; ad_id: string; app_slug: string; spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
 export type AdsCrea = { id: string; app_slug: string; titre: string; langue?: string | null; parent_id?: string | null; style?: string | null; fichier: string | null; type: "image" | "video"; accroche: string | null; angle: string | null; format: string | null; statut: "idee" | "prete" | "en_ligne" | "coupee"; ad_id: string | null; notes: string | null; sort_order: number; created_by: string | null; created_at: string; updated_at: string };

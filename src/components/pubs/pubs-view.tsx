@@ -113,6 +113,7 @@ export function PubsView() {
       <div className="flex min-w-0 flex-col gap-3 px-4 pb-24 md:px-6">
         {ready === false && (tab === "resultats" || tab === "pilotage") && <Connect />}
         {last && !last.ok && last.error && <p className="rounded-xl border border-dashed border-line-strong px-4 py-2.5 text-[12.5px] text-bad">Dernière synchro Meta : {last.error}</p>}
+        {accounts.find((a) => a.app_slug === slug)?.acces_erreur && <p className="text-[12.5px] text-muted-foreground">{accounts.find((a) => a.app_slug === slug)?.acces_erreur}</p>}
         {tab === "pilotage" && <Pilotage days={days} onOpen={(s) => go({ app: s, onglet: "resultats" })} />}
         {slug && tab === "campagnes" && <Campaigns slug={slug} onCoach={(text, plan) => setCoach({ seed: { text, key: newId() }, plan })} />}
         {tab === "formats" && <Formats />}
