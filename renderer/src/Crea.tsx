@@ -10,6 +10,7 @@ import { Demo } from "./styles/Demo";
 import { Story } from "./styles/Story";
 import { Tweet } from "./styles/Tweet";
 import { Reaction } from "./styles/Reaction";
+import { Outro } from "./styles/Outro";
 
 const FADE = 8;
 
@@ -24,10 +25,11 @@ function PlanView({ plan, props, first, start }: { plan: Plan; props: CreaProps;
       {plan.style === "lockscreen" && <LockScreen fond={plan.fond} anim={plan.anim} frames={frames} date={props.date} heure={props.heure} mot={plan.textes.mot ?? ""} definition={plan.textes.definition ?? ""} />}
       {plan.style === "homescreen" && <HomeScreen fond={plan.fond} frames={frames} heure={props.heure} langue={props.langue} oeuvres={plan.oeuvres ?? []} jours={plan.jours ?? []} app={plan.app ?? { nom: "", icone: null, widget: "" }} />}
       {plan.style === "montage" && <Montage oeuvres={plan.oeuvres ?? []} frames={frames} start={start} beats={props.beats ?? []} texte={plan.textes.texte ?? ""} reglage={props.texte} look={plan.look} />}
-      {plan.style === "demo" && plan.video && <Demo video={plan.video} debut={plan.debut ?? 0} fond={plan.fond.type === "image" ? plan.fond.url : null} frames={frames} texte={plan.textes.texte ?? ""} start={start} beats={props.beats ?? []} />}
+      {plan.style === "demo" && plan.video && <Demo video={plan.video} debut={plan.debut ?? 0} fond={plan.fond.type === "image" ? plan.fond.url : null} frames={frames} texte={plan.textes.texte ?? ""} points={plan.points ?? []} start={start} beats={props.beats ?? []} reglage={props.texte} />}
       {plan.style === "story" && <Story fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} />}
       {plan.style === "tweet" && <Tweet fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} pseudo={plan.pseudo ?? plan.textes.pseudo ?? ""} icone={plan.icone ?? null} />}
-      {plan.style === "reaction" && <Reaction fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} bulle={plan.bulle} position={props.texte?.position ?? plan.position} />}
+      {plan.style === "reaction" && <Reaction fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} bulle={plan.bulle} position={props.texte?.position ?? plan.position} reglage={props.texte} />}
+      {plan.style === "outro" && <Outro fond={plan.fond} app={plan.app ?? { nom: "", icone: null }} texte={plan.textes.texte ?? ""} sous={plan.textes.sous ?? ""} />}
       {plan.style === "image" && <Background fond={plan.fond} anim={plan.anim} frames={frames} />}
     </AbsoluteFill>
   );

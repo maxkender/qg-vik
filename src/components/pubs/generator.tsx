@@ -10,6 +10,7 @@ import { useSigned } from "@/components/pubs/signed";
 import { adsAssetsStore, adsImageCatsStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsAsset, AdsFormat, GenCrea, GenHook } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,7 @@ export function Generator({ slug }: { slug: string }) {
 
   return (
     <>
+      <Brief slug={slug} langue={langue} />
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card p-2.5">
         <select value={fmt} onChange={(e) => { setFormat(e.target.value); if (e.target.value === "montage-nb") setFonds("genies-nb"); }} aria-label="Format" className={cn(field, "h-9")}>
           {formats.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
@@ -118,6 +120,32 @@ export function Generator({ slug }: { slug: string }) {
   );
 }
 
+/** « Nouvelle créa » : on décrit ce qu'on veut, l'IA choisit le format, les images, la musique, la voix et écrit les accroches. */
+function Brief({ slug, langue }: { slug: string; langue: string }) {
+  const [texte, setTexte] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!texte.trim() || busy) return;
+    setBusy(true);
+    const r = (await post({ action: "brief", app: slug, texte, langue })) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
+    setBusy(false);
+    if (r.error) return void toast.error(r.error);
+    toast.success(`${r.reponse ?? "C'est parti."} · ${r.creas?.length ?? 0} créas en préparation`);
+    if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
+    setTexte("");
+    void genCreasStore.load();
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="flex items-start gap-2 rounded-xl border border-line bg-card p-2.5">
+      <Sparkles className="mt-2 size-4 shrink-0 text-now" aria-hidden />
+      <textarea value={texte} onChange={(e) => setTexte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); } }} rows={1} disabled={busy}
+        placeholder="Nouvelle créa : « des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions »"
+        aria-label="Nouvelle créa" className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none placeholder:text-faint field-sizing-content" />
+      <button type="submit" disabled={busy || !texte.trim()} className={cn(btnMain, "h-8")}>{busy ? "L'IA prépare…" : "Créer"}</button>
+    </form>
+  );
+}
+
 function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats: AdsFormat[]; assets: AdsAsset[]; onAction: (action: "garder" | "jeter", id: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
@@ -153,13 +181,36 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
 }
 
 type Art = { slug: string; titre: string; artiste?: string; image: string };
-type Reglage = { taille?: number; position?: "haut" | "centre" | "bas" };
+type Reglage = { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" };
+const STYLES_TEXTE = [["boite", "Boîte noire"], ["classique", "Blanc"], ["boite_blanche", "Boîte blanche"], ["contour", "Contour"]] as const;
 
 /** Édition à la main : accroche, musique, texte, œuvres et durées. Enregistrer relance le rendu. */
 function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: AdsFormat; assets: AdsAsset[]; onClose: () => void }) {
   const sons = assets.filter((a) => a.type === "son");
   const fichiers = new Map(assets.map((a) => [a.id, a.fichier]));
-  const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage; voix?: { id: string; texte: string } };
+  const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage; voix?: { id: string; texte: string }; histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false };
+  const [histoire, setHistoire] = useState(props.histoire ?? "");
+  const [pseudo, setPseudo] = useState(props.pseudo ?? "");
+  const [points, setPoints] = useState<string[]>(props.points ?? ["", "", ""]);
+  const [outroOn, setOutroOn] = useState(props.outro !== false);
+  const [outroTexte, setOutroTexte] = useState(props.outro ? props.outro.texte ?? "" : "");
+  const [outroSous, setOutroSous] = useState(props.outro ? props.outro.sous ?? "" : "");
+  const [styleTexte, setStyleTexte] = useState<Reglage["style"]>(props.texte?.style);
+  const me = useMe();
+  const [envoi, setEnvoi] = useState(false);
+  /** Importer un son pour cette créa : il rejoint les musiques communes. */
+  async function importSon(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) return void toast.error("Un fichier audio (mp3, m4a, wav) ou une vidéo.");
+    setEnvoi(true);
+    const id = newId();
+    const path = `assets/commun/${id}-${file.name.replace(/[^\w.-]+/g, "_")}`;
+    const { error } = await supabaseBrowser().storage.from("creas").upload(path, file, { contentType: file.type });
+    if (error) { setEnvoi(false); return void toast.error(error.message); }
+    await adsAssetsStore.insert({ id, app_slug: null, type: "son", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["musique", "importé"], formats: [], created_by: me.short, created_at: new Date().toISOString() });
+    setMusique(id);
+    setEnvoi(false);
+  }
   const voixList = useVoix();
   const [voixId, setVoixId] = useState(props.voix?.id ?? "");
   const [voixTexte, setVoixTexte] = useState(props.voix?.texte ?? "");
@@ -186,6 +237,12 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     if (remplacer.length) changes.remplacer_oeuvres = remplacer.map((n) => ordre.indexOf(n) + 1).filter((n) => n > 0);
     const d = Object.fromEntries(Object.entries(durees).filter(([k, v]) => v !== (props.durees?.[Number(k)] ?? plans[Number(k)]?.duree)));
     if (Object.keys(d).length) changes.durees = d;
+    if (histoire.trim() && histoire.trim() !== (props.histoire ?? "")) changes.histoire = histoire.trim();
+    if (pseudo.trim() && pseudo.trim() !== (props.pseudo ?? "")) changes.pseudo = pseudo.trim();
+    if (points.join("|") !== (props.points ?? ["", "", ""]).join("|")) changes.points = points;
+    if (!outroOn && props.outro !== false) changes.outro = false;
+    else if (outroOn && (props.outro === false || outroTexte !== (props.outro ? props.outro.texte ?? "" : "") || outroSous !== (props.outro ? props.outro.sous ?? "" : ""))) changes.outro = { texte: outroTexte, sous: outroSous };
+    if (styleTexte && styleTexte !== props.texte?.style) changes.texte = { ...((changes.texte as object | undefined) ?? {}), style: styleTexte };
     if (!voixId && props.voix) changes.voix = null;
     else if (voixId && voixTexte.trim() && (voixId !== props.voix?.id || voixTexte.trim() !== props.voix?.texte)) changes.voix = { id: voixId, texte: voixTexte.trim() };
     if (photos.length && photos.join() !== crea.tableaux.join()) changes.tableaux = photos;
@@ -204,12 +261,13 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   return (
     <div className="mt-1 flex flex-col gap-2 rounded-lg border border-line bg-background/60 p-2">
       {crea.hook_texte !== null && <label className="flex flex-col gap-1"><span className={label}>Accroche</span><textarea value={accroche} onChange={(e) => setAccroche(e.target.value)} rows={2} className={cn(field, "h-auto py-1 text-[12px]")} /></label>}
-      <label className="flex flex-col gap-1"><span className={label}>Musique</span>
-        <select value={musique} onChange={(e) => setMusique(e.target.value)} className={cn(field, "h-7 text-[12px]")}>
+      <div className="flex flex-col gap-1"><span className={label}>Musique</span>
+        <select value={musique} onChange={(e) => setMusique(e.target.value)} aria-label="Musique" className={cn(field, "h-7 text-[12px]")}>
           {!musique && <option value="">—</option>}
           {sons.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
         </select>
-      </label>
+        <label className="flex cursor-pointer items-center gap-1 text-[11.5px] text-muted-foreground hover:text-foreground"><input type="file" accept="audio/*,video/*" disabled={envoi} onChange={(e) => { void importSon(e.target.files?.[0]); e.target.value = ""; }} className="sr-only" /><Plus className="size-3" aria-hidden />{envoi ? "Envoi…" : "Importer un son"}</label>
+      </div>
       {(props.voix || (voixList?.length ?? 0) > 0) && (
         <div className="flex flex-col gap-1"><span className={label}>Voix-off</span>
           <select value={voixId} onChange={(e) => setVoixId(e.target.value)} className={cn(field, "h-7 text-[12px]")}>
@@ -226,6 +284,18 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
           <span className="w-8 text-right font-mono text-[11px]">×{taille.toFixed(1)}</span>
         </div>
         <div className="flex gap-1">{(["haut", "centre", "bas"] as const).map((p) => <button key={p} type="button" className={chip(position === p)} onClick={() => setPosition(position === p ? undefined : p)}>{p}</button>)}</div>
+        <div className="flex flex-wrap gap-1">{STYLES_TEXTE.map(([v, l]) => <button key={v} type="button" className={chip((styleTexte ?? "boite") === v)} onClick={() => setStyleTexte(v)}>{l}</button>)}</div>
+      </div>
+      {props.histoire !== undefined && <label className="flex flex-col gap-1"><span className={label}>Histoire</span><textarea value={histoire} onChange={(e) => setHistoire(e.target.value)} rows={6} className={cn(field, "h-auto py-1 text-[12px]")} /><span className="text-[10.5px] text-muted-foreground">Un paragraphe par ligne · *mots* en orange</span></label>}
+      {props.pseudo !== undefined && <label className="flex flex-col gap-1"><span className={label}>Pseudo</span><input value={pseudo} onChange={(e) => setPseudo(e.target.value)} className={cn(field, "h-7 text-[12px]")} /></label>}
+      {plans.some((p) => p.style === "demo") && (
+        <div className="flex flex-col gap-1"><span className={label}>Phrases de la démo</span>
+          {[0, 1, 2].map((i) => <input key={i} value={points[i] ?? ""} onChange={(e) => setPoints((l) => { const n = [...l]; n[i] = e.target.value; return n; })} placeholder={i === 0 ? "Par défaut" : ""} className={cn(field, "h-7 text-[12px]")} />)}
+        </div>
+      )}
+      <div className="flex flex-col gap-1">
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={outroOn} onChange={(e) => setOutroOn(e.target.checked)} className="accent-foreground" /><span className={label}>Outro</span></label>
+        {outroOn && <><input value={outroTexte} onChange={(e) => setOutroTexte(e.target.value)} placeholder="Phrase de fin (par défaut)" className={cn(field, "h-7 text-[12px]")} /><input value={outroSous} onChange={(e) => setOutroSous(e.target.value)} placeholder="Bouton (par défaut)" className={cn(field, "h-7 text-[12px]")} /></>}
       </div>
       {ordre.length > 0 && (
         <div className="flex flex-col gap-1"><span className={label}>Œuvres</span>

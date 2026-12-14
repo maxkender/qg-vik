@@ -54,6 +54,34 @@ export async function drawArtworks(db: SupabaseClient, app: string, langue: stri
 /** La phrase du plan « démo », sous l'accroche, dans la langue de la créa. */
 const CTA: Record<string, string> = { fr: "Une œuvre, son histoire, 2 minutes par jour", en: "One artwork, its story, 2 minutes a day", es: "Una obra, su historia, 2 minutos al día", de: "Ein Kunstwerk, seine Geschichte, 2 Minuten am Tag", it: "Un'opera, la sua storia, 2 minuti al giorno", pt: "Uma obra, a sua história, 2 minutos por dia", nl: "Eén kunstwerk, zijn verhaal, 2 minuten per dag" };
 
+// La fin de chaque pub, par app et par langue (repli sur l'anglais, puis sur une phrase générique).
+const OUTRO: Record<string, Record<string, [string, string]>> = {
+  artura: {
+    fr: ["Télécharge Artura et cultive-toi sur tous les tableaux", "Gratuit sur l'App Store"],
+    en: ["Download Artura and learn the story behind every painting", "Free on the App Store"],
+    es: ["Descarga Artura y descubre la historia de cada cuadro", "Gratis en la App Store"],
+    de: ["Lade Artura und entdecke die Geschichte hinter jedem Gemälde", "Kostenlos im App Store"],
+    it: ["Scarica Artura e scopri la storia di ogni quadro", "Gratis sull'App Store"],
+    pt: ["Descarrega o Artura e descobre a história de cada quadro", "Grátis na App Store"],
+    nl: ["Download Artura en ontdek het verhaal achter elk schilderij", "Gratis in de App Store"],
+  },
+};
+const OUTRO_ANY: Record<string, [string, string]> = { fr: ["Télécharge {app}", "Gratuit sur l'App Store"], en: ["Download {app}", "Free on the App Store"], es: ["Descarga {app}", "Gratis en la App Store"], de: ["Lade {app}", "Kostenlos im App Store"], it: ["Scarica {app}", "Gratis sull'App Store"], pt: ["Descarrega {app}", "Grátis na App Store"], nl: ["Download {app}", "Gratis in de App Store"] };
+// Les trois temps de la démo : ce que l'app apporte, dit en une ligne.
+const POINTS: Record<string, Record<string, string[]>> = {
+  artura: {
+    fr: ["Chaque jour, un chef-d'œuvre", "Les détails que personne ne remarque", "Toute son histoire, en 2 minutes"],
+    en: ["A masterpiece every day", "The details nobody notices", "Its whole story, in 2 minutes"],
+    es: ["Una obra maestra cada día", "Los detalles que nadie ve", "Toda su historia, en 2 minutos"],
+    de: ["Jeden Tag ein Meisterwerk", "Die Details, die niemand bemerkt", "Seine ganze Geschichte, in 2 Minuten"],
+    it: ["Un capolavoro ogni giorno", "I dettagli che nessuno nota", "Tutta la sua storia, in 2 minuti"],
+    pt: ["Uma obra-prima por dia", "Os detalhes que ninguém repara", "Toda a sua história, em 2 minutos"],
+    nl: ["Elke dag een meesterwerk", "De details die niemand ziet", "Het hele verhaal, in 2 minuten"],
+  },
+};
+/** Le temps qu'il faut pour lire un texte à l'écran (s) : ~3,3 mots par seconde, plus le temps de le repérer. */
+export const lecture = (t: string) => { const w = t.trim() ? t.trim().split(/\s+/).length : 0; return w ? Math.max(1.6, w / 3.3 + 0.8) : 0; };
+
 const WIDGET: Record<string, string> = { fr: "ŒUVRE DU JOUR", en: "ARTWORK OF THE DAY", es: "OBRA DEL DÍA", de: "KUNSTWERK DES TAGES", it: "OPERA DEL GIORNO", pt: "OBRA DO DIA", nl: "KUNSTWERK VAN DE DAG" };
 const weekdays = (langue: string, count: number) => Array.from({ length: count }, (_, i) => {
   const s = new Intl.DateTimeFormat(langue.replace("_", "-"), { weekday: "long", timeZone: "Europe/Paris" }).format(new Date(Date.now() + i * 86_400_000));
@@ -88,14 +116,14 @@ Réponds par un tableau JSON d'objets.`;
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
  */
-export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string; voix?: string }) {
+export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string; voix?: string; son?: string; accroches?: string[]; texte?: RenderProps["texte"] }) {
   const n = Math.max(1, Math.min(50, q.n));
   const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableauxRaw }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]) : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
+    q.son ? db.from("ads_assets").select("id").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]) : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
@@ -116,7 +144,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const reactionsOk = (reactions ?? []).filter((r) => (r.meta as { statut?: string } | null)?.statut !== "proposee");
   if (recipe.plans.some((p) => p.fond === "reaction" && !p.optionnel) && !reactionsOk.length) throw new Error("Aucune réaction : garde des photos dans Photos › Réactions (UGC), ou ajoute des vidéos dans Assets avec l'étiquette « reaction ».");
   const perCrea = Math.max(3, ...recipe.plans.map((p) => p.oeuvres ?? 0));
-  if (needsHook && !hooks?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
+  if (needsHook && !hooks?.length && !q.accroches?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
   if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
   if (recipe.son === "musique" && !sons?.length) throw new Error(q.musique ? `Aucune musique dans la catégorie « ${q.musique} ».` : "Aucune musique dans les assets : importe-les d'abord.");
 
@@ -125,7 +153,8 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   if (needsWord && words.length < n) throw new Error(`Plus que ${words.length} mot(s) jamais sortis en ${q.langue}.`);
   const arts = needsArt ? await drawArtworks(db, q.app, q.langue, n, (used ?? []).map((u) => (u.props as { oeuvres?: { slug: string }[] })?.oeuvres?.[0]?.slug).filter((x): x is string => Boolean(x)), perCrea) : [];
   // Les accroches tournent : chacune revient le moins possible.
-  const hookOrder = shuffle(hooks ?? []);
+  // Accroches écrites pour une demande précise (« Nouvelle créa ») : elles passent avant celles de la liste.
+  const hookOrder = q.accroches?.length ? q.accroches.map((t, i) => ({ id: null, code: `b${i + 1}`, texte: t })) : shuffle(hooks ?? []);
   const sonOrder = shuffle(sons ?? []);
   const version = new Map<string, number>();
   for (const r of names ?? []) {
@@ -153,7 +182,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
       id: crypto.randomUUID(), app_slug: q.app, format_id: q.format, nom: `${base}_v${v}`, langue: q.langue,
       hook_id: hook?.id ?? null, hook_texte: hook?.texte ?? null, mot: word?.lemma ?? null, mot_def: word?.definition ?? null,
       tableaux: pics, musique: son, statut: "en_attente", lot, created_by: q.who,
-      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}), ...(q.voix ? { voix: { id: q.voix, texte: voixTextes[i % voixTextes.length] } } : {}) },
+      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}), ...(q.voix ? { voix: { id: q.voix, texte: voixTextes[i % voixTextes.length] } } : {}), ...(q.texte ? { texte: q.texte } : {}) },
     });
   }
   const { error } = await db.from("gen_creas").insert(rows);
@@ -177,11 +206,12 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const capture = (c.props as { capture?: string | null })?.capture ?? null;
   const oeuvres = (c.props as { oeuvres?: ArtPick[] })?.oeuvres ?? [];
   const needsApp = recipe.plans.some((p) => p.style === "homescreen" || p.style === "tweet");
-  const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string; voix?: { id: string; texte: string } };
+  const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string; voix?: { id: string; texte: string }; points?: string[]; outro?: { texte?: string; sous?: string } | false };
+  const lg = c.langue.slice(0, 2);
   // La voix-off est générée une seule fois par texte et par voix (le fichier porte leur empreinte).
   const voixPath = cp.voix?.id && cp.voix.texte?.trim() ? await (await import("@/lib/gen/voice")).speak(db, { voix: cp.voix.id, texte: cp.voix.texte.trim() }) : null;
   const { data: voixUrl } = voixPath ? await db.storage.from("creas").createSignedUrl(voixPath, 6 * 3600) : { data: null };
-  const [icon, { data: appRow }] = needsApp ? await Promise.all([appIcon(db, c.app_slug), db.from("apps").select("name").eq("slug", c.app_slug).maybeSingle()]) : [null, { data: null }];
+  const [icon, { data: appRow }] = needsApp || cp.outro !== false ? await Promise.all([appIcon(db, c.app_slug), db.from("apps").select("name").eq("slug", c.app_slug).maybeSingle()]) : [null, { data: null }];
   const { data: iconUrl } = icon ? await db.storage.from("creas").createSignedUrl(icon, 6 * 3600) : { data: null };
   const { data: artUrls } = oeuvres.length ? await db.storage.from("creas").createSignedUrls(oeuvres.map((o) => o.image), 6 * 3600) : { data: [] };
   for (const [i, o] of oeuvres.entries()) o.image = artUrls?.[i]?.signedUrl ?? o.image;
@@ -198,6 +228,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
   let t = 0;
   const plans: Plan[] = [];
+  const planIdx: number[] = [];
   for (const [pi, p] of recipe.plans.entries()) {
     if (p.fond === "capture" && !capture) { if (p.optionnel) continue; }
     if (p.fond === "reaction" && !cp.reaction) { if (p.optionnel) continue; throw new Error("Pas de réaction pour cette créa."); }
@@ -205,6 +236,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     // Montage sur une catégorie de photos : il prend ses photos à la suite.
     const photos = p.style === "montage" && p.fond === "tableau" ? c.tableaux.slice(t, (t += p.oeuvres ?? 10)).map((id: string) => ({ image: urls.get(id) ?? "", titre: "", sous_titre: "", texte: "" })).filter((o: { image: string }) => o.image) : null;
     const url = photos ? photos[0]?.image : p.fond === "reaction" ? urls.get(cp.reaction!) : p.fond === "tableau" ? urls.get(c.tableaux[t++]) : p.fond === "oeuvre" || p.fond === "enregistrement" ? oeuvres[0]?.image : p.fond === "capture" && capture ? urls.get(capture) : undefined;
+    planIdx.push(pi);
     plans.push({
       style: p.style, duree: durees[pi] ?? p.duree, anim: p.anim,
       fond: url ? { type: p.fond === "reaction" && reactRow?.type === "video" ? "video" : "image", url } : { type: "couleur", couleur: "#111" },
@@ -212,13 +244,28 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       ...(p.style === "tweet" ? { pseudo: fill.pseudo || appRow?.name || c.app_slug, icone: iconUrl?.signedUrl ?? null } : {}),
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
-      ...(p.style === "demo" && clip ? { video: clip, debut: 0.6 } : {}),
+      ...(p.style === "demo" && clip ? { video: clip, debut: 0.6, points: cp.points ?? POINTS[c.app_slug]?.[lg] ?? POINTS[c.app_slug]?.en ?? [] } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
         jours: weekdays(c.langue, Math.max(1, oeuvres.length)),
         app: { nom: appRow?.name ?? c.app_slug, icone: iconUrl?.signedUrl ?? null, widget: WIDGET[c.langue.slice(0, 2)] ?? WIDGET.en },
       } : {}),
     });
+  }
+  // Chaque texte reste à l'écran au moins le temps d'être lu (sauf durée choisie à la main).
+  for (const [i, pl] of plans.entries()) {
+    if (durees[planIdx[i]] != null) continue;
+    const txt = Object.entries(pl.textes).filter(([k]) => k !== "pseudo").map(([, v]) => v).join(" ");
+    const need = pl.style === "story" ? lecture(txt) * 0.95 + 1 : pl.style === "demo" ? (pl.points ?? []).reduce((s, x) => s + lecture(x), 0) : pl.style === "montage" ? lecture(txt) + 1 : lecture(txt);
+    if (need > pl.duree) pl.duree = Math.round(need * 10) / 10;
+  }
+  // Outro : toujours, sauf si la créa l'a retirée.
+  if (cp.outro !== false && !plans.some((p) => p.style === "outro")) {
+    const nom = appRow?.name ?? c.app_slug;
+    const [t0, s0] = OUTRO[c.app_slug]?.[lg] ?? OUTRO[c.app_slug]?.en ?? (OUTRO_ANY[lg] ?? OUTRO_ANY.en).map((x) => x.replace("{app}", nom)) as [string, string];
+    const texte = cp.outro?.texte || t0;
+    const last = [...plans].reverse().find((p) => p.fond.type === "image");
+    plans.push({ style: "outro", duree: Math.round(Math.max(2.6, lecture(texte)) * 10) / 10, anim: "aucune", fond: last?.fond ?? (oeuvres[0] ? { type: "image", url: oeuvres[0].image } : { type: "couleur", couleur: "#111" }), textes: { texte, sous: cp.outro?.sous ?? s0 }, app: { nom, icone: iconUrl?.signedUrl ?? null, widget: "" } });
   }
   return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, voix: voixUrl?.signedUrl ?? null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte } };
 }

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
 import { useSigned } from "@/components/pubs/signed";
-import { adsConcurrentsStore, adsCreasStore, adsFormatsStore, adsVeilleStore, competitorsStore } from "@/lib/data";
+import { adsConcurrentsStore, adsCreasStore, adsFormatsStore, adsVeilleStore, appsStore, competitorsStore, genCreasStore } from "@/lib/data";
 import { int } from "@/lib/format";
 import { LANGUES, guessLang } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
@@ -71,6 +71,7 @@ export function Library({ slug }: { slug: string }) {
 
 // ------------------------------------------------------------------ bibliothèque gardée
 function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
+  const [recreer, setRecreer] = useState<string | null>(null);
   const me = useMe();
   const formats = useFormats();
   const [page, setPage] = useState("");
@@ -225,8 +226,9 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
                     {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]}</option>)}
                   </select>
                   {s.media === "video" && s.video_url && <button type="button" onClick={() => void grabSound(s)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} title="Récupérer le son de cette pub" aria-label="Récupérer le son"><Music className="size-3" aria-hidden /></button>}
-                  {s.statut !== "recree" && <button type="button" onClick={() => void recreate(s)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} title="Créer la créa dans Créas"><Sparkles className="size-3" aria-hidden /> Recréer</button>}
+                  <button type="button" onClick={() => setRecreer(recreer === s.id ? null : s.id)} className={cn(btn, "h-7 px-1.5 text-[11.5px]", recreer === s.id && "border-foreground")} title="Recréer cette pub pour une de nos apps"><Sparkles className="size-3" aria-hidden /> Recréer</button>
                 </div>
+                {recreer === s.id && <Recreer ad={s} slug={slug} onDone={() => setRecreer(null)} onManual={() => { void recreate(s); setRecreer(null); }} />}
               </div>
             </article>
           );
@@ -239,6 +241,37 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
 type Cand = { page_id: string; nom: string; pubs: number; actives: number; logo: string; likes: number | null; categorie: string | null; exemple: string | null };
 
 /** Les concurrents suivis pour l'app. On en ajoute un par son nom : on choisit sa page, ses pubs sont importées. */
+/** Recréer une pub de la veille pour l'app choisie : l'IA reprend sa mécanique et génère les créas dans le Générateur. */
+function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; onDone: () => void; onManual: () => void }) {
+  const apps = useRows(appsStore).filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
+  const [app, setApp] = useState(slug || apps[0]?.slug || "");
+  const [consigne, setConsigne] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!app) return;
+    setBusy(true);
+    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recreer", veille: ad.id, app, texte: consigne }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
+    setBusy(false);
+    if (r.error) return void toast.error(r.error);
+    toast.success(`${r.reponse ?? "C'est parti."} · ${r.creas?.length ?? 0} créas dans le Générateur`);
+    if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
+    void genCreasStore.load(); void adsVeilleStore.load();
+    onDone();
+  }
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-background/60 p-2">
+      <select value={app} onChange={(e) => setApp(e.target.value)} aria-label="App" className={cn(field, "h-7 text-[12px]")}>
+        {apps.map((a) => <option key={a.slug} value={a.slug}>Pour {a.name}</option>)}
+      </select>
+      <input value={consigne} onChange={(e) => setConsigne(e.target.value)} placeholder="Consigne (facultatif)" aria-label="Consigne" className={cn(field, "h-7 text-[12px]")} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
+      <div className="flex gap-1">
+        <button type="button" disabled={busy || !app} onClick={() => void go()} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}>{busy ? "L'IA prépare…" : "Générer"}</button>
+        <button type="button" onClick={onManual} className={cn(btn, "h-7 px-2 text-[12px]")} title="Juste l'ajouter dans Créas, à faire à la main">À la main</button>
+      </div>
+    </div>
+  );
+}
+
 function Concurrents({ slug, active, onPick }: { slug: string; active: string; onPick: (page_id: string) => void }) {
   const me = useMe();
   const mine = useRows(adsConcurrentsStore).filter((c) => c.app_slug === slug);
@@ -258,6 +291,9 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
   async function find(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
+    // Un lien de la bibliothèque publicitaire (view_all_page_id=…), ou l'identifiant de la page : on l'ajoute directement.
+    const id = /view_all_page_id=(\d+)/.exec(name)?.[1] ?? /facebook\.com\/(?:profile\.php\?id=)?(\d{6,})/.exec(name)?.[1] ?? (/^\d{6,}$/.test(name.trim()) ? name.trim() : null);
+    if (id) return void add({ page_id: id, nom: `Page ${id}`, pubs: 0, actives: 0, logo: "", likes: null, categorie: null, exemple: null });
     setBusy(true);
     setCands(null);
     const res = (await post({ action: "pages", terms: name })) as { pages?: Cand[]; error?: string };
@@ -265,13 +301,15 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
     if (res.error) return void toast.error(res.error);
     setCands(res.pages ?? []);
   }
-  async function importer(c: { page_id: string; nom: string; logo?: string | null }) {
+  async function importer(c: { page_id: string; nom: string; logo?: string | null }, rowId?: string) {
     setImporting(c.page_id);
     const t = toast.loading(`Import des pubs de ${c.nom}…`);
-    const res = (await post({ action: "importer", page_id: c.page_id, page_name: c.nom, logo: c.logo, app: slug || null })) as { ajoutees?: number; maj?: number; error?: string };
+    const res = (await post({ action: "importer", page_id: c.page_id, page_name: c.nom, logo: c.logo, app: slug || null })) as { ajoutees?: number; maj?: number; page_name?: string | null; error?: string };
     setImporting(null);
     toast.dismiss(t);
     if (res.error) return void toast.error(res.error);
+    // Ajouté par son lien : on prend le vrai nom de la page dans ses pubs.
+    if (rowId && res.page_name && c.nom.startsWith("Page ")) void adsConcurrentsStore.update(rowId, { nom: res.page_name.split(/\s[-–:|]\s|:\s/)[0] });
     void adsVeilleStore.load();
     const n = res.ajoutees ?? 0;
     toast(`${c.nom} : ${n} nouvelle${n > 1 ? "s" : ""} pub${n > 1 ? "s" : ""}`);
@@ -288,10 +326,12 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
     toast.success(res.nouveaux?.length ? `${res.nouveaux.length} nouveau${res.nouveaux.length > 1 ? "x" : ""} format${res.nouveaux.length > 1 ? "s" : ""} dans le Générateur : ${res.nouveaux.join(", ")}` : `${res.analysees ?? 0} pubs analysées, aucun format nouveau`);
   }
   function add(c: Cand) {
-    if (!list.some((x) => x.page_id === c.page_id)) void adsConcurrentsStore.insert({ id: newId(), app_slug: slug, nom: c.nom, page_id: c.page_id, logo: c.logo, likes: c.likes, created_by: me.short, created_at: new Date().toISOString() });
+    const rowId = newId();
+    const neuf = !list.some((x) => x.page_id === c.page_id);
+    if (neuf) void adsConcurrentsStore.insert({ id: rowId, app_slug: slug, nom: c.nom, page_id: c.page_id, logo: c.logo, likes: c.likes, created_by: me.short, created_at: new Date().toISOString() });
     setAdding(false); setName(""); setCands(null);
     onPick(c.page_id);
-    void importer(c);
+    void importer(c, neuf ? rowId : undefined);
   }
   return (
     <div className="flex flex-col gap-2">
@@ -312,7 +352,7 @@ function Concurrents({ slug, active, onPick }: { slug: string; active: string; o
       {adding && (
         <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
           <form onSubmit={find} className="flex gap-2">
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du concurrent" aria-label="Nom du concurrent" className={cn(field, "h-9 flex-1")} />
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du concurrent, ou lien de sa page dans la bibliothèque pub" aria-label="Nom ou lien du concurrent" className={cn(field, "h-9 flex-1")} />
             <button type="submit" disabled={busy || !name.trim()} className={btnMain}>{busy ? "…" : "Trouver"}</button>
           </form>
           {busy && <p className="text-[12.5px] text-muted-foreground">Recherche des pages… (environ 1 min)</p>}

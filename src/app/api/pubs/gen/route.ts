@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; changes?: Changes };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; texte?: string; veille?: string; changes?: Changes };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -35,6 +35,14 @@ export async function POST(request: NextRequest) {
     if (body.action === "modifier" && body.id && body.changes && typeof body.changes === "object") {
       const out = await modifier(db, { id: body.id, changes: body.changes });
       return NextResponse.json({ ...out, rendu: out.change ? await render() : null });
+    }
+    if (body.action === "brief" && body.app && body.texte?.trim()) {
+      const out = await (await import("@/lib/gen/brief")).brief(db, { app: body.app, texte: body.texte.trim().slice(0, 800), who, langue: body.langue });
+      return NextResponse.json({ ...out, rendu: await render() });
+    }
+    if (body.action === "recreer" && body.veille && body.app) {
+      const out = await (await import("@/lib/gen/brief")).recreate(db, { veille: body.veille, app: body.app, who, langue: body.langue, consigne: body.texte?.trim().slice(0, 400) });
+      return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "voix_liste") return NextResponse.json({ voix: await (await import("@/lib/gen/voice")).listVoices() });
     if (body.action === "rendre") return NextResponse.json({ rendu: await render() });

@@ -4,7 +4,7 @@
  */
 export const FPS = 30;
 export type Fond = { type: "image"; url: string } | { type: "video"; url: string } | { type: "couleur"; couleur: string };
-export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo" | "story" | "tweet" | "reaction";
+export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo" | "story" | "tweet" | "reaction" | "outro";
 export type Anim = "zoom_lent" | "fondu" | "aucune";
 /** Une œuvre montrée dans un widget (écran d'accueil Artura). */
 export type Oeuvre = { image: string; titre: string; sous_titre: string; texte: string };
@@ -17,8 +17,10 @@ export type Plan = {
   /** Montage : « nb » = noir et blanc, grain, vignette ; les photos montent sur les temps forts. */ look?: "nb";
   /** Légende dans une bulle blanche plutôt qu'en blanc sur l'image. */ bulle?: boolean; position?: "haut" | "centre" | "bas";
   /** Tweet : pseudo et avatar. */ pseudo?: string; icone?: string | null;
+  /** Démo : les petites phrases qui montrent l'intérêt de l'app, une par passage. */ points?: string[];
 };
-export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; /** Voix-off ElevenLabs, par-dessus la musique baissée. */ voix?: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[]; /** Réglages du texte demandés par commande. */ texte?: { taille?: number; position?: "haut" | "centre" | "bas" } };
+export type TexteStyle = "boite" | "classique" | "boite_blanche" | "contour";
+export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; /** Voix-off ElevenLabs, par-dessus la musique baissée. */ voix?: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[]; /** Réglages du texte demandés par commande. */ texte?: { taille?: number; position?: "haut" | "centre" | "bas"; style?: TexteStyle } };
 export type Ratio = "9:16" | "1:1" | "4:5";
 export const SIZES: Record<Ratio, { width: number; height: number }> = { "9:16": { width: 1080, height: 1920 }, "1:1": { width: 1080, height: 1080 }, "4:5": { width: 1080, height: 1350 } };
 export const totalFrames = (p: RenderProps) => Math.max(1, Math.round(p.plans.reduce((s, x) => s + x.duree, 0) * FPS));

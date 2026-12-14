@@ -79,5 +79,5 @@ export async function importAds(db: SupabaseClient, q: { page_id: string; page_n
     const { error } = await db.from("ads_veille").upsert(rows, { onConflict: "id", ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   }
-  return { ajoutees: rows.length, maj: old.size };
+  return { ajoutees: rows.length, maj: old.size, page_name: (list.find((a) => a.page_name)?.page_name as string | undefined) ?? null };
 }

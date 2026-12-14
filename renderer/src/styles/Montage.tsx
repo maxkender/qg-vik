@@ -1,5 +1,6 @@
 import { AbsoluteFill, Img, Sequence, interpolate, Easing, useCurrentFrame, useVideoConfig } from "remotion";
-import { FPS, type Oeuvre } from "../../../src/lib/gen/recipe";
+import { FPS, type Oeuvre, type TexteStyle } from "../../../src/lib/gen/recipe";
+import { InstaText, SAFE, SafeText, textSize } from "./insta";
 
 /** Les coupes du montage : sur les temps forts de la musique, entre 0,35 s et 0,9 s par image. */
 export function cuts(beats: number[], start: number, duree: number): number[] {
@@ -40,7 +41,7 @@ function ShotView({ shot, frames, i, prev, nb }: { shot: Shot; frames: number; i
 }
 
 /** Style « montage en rythme » : les œuvres s'enchaînent sur la musique (zoom, détail, glissé, flash), l'accroche par-dessus. */
-export function Montage({ oeuvres, frames, start, beats, texte, reglage, look }: { oeuvres: Oeuvre[]; frames: number; start: number; beats: number[]; texte: string; reglage?: { taille?: number; position?: "haut" | "centre" | "bas" }; look?: "nb" }) {
+export function Montage({ oeuvres, frames, start, beats, texte, reglage, look }: { oeuvres: Oeuvre[]; frames: number; start: number; beats: number[]; texte: string; reglage?: { taille?: number; position?: "haut" | "centre" | "bas"; style?: TexteStyle }; look?: "nb" }) {
   const nb = look === "nb";
   const f = useCurrentFrame();
   const { width } = useVideoConfig();
@@ -53,22 +54,14 @@ export function Montage({ oeuvres, frames, start, beats, texte, reglage, look }:
   const len = Math.round(((cs[idx + 1] ?? duree) - cs[idx]) * FPS);
   const shot = shots[idx];
   const appear = interpolate(f, [2, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const size = (texte.length > 70 ? 60 : 68) * k * (reglage?.taille ?? 1);
-  const justify = reglage?.position === "centre" ? "center" : reglage?.position === "bas" ? "flex-end" : "flex-start";
   return (
     <AbsoluteFill>
       {shot?.o && <OffsetFrame from={from}><ShotView shot={shot} frames={len} i={idx} prev={shots[idx - 1]} nb={nb} /></OffsetFrame>}
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.15) 30%, rgba(0,0,0,0) 42%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.45) 100%)" }} />
-      {texte && (
-        <AbsoluteFill style={{ justifyContent: justify, alignItems: "center", padding: `${300 * k}px ${80 * k}px ${420 * k}px` }}>
-          <p style={{ margin: 0, color: "#fff", fontFamily: "Inter, sans-serif", fontWeight: 700, fontSize: size, lineHeight: 1.18, textAlign: "center", letterSpacing: -0.6 * k, textShadow: `0 ${2 * k}px ${16 * k}px rgba(0,0,0,0.6)`, opacity: appear }}>
-            {texte.replace(/ (h|%|\?|!|:|;)(?=\s|$)/g, " $1")}
-          </p>
-        </AbsoluteFill>
-      )}
+      {texte && <SafeText k={k} position={reglage?.position ?? "haut"} opacity={appear}><InstaText texte={texte} size={textSize(texte, k, reglage?.taille)} variante={reglage?.style ?? "boite"} /></SafeText>}
       {nb && <Grain />}
       {shot?.o?.titre && (
-        <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: 260 * k }}>
+        <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: (SAFE.bottom + 10) * k }}>
           <p style={{ margin: 0, color: "rgba(255,255,255,0.92)", fontFamily: "Figtree, Inter, sans-serif", fontWeight: 600, fontSize: 36 * k, textShadow: "0 2px 10px rgba(0,0,0,0.6)" }}>{shot.o.titre}</p>
           <p style={{ margin: `${6 * k}px 0 0`, color: "rgba(255,255,255,0.75)", fontFamily: "Figtree, Inter, sans-serif", fontSize: 28 * k, textShadow: "0 2px 10px rgba(0,0,0,0.6)" }}>{shot.o.sous_titre}</p>
         </AbsoluteFill>

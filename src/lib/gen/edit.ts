@@ -8,8 +8,10 @@ type Art = { slug: string; titre: string; artiste: string; annee: string; texte:
 export type Changes = {
   accroche?: string | null; musique?: string | null;
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
-  durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas" } | null;
-  tableaux?: string[]; voix?: { id?: string; texte?: string } | null; reponse?: string;
+  durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" } | null;
+  tableaux?: string[];
+  histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false;
+  voix?: { id?: string; texte?: string } | null; reponse?: string;
 };
 
 /**
@@ -34,6 +36,7 @@ export async function commander(db: SupabaseClient, q: { id: string; ordre: stri
     plans: recipe.plans.map((p, i) => ({ index: i, style: p.style, duree: props.durees?.[i] ?? p.duree })),
     oeuvres: oeuvres.map((o, i) => ({ numero: i + 1, titre: o.titre, artiste: o.artiste, annee: o.annee })),
     texte: props.texte ?? { taille: 1, position: "auto" },
+    histoire: props.histoire ?? null, pseudo: props.pseudo ?? null, points: props.points ?? null, outro: props.outro ?? "par défaut",
     voix_off: (props.voix as { texte?: string } | undefined)?.texte ?? null,
   };
   const prompt = `Tu modifies une pub vidéo générée, selon la commande d'un membre de l'équipe.
@@ -47,7 +50,9 @@ Réponds en JSON avec seulement les champs à changer :
  "retirer_oeuvres": [numéros à enlever],
  "ordre_oeuvres": [nouvel ordre complet des numéros],
  "durees": {"index du plan": secondes entre 1 et 15},
- "texte": {"taille": coefficient entre 0.6 et 1.6, "position": "haut"|"centre"|"bas"},
+ "texte": {"taille": coefficient entre 0.6 et 1.6, "position": "haut"|"centre"|"bas", "style": "boite" (boîte noire Instagram) | "classique" (blanc simple) | "boite_blanche" | "contour"},
+ "histoire": nouveau texte d'histoire (paragraphes séparés par \n, mots clés entre *astérisques*), "pseudo": nouveau pseudo du tweet,
+ "points": [3 phrases courtes de la démo], "outro": {"texte": phrase de fin, "sous": petit bouton} ou false pour l'enlever,
  "voix": {"texte": nouveau texte de voix-off} (seulement si la créa a déjà une voix-off), ou null pour l'enlever,
  "reponse": "ce que tu as changé, en français, une phrase courte"}
 Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
@@ -96,6 +101,13 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
     if (ch.texte.position && ["haut", "centre", "bas"].includes(ch.texte.position)) t.position = ch.texte.position;
     next.texte = t;
   }
+  // Textes de la créa, modifiés à la main.
+  if (typeof ch.histoire === "string" && ch.histoire.trim()) next.histoire = ch.histoire.trim().slice(0, 1600);
+  if (typeof ch.pseudo === "string" && ch.pseudo.trim()) next.pseudo = ch.pseudo.trim().slice(0, 40);
+  if (Array.isArray(ch.points)) { const pts = ch.points.map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 3); if (pts.length) next.points = pts; else delete next.points; }
+  if (ch.outro === false) next.outro = false;
+  else if (ch.outro && typeof ch.outro === "object") next.outro = { ...(ch.outro.texte?.trim() ? { texte: ch.outro.texte.trim().slice(0, 120) } : {}), ...(ch.outro.sous?.trim() ? { sous: ch.outro.sous.trim().slice(0, 60) } : {}) };
+  if (ch.texte?.style && ["boite", "classique", "boite_blanche", "contour"].includes(ch.texte.style)) next.texte = { ...((next.texte as object | undefined) ?? {}), style: ch.texte.style };
   if (ch.voix === null && props.voix) delete next.voix;
   else if (ch.voix && (ch.voix.texte?.trim() || ch.voix.id)) {
     const v = { ...((props.voix as { id?: string; texte?: string } | undefined) ?? {}) };
