@@ -34,6 +34,19 @@ export async function POST(request: NextRequest) {
     if (body.action === "garder" && body.ad && ["a_recreer", "inspiration", "recree"].includes(body.statut ?? "")) {
       return NextResponse.json(await saveAd(adminDb(), body.ad, { statut: body.statut!, app_slug: body.app ?? null, who: me?.short ?? "?", image: body.image, video: body.video }));
     }
+    if (body.action === "copier_video" && body.id && /^\d+$/.test(body.id)) {
+      // Copie la vidéo d'une pub de la veille dans le stockage du QG (les liens Meta expirent).
+      const db = adminDb();
+      const { data: ad } = await db.from("ads_veille").select("id, video_url").eq("id", body.id).maybeSingle();
+      if (!ad?.video_url || !/^https:\/\/[a-z0-9.-]+\.(fbcdn\.net|facebook\.com)\//.test(ad.video_url)) return NextResponse.json({ error: "Pas de vidéo." }, { status: 404 });
+      const res = await fetch(ad.video_url, { cache: "no-store" });
+      if (!res.ok) return NextResponse.json({ error: `Vidéo indisponible (${res.status}).` }, { status: 502 });
+      const path = `veille/${ad.id}.mp4`;
+      await db.storage.from("creas").remove([path]);
+      const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "video/mp4" });
+      if (error) throw new Error(error.message);
+      return NextResponse.json({ path });
+    }
     return NextResponse.json({ error: "Action inconnue." }, { status: 400 });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
