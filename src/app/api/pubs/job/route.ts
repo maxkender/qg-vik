@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
       const clips = (body.clips ?? []).filter((c) => job.langues.includes(c.langue)).slice(0, 40);
       const rows = clips.map((c) => ({
         app_slug: "artura", type: "video", nom: `Artura · cours · ${c.langue}${c.n > 1 ? ` · ${c.n}` : ""}`, fichier: clipPath(job.id, c.langue, c.n), taille: null,
-        tags: ["enregistrement", c.langue], formats: ["9:16"], source: "simulateur", licence: "Notre app", meta: { job: job.id, langue: c.langue, secondes: c.secondes ?? null }, created_by: job.created_by,
+        tags: ["enregistrement", c.langue], formats: ["9:16"], source: `simulateur:${job.id}:${c.langue}:${c.n}`, licence: "Notre app", meta: { job: job.id, langue: c.langue, secondes: c.secondes ?? null }, created_by: job.created_by,
       }));
       if (rows.length) { const { error } = await db.from("ads_assets").insert(rows); if (error) throw new Error(error.message); }
       await db.from("ads_jobs").update({ statut: body.erreur && !rows.length ? "erreur" : "fini", erreur: body.erreur?.slice(0, 500) ?? null, resultat: { clips: rows.length }, updated_at: new Date().toISOString() }).eq("id", job.id);

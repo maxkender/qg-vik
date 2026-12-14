@@ -78,13 +78,18 @@ jobs:
             [ "$L" = "en" ] && LOC=en_US
             xcrun simctl io "$DEVICE" recordVideo --codec=h264 --force "clips/$L.mp4" & REC=$!
             sleep 1.5
+            T0=$(python3 -c 'import time; print(int(time.time() * 1000))')
             xcrun simctl launch "$DEVICE" $B $ARGS -AppleLanguages "($L)" -AppleLocale "$LOC" >/dev/null
-            maestro --device "$DEVICE" test .github/maestro/artura-cours.yaml; OK=$?
+            maestro --device "$DEVICE" test --debug-output "dbg/$L" .github/maestro/artura-cours.yaml; OK=$?
+            # L'instant du toucher sur « Découvrir l'histoire » (journal de Maestro) : la vidéo commence 1 s avant.
+            TAP=$(find "dbg/$L" -name 'commands-*.json' -exec cat {} + 2>/dev/null | jq -s '[.[][] | select((.command | tostring) | contains("74%"))][0].metadata.timestamp // empty' 2>/dev/null)
+            OFF=$(python3 -c "import sys; t='$TAP'; print(max(0.0, (int(t) - $T0) / 1000 - 1.0) if t else 0)")
+            echo "Début du cours à $OFF s"
             kill -INT $REC; wait $REC
             xcrun simctl terminate "$DEVICE" $B
             if [ $OK -ne 0 ] || [ ! -s "clips/$L.mp4" ]; then ERR="$ERR $L"; continue; fi
-            # Les temps morts (écran figé pendant que Maestro réfléchit) sont raccourcis, puis la vidéo est réduite à 720 px.
-            ffmpeg -loglevel error -y -i "clips/$L.mp4" -vf "mpdecimate=hi=768:lo=320:frac=0.33:max=10,setpts=N/30/TB,scale=720:-2,fps=30" -an -c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -movflags +faststart "clips/$L-web.mp4" && mv "clips/$L-web.mp4" "clips/$L.mp4"
+            # Le début (fil figé pendant que Maestro démarre) est coupé, puis la vidéo est réduite à 720 px.
+            ffmpeg -loglevel error -y -ss "$OFF" -i "clips/$L.mp4" -vf "scale=720:-2,fps=30" -an -c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -movflags +faststart "clips/$L-web.mp4" && mv "clips/$L-web.mp4" "clips/$L.mp4"
             ls -la "clips/$L.mp4"
             SEC=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "clips/$L.mp4" 2>/dev/null || echo 0)
             UP=$(curl -s -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --arg l "$L" '{job:$j,token:$t,action:"envoi",langue:$l,n:1}')" | jq -r .url)
@@ -95,7 +100,7 @@ jobs:
             echo "$L : $SEC s"
           done
           MSG=""; [ -n "$ERR" ] && MSG="Échec :$ERR"
-          curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --argjson c "$CLIPS" --arg e "$MSG" '{job:$j,token:$t,action:"fini",clips:$c,erreur:(if $e=="" then null else $e end)}')"
+          curl -s --retry 3 -X POST "$QG/api/pubs/job" -H "Content-Type: application/json" -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" --argjson c "$CLIPS" --arg e "$MSG" '{job:$j,token:$t,action:"fini",clips:$c,erreur:(if $e=="" then null else $e end)}')"
       - name: Échec
         if: failure()
         run: |
