@@ -55,7 +55,7 @@ export function Generator({ slug }: { slug: string }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card p-2.5">
-        <select value={fmt} onChange={(e) => setFormat(e.target.value)} aria-label="Format" className={cn(field, "h-9")}>
+        <select value={fmt} onChange={(e) => { setFormat(e.target.value); if (e.target.value === "montage-nb") setFonds("genies-nb"); }} aria-label="Format" className={cn(field, "h-9")}>
           {formats.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
           {!formats.length && <option value="">Aucun format avec recette</option>}
         </select>

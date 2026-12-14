@@ -110,9 +110,11 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen" || (p.style === "montage" && p.fond !== "tableau"));
   const kinds = new Set(recipe.plans.flatMap((p) => Object.values(p.textes ?? {})));
   const { data: reactions } = recipe.plans.some((p) => p.fond === "reaction")
-    ? await db.from("ads_assets").select("id").contains("tags", ["reaction"]).or(`app_slug.eq.${q.app},app_slug.is.null`)
-    : { data: [] as { id: string }[] };
-  if (recipe.plans.some((p) => p.fond === "reaction" && !p.optionnel) && !reactions?.length) throw new Error("Aucune vidéo ou photo de réaction : ajoute-en dans Assets avec l'étiquette « reaction ».");
+    ? await db.from("ads_assets").select("id, meta").contains("tags", ["reaction"]).or(`app_slug.eq.${q.app},app_slug.is.null`)
+    : { data: [] as { id: string; meta: unknown }[] };
+  // Les photos de réaction encore « à valider » dans Photos ne servent pas.
+  const reactionsOk = (reactions ?? []).filter((r) => (r.meta as { statut?: string } | null)?.statut !== "proposee");
+  if (recipe.plans.some((p) => p.fond === "reaction" && !p.optionnel) && !reactionsOk.length) throw new Error("Aucune réaction : garde des photos dans Photos › Réactions (UGC), ou ajoute des vidéos dans Assets avec l'étiquette « reaction ».");
   const perCrea = Math.max(3, ...recipe.plans.map((p) => p.oeuvres ?? 0));
   if (needsHook && !hooks?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
   if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
@@ -131,7 +133,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     if (m) version.set(m[1], Math.max(version.get(m[1]) ?? 0, Number(m[2])));
   }
   const textes = kinds.has("histoire") || kinds.has("pseudo") ? await writeTexts(q.app, q.langue, n, kinds.has("histoire")) : [];
-  const reactOrder = shuffle(reactions ?? []);
+  const reactOrder = shuffle(reactionsOk);
   const rows = [];
   const lot = crypto.randomUUID().slice(0, 8);
   for (let i = 0; i < n; i++) {

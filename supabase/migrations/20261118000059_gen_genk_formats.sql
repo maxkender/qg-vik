@@ -14,3 +14,8 @@ insert into public.ads_formats (id, type, nom, description, sort_order, recette)
   ('reaction', 'video', 'Réaction UGC + démo', 'Une personne (vidéo ou photo de réaction) avec l''accroche en légende, puis l''app filmée.', 22,
    '{"duree_max":12,"son":"musique","plans":[{"style":"reaction","fond":"reaction","duree":3.5,"anim":"aucune","textes":{"texte":"accroche"}},{"style":"demo","fond":"enregistrement","duree":6.5,"anim":"aucune","textes":{"texte":"cta"},"optionnel":true}]}'::jsonb)
 on conflict (id) do update set recette = excluded.recette, nom = excluded.nom, description = excluded.description;
+
+insert into public.ads_image_cats (id, nom, usage, sort_order, description, recherches) values
+  ('reaction', 'Réactions (UGC)', 'ads', 2, 'Une personne seule, façon UGC : regard levé ou pensif, ambiance ville néon la nuit, bibliothèque, café ; cadrage vertical, lumière de cinéma.',
+   array['woman looking up neon city night aesthetic', 'cyberpunk city girl portrait vertical', 'student reading library aesthetic portrait', 'young man thinking cafe aesthetic portrait', 'girl looking at phone surprised aesthetic'])
+on conflict (id) do nothing;
