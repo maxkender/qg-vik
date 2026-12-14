@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminDb } from "@/lib/sync/admin";
-import { renderProps } from "@/lib/gen/plan";
+import { prepare, renderProps } from "@/lib/gen/plan";
 import { checkJob, clipPath, sourceLink } from "@/lib/pubs/recording";
 
 export const maxDuration = 300;
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       const faits = job.resultat?.faits ?? [];
       if (body.action === "suivante") {
         // Préparatifs demandés avec le travail, une étape par demande (chacune a ses 5 min) ; le rendu commence ensuite.
-        type Prep = { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[] };
+        type Prep = { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[]; preparer?: { app: string; format: string; langue: string; n: number; musique?: string; accroches?: string[] }[]; prepares?: number };
         const r = (job.resultat ?? {}) as Prep;
         const save = async (extra: Record<string, unknown>) => { job.resultat = { ...job.resultat, ...extra } as typeof job.resultat; await touch({ resultat: job.resultat }); };
         const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -43,6 +43,14 @@ export async function POST(request: NextRequest) {
         if (r.sons && !r.sons_fait) {
           await save({ sons_fait: true });
           const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: msg(e) }));
+          await save(out);
+          return NextResponse.json({ sauter: true });
+        }
+        // 4. Nouvelles créas (comme « Générer » dans l'app), un lot par demande, après les sons pour garder leur musique.
+        const k = r.prepares ?? 0;
+        if (r.preparer && k < r.preparer.length) {
+          await save({ prepares: k + 1 });
+          const out = await prepare(db, { ...r.preparer[k], n: Math.min(20, r.preparer[k].n), who: job.created_by ?? "?" }).then((o) => ({ [`lot_${k}`]: o.lot }), (e) => ({ [`preparer_${k}`]: msg(e) }));
           await save(out);
           return NextResponse.json({ sauter: true });
         }
