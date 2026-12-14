@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
@@ -17,6 +17,20 @@ const post = (body: object) => fetch("/api/pubs/gen", { method: "POST", headers:
 const chip = (on: boolean) => cn("h-7 shrink-0 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const STATUT: Record<GenCrea["statut"], [string, string]> = { en_attente: ["En attente du rendu", "bg-muted text-muted-foreground"], rendu: ["À valider", "bg-now-soft text-now"], gardee: ["Gardée", "bg-good-soft text-good"], jetee: ["Jetée", "bg-muted text-muted-foreground"], erreur: ["Erreur", "bg-bad-soft text-bad"] };
 
+type Voix = { id: string; nom: string; infos: string };
+let voixCache: Promise<{ voix?: Voix[]; error?: string }> | null = null;
+/** Les voix ElevenLabs du compte (lues une fois par session) ; vide tant que la clé n'est pas dans Vercel. */
+function useVoix() {
+  const [list, setList] = useState<Voix[] | null>(null);
+  useEffect(() => {
+    voixCache ??= post({ action: "voix_liste" }) as Promise<{ voix?: Voix[]; error?: string }>;
+    let on = true;
+    void voixCache.then((r) => { if (on) setList(r.voix ?? []); });
+    return () => { on = false; };
+  }, []);
+  return list;
+}
+
 /** Générateur de créas : tire au hasard tableaux × accroches × mots × musiques et fabrique des vidéos à valider. */
 export function Generator({ slug }: { slug: string }) {
   const formats = useFormats().filter((f) => f.recette);
@@ -29,6 +43,8 @@ export function Generator({ slug }: { slug: string }) {
   const cats = useRows(adsImageCatsStore).filter((c) => c.usage !== "ads").sort((a, b) => a.sort_order - b.sort_order);
   const [fonds, setFonds] = useState("tableau");
   const [sonCat, setSonCat] = useState("");
+  const [voix, setVoix] = useState("");
+  const voixList = useVoix();
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
@@ -73,8 +89,12 @@ export function Generator({ slug }: { slug: string }) {
             {sonCats.map((t) => <option key={t} value={t}>Musique : {t}</option>)}
           </select>
         )}
+        <select value={voix} onChange={(e) => setVoix(e.target.value)} disabled={!voixList?.length} aria-label="Voix-off" title={voixList && !voixList.length ? "Ajoute ELEVENLABS_API_KEY dans Vercel" : undefined} className={cn(field, "h-9")}>
+          <option value="">{voixList && !voixList.length ? "Voix-off : clé ElevenLabs absente" : "Sans voix-off"}</option>
+          {voixList?.map((v) => <option key={v.id} value={v.id}>Voix : {v.nom}{v.infos ? ` · ${v.infos}` : ""}</option>)}
+        </select>
         <div className="flex gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
-        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
+        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
         <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
         <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>
@@ -139,7 +159,10 @@ type Reglage = { taille?: number; position?: "haut" | "centre" | "bas" };
 function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: AdsFormat; assets: AdsAsset[]; onClose: () => void }) {
   const sons = assets.filter((a) => a.type === "son");
   const fichiers = new Map(assets.map((a) => [a.id, a.fichier]));
-  const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage };
+  const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage; voix?: { id: string; texte: string } };
+  const voixList = useVoix();
+  const [voixId, setVoixId] = useState(props.voix?.id ?? "");
+  const [voixTexte, setVoixTexte] = useState(props.voix?.texte ?? "");
   const plans = ((format?.recette as { plans?: { style: string; duree: number }[] } | undefined)?.plans ?? []);
   const oeuvres0 = props.oeuvres ?? [];
   const [accroche, setAccroche] = useState(crea.hook_texte ?? "");
@@ -163,6 +186,8 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     if (remplacer.length) changes.remplacer_oeuvres = remplacer.map((n) => ordre.indexOf(n) + 1).filter((n) => n > 0);
     const d = Object.fromEntries(Object.entries(durees).filter(([k, v]) => v !== (props.durees?.[Number(k)] ?? plans[Number(k)]?.duree)));
     if (Object.keys(d).length) changes.durees = d;
+    if (!voixId && props.voix) changes.voix = null;
+    else if (voixId && voixTexte.trim() && (voixId !== props.voix?.id || voixTexte.trim() !== props.voix?.texte)) changes.voix = { id: voixId, texte: voixTexte.trim() };
     if (photos.length && photos.join() !== crea.tableaux.join()) changes.tableaux = photos;
     if (!Object.keys(changes).length) return onClose();
     setBusy(true);
@@ -185,6 +210,16 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
           {sons.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
         </select>
       </label>
+      {(props.voix || (voixList?.length ?? 0) > 0) && (
+        <div className="flex flex-col gap-1"><span className={label}>Voix-off</span>
+          <select value={voixId} onChange={(e) => setVoixId(e.target.value)} className={cn(field, "h-7 text-[12px]")}>
+            <option value="">Aucune</option>
+            {voixList?.map((v) => <option key={v.id} value={v.id}>{v.nom}</option>)}
+            {props.voix && !voixList?.some((v) => v.id === props.voix?.id) && <option value={props.voix.id}>Voix actuelle</option>}
+          </select>
+          {voixId && <textarea value={voixTexte} onChange={(e) => setVoixTexte(e.target.value)} rows={3} placeholder="Ce que dit la voix" className={cn(field, "h-auto py-1 text-[12px]")} />}
+        </div>
+      )}
       <div className="flex flex-col gap-1"><span className={label}>Texte</span>
         <div className="flex items-center gap-2">
           <input type="range" min={0.6} max={1.6} step={0.1} value={taille} onChange={(e) => setTaille(Number(e.target.value))} aria-label="Taille du texte" className="flex-1 accent-foreground" />

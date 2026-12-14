@@ -52,9 +52,11 @@ export function Crea(props: CreaProps) {
       {props.musique && (
         <Audio
           src={props.musique}
-          volume={(f) => interpolate(f, [0, 10, durationInFrames - FPS, durationInFrames], [0, 0.8, 0.8, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}
+          // Avec une voix-off, la musique passe en fond.
+          volume={(f) => interpolate(f, [0, 10, durationInFrames - FPS, durationInFrames], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) * (props.voix ? 0.22 : 0.8)}
         />
       )}
+      {props.voix && <Sequence from={Math.round(0.3 * FPS)}><Audio src={props.voix} volume={1} /></Sequence>}
     </AbsoluteFill>
   );
 }

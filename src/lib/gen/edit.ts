@@ -9,7 +9,7 @@ export type Changes = {
   accroche?: string | null; musique?: string | null;
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
   durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas" } | null;
-  tableaux?: string[]; reponse?: string;
+  tableaux?: string[]; voix?: { id?: string; texte?: string } | null; reponse?: string;
 };
 
 /**
@@ -34,6 +34,7 @@ export async function commander(db: SupabaseClient, q: { id: string; ordre: stri
     plans: recipe.plans.map((p, i) => ({ index: i, style: p.style, duree: props.durees?.[i] ?? p.duree })),
     oeuvres: oeuvres.map((o, i) => ({ numero: i + 1, titre: o.titre, artiste: o.artiste, annee: o.annee })),
     texte: props.texte ?? { taille: 1, position: "auto" },
+    voix_off: (props.voix as { texte?: string } | undefined)?.texte ?? null,
   };
   const prompt = `Tu modifies une pub vidéo générée, selon la commande d'un membre de l'équipe.
 État actuel : ${JSON.stringify(etat)}
@@ -47,6 +48,7 @@ Réponds en JSON avec seulement les champs à changer :
  "ordre_oeuvres": [nouvel ordre complet des numéros],
  "durees": {"index du plan": secondes entre 1 et 15},
  "texte": {"taille": coefficient entre 0.6 et 1.6, "position": "haut"|"centre"|"bas"},
+ "voix": {"texte": nouveau texte de voix-off} (seulement si la créa a déjà une voix-off), ou null pour l'enlever,
  "reponse": "ce que tu as changé, en français, une phrase courte"}
 Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } });
@@ -93,6 +95,13 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
     if (ch.texte.taille) t.taille = Math.min(1.6, Math.max(0.6, Number(ch.texte.taille)));
     if (ch.texte.position && ["haut", "centre", "bas"].includes(ch.texte.position)) t.position = ch.texte.position;
     next.texte = t;
+  }
+  if (ch.voix === null && props.voix) delete next.voix;
+  else if (ch.voix && (ch.voix.texte?.trim() || ch.voix.id)) {
+    const v = { ...((props.voix as { id?: string; texte?: string } | undefined) ?? {}) };
+    if (ch.voix.id) v.id = ch.voix.id;
+    if (ch.voix.texte?.trim()) v.texte = ch.voix.texte.trim().slice(0, 600);
+    if (v.id && v.texte) next.voix = v;
   }
   // Photos d'un montage (catégorie de photos) : réordonner ou retirer, jamais en ajouter d'inconnues.
   const tabs = (c.tableaux as string[] | undefined) ?? [];

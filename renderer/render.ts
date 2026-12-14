@@ -49,7 +49,7 @@ async function localize(props: Record<string, unknown>) {
       served = `f${i - 1}-norm.m4a`;
       execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-loglevel", "error", "-y", "-i", path.join(dir, name), "-t", "40", "-af", "silenceremove=start_periods=1:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", path.join(dir, served)]);
     }
-    if (served.endsWith("-norm.m4a")) beats = detectBeats(path.join(dir, served));
+    if (u === props.musique) beats = detectBeats(path.join(dir, served));
     files.set(served, served);
     map.set(u, `${base}/${served}`);
   }

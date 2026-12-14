@@ -88,7 +88,7 @@ Réponds par un tableau JSON d'objets.`;
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
  */
-export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string }) {
+export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string; voix?: string }) {
   const n = Math.max(1, Math.min(50, q.n));
   const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableauxRaw }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
@@ -134,6 +134,9 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   }
   const textes = kinds.has("histoire") || kinds.has("pseudo") ? await writeTexts(q.app, q.langue, n, kinds.has("histoire")) : [];
   const reactOrder = shuffle(reactionsOk);
+  // Voix-off : un texte par créa, dit par la voix ElevenLabs choisie ; l'audio est généré au rendu.
+  const voixTextes = q.voix ? await (await import("@/lib/gen/voice")).writeVoiceScripts(PITCH[q.app] ?? q.app, q.langue, n, recipe.plans.reduce((s, p) => s + (p.optionnel ? 0 : p.duree), 0), Array.from({ length: n }, (_, i) => (hookOrder.length ? (hookOrder[i % hookOrder.length].texte as string) : null))) : [];
+  if (q.voix && !voixTextes.length) throw new Error("Voix-off : textes pas écrits, réessaie.");
   const rows = [];
   const lot = crypto.randomUUID().slice(0, 8);
   for (let i = 0; i < n; i++) {
@@ -150,7 +153,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
       id: crypto.randomUUID(), app_slug: q.app, format_id: q.format, nom: `${base}_v${v}`, langue: q.langue,
       hook_id: hook?.id ?? null, hook_texte: hook?.texte ?? null, mot: word?.lemma ?? null, mot_def: word?.definition ?? null,
       tableaux: pics, musique: son, statut: "en_attente", lot, created_by: q.who,
-      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}) },
+      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}), ...(q.voix ? { voix: { id: q.voix, texte: voixTextes[i % voixTextes.length] } } : {}) },
     });
   }
   const { error } = await db.from("gen_creas").insert(rows);
@@ -174,7 +177,10 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const capture = (c.props as { capture?: string | null })?.capture ?? null;
   const oeuvres = (c.props as { oeuvres?: ArtPick[] })?.oeuvres ?? [];
   const needsApp = recipe.plans.some((p) => p.style === "homescreen" || p.style === "tweet");
-  const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string };
+  const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string; voix?: { id: string; texte: string } };
+  // La voix-off est générée une seule fois par texte et par voix (le fichier porte leur empreinte).
+  const voixPath = cp.voix?.id && cp.voix.texte?.trim() ? await (await import("@/lib/gen/voice")).speak(db, { voix: cp.voix.id, texte: cp.voix.texte.trim() }) : null;
+  const { data: voixUrl } = voixPath ? await db.storage.from("creas").createSignedUrl(voixPath, 6 * 3600) : { data: null };
   const [icon, { data: appRow }] = needsApp ? await Promise.all([appIcon(db, c.app_slug), db.from("apps").select("name").eq("slug", c.app_slug).maybeSingle()]) : [null, { data: null }];
   const { data: iconUrl } = icon ? await db.storage.from("creas").createSignedUrl(icon, 6 * 3600) : { data: null };
   const { data: artUrls } = oeuvres.length ? await db.storage.from("creas").createSignedUrls(oeuvres.map((o) => o.image), 6 * 3600) : { data: [] };
@@ -214,5 +220,5 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       } : {}),
     });
   }
-  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte } };
+  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, voix: voixUrl?.signedUrl ?? null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte } };
 }
