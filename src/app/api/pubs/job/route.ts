@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       const faits = job.resultat?.faits ?? [];
       if (body.action === "suivante") {
         // Un rendu peut d'abord prendre les sons des concurrents et les répartir sur toutes les créas en cours.
-        const r = (job.resultat ?? {}) as { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean };
+        const r = (job.resultat ?? {}) as { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; importer?: boolean; importer_fait?: boolean };
         // Lancer des vidéos Veo demandées avec le travail (elles arrivent ensuite dans Photos, à valider).
         if (r.veo?.length && !r.veo_fait) {
           await touch({ resultat: { ...job.resultat, veo_fait: true } });
@@ -27,10 +27,18 @@ export async function POST(request: NextRequest) {
           for (const v of r.veo.slice(0, 12)) await veo.startVideos(db, { categorie: v.categorie, prompt: v.prompt.slice(0, 1200), n: 1, app_slug: null, who: job.created_by ?? "?" }).catch((e) => errs.push(e instanceof Error ? e.message : String(e)));
           if (errs.length) { job.resultat = { ...job.resultat, veo_erreur: errs[0].slice(0, 300) } as typeof job.resultat; await touch({ resultat: job.resultat }); }
         }
+        // Importer les concurrents encore vides (Apify peut être long : une étape à elle seule, au passage suivant).
+        if (r.importer && !r.importer_fait && r.sons_fait) {
+          job.resultat = { ...job.resultat, importer_fait: true } as typeof job.resultat;
+          await touch({ resultat: job.resultat });
+          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, appliquer: false }).then((o) => ({ import_bilan: o }), (e) => ({ import_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
+          job.resultat = { ...job.resultat, ...out } as typeof job.resultat;
+          await touch({ resultat: job.resultat });
+        }
         if (r.sons && !r.sons_fait) {
           await touch({ resultat: { ...job.resultat, sons_fait: true } });
           job.resultat = { ...job.resultat, sons_fait: true } as typeof job.resultat;
-          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
+          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: (e instanceof Error ? e.message : String(e)).slice(0, 300) }));
           job.resultat = { ...job.resultat, ...out } as typeof job.resultat;
           await touch({ resultat: job.resultat });
         }

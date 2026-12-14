@@ -22,13 +22,14 @@ const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((
  * Sons des concurrents : importe les concurrents encore vides, copie leurs pubs vidéo dans le stockage,
  * garde les plus durables comme musiques, les répartit sur toutes les créas en cours et relance le rendu.
  */
-export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean; lancer?: boolean }) {
+export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean; lancer?: boolean; importer?: boolean }) {
   const parPage = Math.min(12, Math.max(1, q.parPage ?? 8));
   const notes: string[] = [];
 
   // 1. Concurrents sans aucune pub importée (ex. Vocabulary).
   const { data: concs } = await db.from("ads_concurrents").select("id, nom, page_id, app_slug");
-  for (const c of concs ?? []) {
+  const t0 = Date.now();
+  for (const c of q.importer === false ? [] : concs ?? []) {
     const { count } = await db.from("ads_veille").select("id", { count: "exact", head: true }).eq("page_id", c.page_id);
     if (count) continue;
     try {
@@ -50,7 +51,8 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
   // Copies en parallèle (6 à la fois) pour tenir dans le temps d'une requête.
   const list = ads ?? [];
   const ok = new Set<string>();
-  for (let i = 0; i < list.length; i += 6) {
+  // Au plus ~3 min de copie (une requête Vercel s'arrête à 5 min) ; le reste sera copié au prochain passage.
+  for (let i = 0; i < list.length && Date.now() - t0 < 180_000; i += 6) {
     await Promise.all(list.slice(i, i + 6).map((ad) => copyVeilleVideo(db, ad).then(() => ok.add(ad.id), () => {})));
   }
   for (const ad of list) {

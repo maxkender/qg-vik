@@ -20,7 +20,10 @@ const put = async (url: string, file: string, type: string) => {
 
 let n = 0;
 for (let i = 0; i < 60; i++) {
-  const next = await call({ action: "suivante" });
+  // Une demande peut échouer (étape longue côté QG, réseau) : on réessaie deux fois avant d'abandonner.
+  let next: Record<string, unknown> | null = null;
+  for (let essai = 0; essai < 3 && !next; essai++) next = await call({ action: "suivante" }).catch((e) => { console.error("suivante", e); return null; });
+  if (!next) break;
   if (next.fini) break;
   if (next.sauter) continue;
   const id = next.id as string;
