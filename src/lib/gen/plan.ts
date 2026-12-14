@@ -67,18 +67,24 @@ const OUTRO: Record<string, Record<string, [string, string]>> = {
   },
 };
 const OUTRO_ANY: Record<string, [string, string]> = { fr: ["Télécharge {app}", "Gratuit sur l'App Store"], en: ["Download {app}", "Free on the App Store"], es: ["Descarga {app}", "Gratis en la App Store"], de: ["Lade {app}", "Kostenlos im App Store"], it: ["Scarica {app}", "Gratis sull'App Store"], pt: ["Descarrega {app}", "Grátis na App Store"], nl: ["Download {app}", "Gratis in de App Store"] };
-// Les trois temps de la démo : ce que l'app apporte, dit en une ligne.
+// Les phrases de la démo : ce que l'app apporte, dit en une ligne. Chaque créa en tire trois, différentes.
 const POINTS: Record<string, Record<string, string[]>> = {
   artura: {
-    fr: ["Chaque jour, un chef-d'œuvre", "Les détails que personne ne remarque", "Toute son histoire, en 2 minutes"],
-    en: ["A masterpiece every day", "The details nobody notices", "Its whole story, in 2 minutes"],
-    es: ["Una obra maestra cada día", "Los detalles que nadie ve", "Toda su historia, en 2 minutos"],
-    de: ["Jeden Tag ein Meisterwerk", "Die Details, die niemand bemerkt", "Seine ganze Geschichte, in 2 Minuten"],
-    it: ["Un capolavoro ogni giorno", "I dettagli che nessuno nota", "Tutta la sua storia, in 2 minuti"],
-    pt: ["Uma obra-prima por dia", "Os detalhes que ninguém repara", "Toda a sua história, em 2 minutos"],
-    nl: ["Elke dag een meesterwerk", "De details die niemand ziet", "Het hele verhaal, in 2 minuten"],
+    fr: ["Chaque jour, un chef-d'œuvre", "Les détails que personne ne remarque", "Toute son histoire, en 2 minutes", "Le musée dans ta poche", "Tu swipes, tu apprends", "Enfin regarder vraiment un tableau", "Ce qu'on ne t'a jamais raconté", "2 minutes par jour, et tu deviens incollable", "Zoome sur chaque détail", "Plus de 1 000 tableaux expliqués"],
+    en: ["A masterpiece every day", "The details nobody notices", "Its whole story, in 2 minutes", "The museum in your pocket", "Swipe, learn, repeat", "Finally really look at a painting", "What nobody ever told you", "2 minutes a day to know it all", "Zoom into every detail", "Over 1,000 paintings explained"],
+    es: ["Una obra maestra cada día", "Los detalles que nadie ve", "Toda su historia, en 2 minutos", "El museo en tu bolsillo", "Deslizas y aprendes", "Mirar de verdad un cuadro", "Lo que nadie te contó"],
+    de: ["Jeden Tag ein Meisterwerk", "Die Details, die niemand bemerkt", "Seine ganze Geschichte, in 2 Minuten", "Das Museum in deiner Tasche", "Wischen, lernen, wiederholen", "Endlich ein Bild wirklich sehen", "Was dir nie jemand erzählt hat"],
+    it: ["Un capolavoro ogni giorno", "I dettagli che nessuno nota", "Tutta la sua storia, in 2 minuti", "Il museo in tasca", "Scorri e impari", "Guardare davvero un quadro", "Quello che nessuno ti ha mai detto"],
+    pt: ["Uma obra-prima por dia", "Os detalhes que ninguém repara", "Toda a sua história, em 2 minutos", "O museu no teu bolso", "Desliza e aprende", "Olhar mesmo para um quadro", "O que nunca te contaram"],
+    nl: ["Elke dag een meesterwerk", "De details die niemand ziet", "Het hele verhaal, in 2 minuten", "Het museum in je broekzak", "Swipen en leren", "Eindelijk echt naar een schilderij kijken", "Wat niemand je ooit vertelde"],
   },
 };
+/** Un nombre stable tiré de l'id d'une créa : le même rendu à chaque fois, mais des créas toutes différentes. */
+const seed = (id: string, salt = 0) => { let h = 2166136261 ^ salt; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+const pickN = <T,>(arr: T[], n: number, id: string) => arr.map((x, i) => [seed(id, i + 7), x] as const).sort((a, b) => a[0] - b[0]).slice(0, n).map((p) => p[1]);
+const DEMOS = ["plein", "main", "coupes", "zoom"] as const;
+/** Les moments forts du cours filmé (s) : le titre et le tableau, le texte, le détail encadré, le détail cerclé. */
+const MOMENTS = [0.6, 1.9, 3.8, 5.8];
 /** Le temps qu'il faut pour lire un texte à l'écran (s) : ~3,3 mots par seconde, plus le temps de le repérer. */
 export const lecture = (t: string) => { const w = t.trim() ? t.trim().split(/\s+/).length : 0; return w ? Math.max(1.6, w / 3.3 + 0.8) : 0; };
 
@@ -220,11 +226,20 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const fill = { accroche: c.hook_texte ?? "", mot: c.mot ?? "", definition: c.mot_def ?? "", cta: CTA[c.langue.slice(0, 2)] ?? CTA.en, histoire: cp.histoire ?? "", pseudo: cp.pseudo ?? "" } as Record<string, string>;
   // La vraie app filmée sur le simulateur, dans la langue de la créa (la plus récente).
   let clip: string | null = null;
+  let clipFil: string | null = null;
   if (recipe.plans.some((p) => p.fond === "enregistrement")) {
     const { data: recs } = await db.from("ads_assets").select("fichier, tags").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["enregistrement"]).order("created_at", { ascending: false }).limit(60);
-    const rec = (recs ?? []).find((r) => (r.tags as string[]).includes(c.langue)) ?? (recs ?? []).find((r) => (r.tags as string[]).some((t) => t.slice(0, 2) === c.langue.slice(0, 2)));
+    const lang = (r: { tags: unknown }, exact: boolean) => (r.tags as string[]).some((t) => (exact ? t === c.langue : t.slice(0, 2) === c.langue.slice(0, 2)));
+    const find = (fil: boolean) => { const l = (recs ?? []).filter((r) => (r.tags as string[]).includes("fil") === fil); return l.find((r) => lang(r, true)) ?? l.find((r) => lang(r, false)); };
+    const [rec, recFil] = [find(false), find(true)];
     if (rec) clip = (await db.storage.from("creas").createSignedUrl(rec.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
+    if (recFil) clipFil = (await db.storage.from("creas").createSignedUrl(recFil.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
   }
+  // La mise en scène de la démo et ses phrases changent d'une créa à l'autre (choix stable, modifiable à la main).
+  const cpd = c.props as { demo?: (typeof DEMOS)[number] };
+  const variante = cpd.demo && DEMOS.includes(cpd.demo) ? cpd.demo : DEMOS[Math.floor(seed(c.id) * DEMOS.length)];
+  const pool = POINTS[c.app_slug]?.[lg] ?? POINTS[c.app_slug]?.en ?? [];
+  const points = cp.points ?? pickN(pool, 3, c.id);
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
   let t = 0;
   const plans: Plan[] = [];
@@ -244,7 +259,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       ...(p.style === "tweet" ? { pseudo: fill.pseudo || appRow?.name || c.app_slug, icone: iconUrl?.signedUrl ?? null } : {}),
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
-      ...(p.style === "demo" && clip ? { video: clip, debut: 0.6, points: cp.points ?? POINTS[c.app_slug]?.[lg] ?? POINTS[c.app_slug]?.en ?? [] } : {}),
+      ...(p.style === "demo" && clip ? { video: clip, fil: clipFil, variante, debut: variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
         jours: weekdays(c.langue, Math.max(1, oeuvres.length)),

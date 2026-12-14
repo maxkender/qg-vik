@@ -3,50 +3,92 @@ import { FPS, type TexteStyle } from "../../../src/lib/gen/recipe";
 import { InstaText, SafeText, textSize } from "./insta";
 
 const SPEED = 1.3;
+type Variante = "plein" | "main" | "coupes" | "zoom";
+
+/** Un léger tremblé de main : quelques sinusoïdes lentes, jamais deux fois le même (graine). */
+const sway = (f: number, s: number, amp: number) => amp * (Math.sin(f / 23 + s) * 0.6 + Math.sin(f / 9.7 + s * 2.1) * 0.25 + Math.sin(f / 4.3 + s * 3.3) * 0.15);
 
 /**
- * Style « démo » : montre l'intérêt de l'app en trois temps, chacun avec sa petite phrase.
- * 1. La vraie app (filmée sur le simulateur) dans un iPhone ; 2. le tableau plein écran, zoom sur un détail ;
- * 3. retour dans l'app, zoom sur l'écran pendant que le cours défile.
+ * Style « démo » : la vraie app (filmée sur le simulateur), mise en scène de quatre façons pour que les pubs ne se ressemblent pas.
+ * - plein : l'écran en plein cadre, comme une capture filmée à la main ;
+ * - main : l'iPhone tenu à la main devant le tableau flouté ;
+ * - coupes : trois moments coupés sur la musique (le fil, le cours, le détail) ;
+ * - zoom : l'iPhone, le tableau plein écran, puis on plonge dans le cours.
  */
-export function Demo({ video, debut, fond, frames, texte, points, start, beats, reglage }: { video: string; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
+export function Demo({ video, fil, variante = "zoom", debut, fond, frames, texte, points, start, beats, reglage }: { video: string; fil?: string | null; variante?: Variante; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
   const f = useCurrentFrame();
   const { width } = useVideoConfig();
   const k = width / 1080;
   const lines = points.length ? points : texte ? [texte] : [];
-  // Avec une seule phrase (ou sans tableau), on reste dans le téléphone.
-  const full = Boolean(fond) && frames > 4 * FPS;
-  const a = full ? Math.round(frames * 0.38) : frames;
-  const b = full ? Math.round(frames * 0.24) : 0;
-  const c = frames - a - b;
   const t = f / FPS + start;
   const near = beats.reduce((m, x) => Math.min(m, Math.abs(t - x)), 9);
   const pulse = near < 0.12 ? (0.12 - near) / 0.12 : 0;
-  const seg = f < a ? 0 : f < a + b ? 1 : 2;
-  const line = lines.length ? lines[Math.min(lines.length - 1, full ? seg : Math.floor((f / frames) * lines.length))] : "";
-  const segStart = seg === 0 ? 0 : seg === 1 ? a : a + b;
-  const appear = interpolate(f - segStart, [1, 6], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+
+  // Découpe en passages : 3 pour « zoom » et « coupes » (coupes calées sur les temps forts), sinon les phrases défilent seules.
+  let cuts: number[] = [0, frames];
+  if (variante === "zoom" && fond && frames > 4 * FPS) cuts = [0, Math.round(frames * 0.38), Math.round(frames * 0.62), frames];
+  if (variante === "coupes" && frames > 3 * FPS) {
+    const snap = (x: number) => { const abs = start + x / FPS; const b = beats.filter((y) => Math.abs(y - abs) < 0.45).sort((p, q) => Math.abs(p - abs) - Math.abs(q - abs))[0]; return b != null ? Math.round((b - start) * FPS) : Math.round(x); };
+    cuts = [0, snap(frames / 3), snap((2 * frames) / 3), frames];
+  }
+  const nSeg = cuts.length - 1;
+  const seg = Math.max(0, cuts.findIndex((c, i) => i < nSeg && f >= c && f < cuts[i + 1]));
+  const li = nSeg > 1 ? seg : Math.floor((f / frames) * lines.length);
+  const line = lines.length ? lines[Math.min(lines.length - 1, li)] : "";
+  const lineStart = nSeg > 1 ? cuts[seg] : Math.floor((li * frames) / Math.max(1, lines.length));
+  const appear = interpolate(f - lineStart, [1, 6], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const bg = fond ? <Img src={fond} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: `blur(${40 * k}px) brightness(0.65)`, transform: "scale(1.15)" }} /> : null;
+  const len = (i: number) => cuts[i + 1] - cuts[i];
+  const src = fil ?? video, from0 = fil ? 0.3 : debut;
+
   return (
     <AbsoluteFill style={{ backgroundColor: "#111" }}>
-      {fond && <Img src={fond} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: `blur(${40 * k}px) brightness(0.65)`, transform: "scale(1.15)" }} />}
-      <Sequence durationInFrames={a}><Phone video={video} from={debut} frames={a} pulse={pulse} zoom={false} k={k} /></Sequence>
-      {full && <Sequence from={a} durationInFrames={b}><Detail video={video} at={debut} frames={b} /></Sequence>}
-      {full && <Sequence from={a + b} durationInFrames={c}><Phone video={video} from={debut + ((a + b) / FPS) * SPEED} frames={c} pulse={pulse} zoom k={k} /></Sequence>}
+      {variante === "plein" && <Plein video={src} from={from0} frames={frames} k={k} pulse={pulse} />}
+      {variante === "main" && <>{bg}<Phone video={src} from={from0} frames={frames} pulse={pulse} zoom={false} k={k} hand /></>}
+      {variante === "coupes" && (
+        <>
+          {bg}
+          <Sequence durationInFrames={len(0)}><Plein video={src} from={fil ? 0.3 : 0.6} frames={len(0)} k={k} pulse={pulse} /></Sequence>
+          {nSeg > 1 && <Sequence from={cuts[1]} durationInFrames={len(1)}><Phone video={video} from={1.9} frames={len(1)} pulse={pulse} zoom={false} k={k} hand /></Sequence>}
+          {nSeg > 1 && <Sequence from={cuts[2]} durationInFrames={len(2)}><Plein video={video} from={5.6} frames={len(2)} k={k} pulse={pulse} push /></Sequence>}
+        </>
+      )}
+      {variante === "zoom" && (
+        <>
+          {bg}
+          <Sequence durationInFrames={len(0)}><Phone video={video} from={debut} frames={len(0)} pulse={pulse} zoom={false} k={k} /></Sequence>
+          {nSeg > 1 && <Sequence from={cuts[1]} durationInFrames={len(1)}><Detail video={video} at={debut} frames={len(1)} /></Sequence>}
+          {nSeg > 1 && <Sequence from={cuts[2]} durationInFrames={len(2)}><Phone video={video} from={debut + (cuts[2] / FPS) * SPEED} frames={len(2)} pulse={pulse} zoom k={k} /></Sequence>}
+        </>
+      )}
       {line && <SafeText k={k} position="haut" opacity={appear}><InstaText texte={line} size={textSize(line, k, reglage?.taille)} variante={reglage?.style ?? "boite"} /></SafeText>}
     </AbsoluteFill>
   );
 }
 
-/** L'app dans un iPhone ; avec « zoom », on s'approche de l'écran (le tableau et le texte du cours). */
-function Phone({ video, from, frames, pulse, zoom, k }: { video: string; from: number; frames: number; pulse: number; zoom: boolean; k: number }) {
+/** L'écran en plein cadre, filmé à la main : léger tremblé, on s'approche doucement (franchement avec « push »). */
+function Plein({ video, from, frames, k, pulse, push }: { video: string; from: number; frames: number; k: number; pulse: number; push?: boolean }) {
+  const f = useCurrentFrame();
+  const z = interpolate(f, [0, frames], push ? [1.15, 1.6] : [1.03, 1.1], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.quad) });
+  const x = sway(f, from * 3.1, 9 * k), y = sway(f, from * 1.7 + 4, 12 * k), r = sway(f, from + 2, 0.5);
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
+      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(${z * (1 + 0.01 * pulse)})`, transformOrigin: push ? "50% 28%" : "50% 45%" }} />
+    </AbsoluteFill>
+  );
+}
+
+/** L'app dans un iPhone ; « zoom » : on s'approche de l'écran ; « hand » : le téléphone est tenu à la main, légèrement penché. */
+function Phone({ video, from, frames, pulse, zoom, k, hand }: { video: string; from: number; frames: number; pulse: number; zoom: boolean; k: number; hand?: boolean }) {
   const f = useCurrentFrame();
   const { height } = useVideoConfig();
   const enter = zoom ? 1 : interpolate(f, [0, 10], [0, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
-  const z = zoom ? interpolate(f, [0, frames * 0.35, frames], [1.05, 1.55, 1.62], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.cubic) }) : interpolate(f, [0, frames], [0.94, 1.0]);
-  const phoneW = 700 * k, phoneH = phoneW * 2.1667;
+  const z = zoom ? interpolate(f, [0, frames * 0.35, frames], [1.05, 1.55, 1.62], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.cubic) }) : interpolate(f, [0, frames], hand ? [1.0, 1.08] : [0.94, 1.0]);
+  const phoneW = (hand ? 760 : 700) * k, phoneH = phoneW * 2.1667;
+  const hx = hand ? sway(f, from * 2.3, 14 * k) : 0, hy = hand ? sway(f, from * 1.3 + 1, 18 * k) : 0, hr = hand ? -2.5 + sway(f, from + 5, 1.6) : 0, ry = hand ? 6 + sway(f, from + 9, 3) : 0;
   return (
-    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingTop: 150 * k }}>
-      <div style={{ width: phoneW, height: Math.min(phoneH, height * 0.8), borderRadius: 100 * k, background: "#0a0a0a", padding: 16 * k, boxShadow: `0 ${40 * k}px ${90 * k}px rgba(0,0,0,0.5), inset 0 0 0 ${3 * k}px #2a2a2c`, transform: `translateY(${(1 - enter) * 120 * k}px) scale(${z * (1 + 0.012 * pulse)})`, transformOrigin: "50% 30%", opacity: enter }}>
+    <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingTop: (hand ? 220 : 150) * k, perspective: 2400 * k }}>
+      <div style={{ width: phoneW, height: Math.min(phoneH, height * (hand ? 0.86 : 0.8)), borderRadius: 100 * k, background: "#0a0a0a", padding: 16 * k, boxShadow: `0 ${40 * k}px ${90 * k}px rgba(0,0,0,0.5), inset 0 0 0 ${3 * k}px #2a2a2c`, transform: `translate(${hx}px, ${(1 - enter) * 120 * k + hy}px) rotate(${hr}deg) rotateY(${ry}deg) scale(${z * (1 + 0.012 * pulse)})`, transformOrigin: "50% 30%", opacity: enter }}>
         <div style={{ width: "100%", height: "100%", borderRadius: 86 * k, overflow: "hidden", position: "relative", background: "#fff" }}>
           <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </div>
@@ -60,7 +102,6 @@ function Detail({ video, at, frames }: { video: string; at: number; frames: numb
   const f = useCurrentFrame();
   const p = interpolate(f, [0, frames], [0, 1], { easing: Easing.inOut(Easing.cubic) });
   const appear = interpolate(f, [0, 5], [0, 1], { extrapolateRight: "clamp" });
-  // Dans l'app, le tableau occupe le haut de l'écran du cours : on cadre dessus, puis on s'approche.
   return (
     <AbsoluteFill style={{ overflow: "hidden", opacity: appear, backgroundColor: "#000" }}>
       <OffthreadVideo src={video} startFrom={Math.round(at * FPS)} playbackRate={0.04} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${2.3 + p * 0.9}) translate(${p * 3}%, ${-p * 1.5}%)`, transformOrigin: "50% 24%" }} />

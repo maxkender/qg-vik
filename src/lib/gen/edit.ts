@@ -6,7 +6,7 @@ import type { Recipe } from "@/lib/gen/recipe";
 
 type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
 export type Changes = {
-  accroche?: string | null; musique?: string | null;
+  accroche?: string | null; musique?: string | null; demo?: "plein" | "main" | "coupes" | "zoom";
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
   durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" } | null;
   tableaux?: string[];
@@ -46,6 +46,7 @@ Commande : « ${q.ordre} »
 Réponds en JSON avec seulement les champs à changer :
 {"accroche": nouveau texte d'accroche dans la langue de la créa (sans emoji),
  "musique": id d'une musique disponible,
+ "demo": mise en scène de la démo, "plein" (écran plein filmé à la main), "main" (téléphone tenu en main), "coupes" (coupes rapides sur la musique) ou "zoom" (zoom sur le tableau),
  "remplacer_oeuvres": [numéros des œuvres à remplacer par de nouvelles],
  "retirer_oeuvres": [numéros à enlever],
  "ordre_oeuvres": [nouvel ordre complet des numéros],
@@ -105,6 +106,7 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
   if (typeof ch.histoire === "string" && ch.histoire.trim()) next.histoire = ch.histoire.trim().slice(0, 1600);
   if (typeof ch.pseudo === "string" && ch.pseudo.trim()) next.pseudo = ch.pseudo.trim().slice(0, 40);
   if (Array.isArray(ch.points)) { const pts = ch.points.map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 3); if (pts.length) next.points = pts; else delete next.points; }
+  if (ch.demo && ["plein", "main", "coupes", "zoom"].includes(ch.demo)) next.demo = ch.demo;
   if (ch.outro === false) next.outro = false;
   else if (ch.outro && typeof ch.outro === "object") next.outro = { ...(ch.outro.texte?.trim() ? { texte: ch.outro.texte.trim().slice(0, 120) } : {}), ...(ch.outro.sous?.trim() ? { sous: ch.outro.sous.trim().slice(0, 60) } : {}) };
   if (ch.texte?.style && ["boite", "classique", "boite_blanche", "contour"].includes(ch.texte.style)) next.texte = { ...((next.texte as object | undefined) ?? {}), style: ch.texte.style };

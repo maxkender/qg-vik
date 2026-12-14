@@ -1,0 +1,57 @@
+# Parcours enregistré : le fil d'Artura, comme quelqu'un qui le découvre. On fait défiler les œuvres,
+# on s'arrête sur certaines, on en aime une (double toucher), puis on continue.
+# Les gestes sont des positions à l'écran, pour marcher dans toutes les langues.
+appId: com.vikstudios.artura
+---
+- waitForAnimationToEnd:
+    timeout: 4000
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1500
+    optional: true
+- swipe:
+    start: "50%,80%"
+    end: "50%,25%"
+    duration: 450
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1700
+    optional: true
+- swipe:
+    start: "50%,80%"
+    end: "50%,25%"
+    duration: 380
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1100
+    optional: true
+- doubleTapOn:
+    point: "50%,42%"
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1600
+    optional: true
+- swipe:
+    start: "50%,80%"
+    end: "50%,25%"
+    duration: 420
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1400
+    optional: true
+- swipe:
+    start: "50%,80%"
+    end: "50%,25%"
+    duration: 350
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 2000
+    optional: true
+- swipe:
+    start: "50%,80%"
+    end: "50%,25%"
+    duration: 400
+- extendedWaitUntil:
+    visible: "zzz_pause"
+    timeout: 1500
+    optional: true

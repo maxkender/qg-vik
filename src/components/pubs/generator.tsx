@@ -183,6 +183,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
 
 type Art = { slug: string; titre: string; artiste?: string; image: string };
 type Reglage = { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" };
+const DEMOS = [["plein", "Écran plein"], ["main", "En main"], ["coupes", "Coupes"], ["zoom", "Zoom tableau"]] as const;
 const STYLES_TEXTE = [["boite", "Boîte noire"], ["classique", "Blanc"], ["boite_blanche", "Boîte blanche"], ["contour", "Contour"]] as const;
 
 /** Édition à la main : accroche, musique, texte, œuvres et durées. Enregistrer relance le rendu. */
@@ -197,6 +198,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const [outroTexte, setOutroTexte] = useState(props.outro ? props.outro.texte ?? "" : "");
   const [outroSous, setOutroSous] = useState(props.outro ? props.outro.sous ?? "" : "");
   const [styleTexte, setStyleTexte] = useState<Reglage["style"]>(props.texte?.style);
+  const [demo, setDemo] = useState<string | undefined>((crea.props as { demo?: string }).demo);
   const me = useMe();
   const [envoi, setEnvoi] = useState(false);
   /** Importer un son pour cette créa : il rejoint les musiques communes. */
@@ -243,6 +245,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     if (points.join("|") !== (props.points ?? ["", "", ""]).join("|")) changes.points = points;
     if (!outroOn && props.outro !== false) changes.outro = false;
     else if (outroOn && (props.outro === false || outroTexte !== (props.outro ? props.outro.texte ?? "" : "") || outroSous !== (props.outro ? props.outro.sous ?? "" : ""))) changes.outro = { texte: outroTexte, sous: outroSous };
+    if (demo && demo !== (crea.props as { demo?: string }).demo) changes.demo = demo;
     if (styleTexte && styleTexte !== props.texte?.style) changes.texte = { ...((changes.texte as object | undefined) ?? {}), style: styleTexte };
     if (!voixId && props.voix) changes.voix = null;
     else if (voixId && voixTexte.trim() && (voixId !== props.voix?.id || voixTexte.trim() !== props.voix?.texte)) changes.voix = { id: voixId, texte: voixTexte.trim() };
@@ -290,7 +293,8 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
       {props.histoire !== undefined && <label className="flex flex-col gap-1"><span className={label}>Histoire</span><textarea value={histoire} onChange={(e) => setHistoire(e.target.value)} rows={6} className={cn(field, "h-auto py-1 text-[12px]")} /><span className="text-[10.5px] text-muted-foreground">Un paragraphe par ligne · *mots* en orange</span></label>}
       {props.pseudo !== undefined && <label className="flex flex-col gap-1"><span className={label}>Pseudo</span><input value={pseudo} onChange={(e) => setPseudo(e.target.value)} className={cn(field, "h-7 text-[12px]")} /></label>}
       {plans.some((p) => p.style === "demo") && (
-        <div className="flex flex-col gap-1"><span className={label}>Phrases de la démo</span>
+        <div className="flex flex-col gap-1"><span className={label}>Démo</span>
+          <div className="flex flex-wrap gap-1">{DEMOS.map(([v, l]) => <button key={v} type="button" className={chip(demo === v)} onClick={() => setDemo(v)}>{l}</button>)}</div>
           {[0, 1, 2].map((i) => <input key={i} value={points[i] ?? ""} onChange={(e) => setPoints((l) => { const n = [...l]; n[i] = e.target.value; return n; })} placeholder={i === 0 ? "Par défaut" : ""} className={cn(field, "h-7 text-[12px]")} />)}
         </div>
       )}
