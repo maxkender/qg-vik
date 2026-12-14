@@ -37,7 +37,7 @@ function ShotView({ shot, frames, i }: { shot: Shot; frames: number; i: number }
 }
 
 /** Style « montage en rythme » : les œuvres s'enchaînent sur la musique (zoom, détail, glissé, flash), l'accroche par-dessus. */
-export function Montage({ oeuvres, frames, start, beats, texte }: { oeuvres: Oeuvre[]; frames: number; start: number; beats: number[]; texte: string }) {
+export function Montage({ oeuvres, frames, start, beats, texte, reglage }: { oeuvres: Oeuvre[]; frames: number; start: number; beats: number[]; texte: string; reglage?: { taille?: number; position?: "haut" | "centre" | "bas" } }) {
   const f = useCurrentFrame();
   const { width } = useVideoConfig();
   const k = width / 1080;
@@ -49,13 +49,14 @@ export function Montage({ oeuvres, frames, start, beats, texte }: { oeuvres: Oeu
   const len = Math.round(((cs[idx + 1] ?? duree) - cs[idx]) * FPS);
   const shot = shots[idx];
   const appear = interpolate(f, [2, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const size = (texte.length > 70 ? 60 : 68) * k;
+  const size = (texte.length > 70 ? 60 : 68) * k * (reglage?.taille ?? 1);
+  const justify = reglage?.position === "centre" ? "center" : reglage?.position === "bas" ? "flex-end" : "flex-start";
   return (
     <AbsoluteFill>
       {shot?.o && <OffsetFrame from={from}><ShotView shot={shot} frames={len} i={idx} /></OffsetFrame>}
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0.15) 30%, rgba(0,0,0,0) 42%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.45) 100%)" }} />
       {texte && (
-        <AbsoluteFill style={{ justifyContent: "flex-start", alignItems: "center", padding: `${300 * k}px ${80 * k}px 0` }}>
+        <AbsoluteFill style={{ justifyContent: justify, alignItems: "center", padding: `${300 * k}px ${80 * k}px ${420 * k}px` }}>
           <p style={{ margin: 0, color: "#fff", fontFamily: "Inter, sans-serif", fontWeight: 700, fontSize: size, lineHeight: 1.18, textAlign: "center", letterSpacing: -0.6 * k, textShadow: `0 ${2 * k}px ${16 * k}px rgba(0,0,0,0.6)`, opacity: appear }}>
             {texte.replace(/ (h|%|\?|!|:|;)(?=\s|$)/g, " $1")}
           </p>

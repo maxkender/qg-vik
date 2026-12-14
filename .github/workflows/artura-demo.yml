@@ -30,7 +30,7 @@ jobs:
           TOKEN=$(jq -r '.inputs.token' "$GITHUB_EVENT_PATH")
           echo "::add-mask::$TOKEN"
           echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          case "$QG" in https://qg-vik.vercel.app|https://*-maxkenders-projects.vercel.app) ;; *) echo "::error::Adresse du QG inattendue"; exit 1;; esac
+          case "$QG" in https://qg-vik.vercel.app) ;; *) echo "::error::Adresse du QG inattendue"; exit 1;; esac
       - name: Code d'Artura (lien temporaire donné par le QG)
         run: |
           call() { curl -sf -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$1"; }

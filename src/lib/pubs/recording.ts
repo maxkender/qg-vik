@@ -8,6 +8,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  */
 export const QG_REPO = "maxkender/qg-vik";
 export const ARTURA_REPO = "adrienmrtn/artura";
+/** Adresse publique du QG, la seule que les workflows acceptent. */
+export const QG_URL = "https://qg-vik.vercel.app";
 export const LANGUES_APP = ["fr", "en", "es", "de", "it", "pt-BR", "nl", "pl", "sv", "da", "no", "fi", "cs", "sk", "hu", "ro", "hr", "sl", "el", "tr", "ru", "ja", "ko", "he", "ar"];
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -16,28 +18,43 @@ const gh = (path: string, init?: RequestInit) => fetch(`https://api.github.com${
   headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(init?.body ? { "Content-Type": "application/json" } : {}) },
 });
 
-export async function launchRecording(db: SupabaseClient, opts: { langues: string[]; who: string; origin: string }) {
+/** Crée un travail avec son jeton à usage unique et lance le workflow GitHub correspondant. */
+async function dispatch(db: SupabaseClient, q: { kind: string; app: string | null; workflow: string; langues?: string[]; who: string }) {
   if (!process.env.GITHUB_TOKEN) throw new Error("GitHub non branché (GITHUB_TOKEN).");
-  const langues = opts.langues.filter((l) => LANGUES_APP.includes(l)).slice(0, 12);
-  if (!langues.length) throw new Error("Aucune langue.");
   const token = randomBytes(24).toString("hex");
-  const { data: job, error } = await db.from("ads_jobs").insert({ kind: "enregistrement", app_slug: "artura", langues, token_hash: sha(token), created_by: opts.who }).select("id").single();
+  const { data: job, error } = await db.from("ads_jobs").insert({ kind: q.kind, app_slug: q.app, langues: q.langues ?? [], token_hash: sha(token), created_by: q.who }).select("id").single();
   if (error) throw new Error(error.message);
-  const res = await gh(`/repos/${QG_REPO}/actions/workflows/artura-demo.yml/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main", inputs: { job: job.id, token, qg: opts.origin, langues: langues.join(" ") } }) });
+  const inputs: Record<string, string> = { job: job.id, token, qg: QG_URL };
+  if (q.langues) inputs.langues = q.langues.join(" ");
+  const res = await gh(`/repos/${QG_REPO}/actions/workflows/${q.workflow}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main", inputs }) });
   if (res.status !== 204) {
-    const msg = `GitHub refuse de lancer le Mac (${res.status}) : ${(await res.text()).slice(0, 200)}`;
+    const msg = `GitHub refuse de lancer le travail (${res.status}) : ${(await res.text()).slice(0, 200)}`;
     await db.from("ads_jobs").update({ statut: "erreur", erreur: msg }).eq("id", job.id);
     throw new Error(msg);
   }
-  return { job: job.id, langues };
+  return job.id as string;
 }
 
-type Job = { id: string; statut: string; token_hash: string; expires_at: string; langues: string[]; created_by: string | null };
+export async function launchRecording(db: SupabaseClient, opts: { langues: string[]; who: string }) {
+  const langues = opts.langues.filter((l) => LANGUES_APP.includes(l)).slice(0, 12);
+  if (!langues.length) throw new Error("Aucune langue.");
+  const job = await dispatch(db, { kind: "enregistrement", app: "artura", workflow: "artura-demo.yml", langues, who: opts.who });
+  return { job, langues };
+}
+
+/** Lance le rendu des créas en attente sur une machine Linux de GitHub, sauf si un rendu tourne déjà (il les prendra). */
+export async function launchRender(db: SupabaseClient, opts: { who: string }) {
+  const { data: active } = await db.from("ads_jobs").select("id, statut, updated_at").eq("kind", "rendu").in("statut", ["lance", "en_cours"]).gt("updated_at", new Date(Date.now() - 12 * 60_000).toISOString()).limit(1);
+  if (active?.length) return { job: active[0].id as string, deja: true };
+  return { job: await dispatch(db, { kind: "rendu", app: null, workflow: "render.yml", who: opts.who }), deja: false };
+}
+
+type Job = { id: string; kind: string; statut: string; token_hash: string; expires_at: string; langues: string[]; resultat: { faits?: string[]; clips?: number } | null; created_by: string | null };
 
 /** Vérifie le jeton d'un travail en cours. */
 export async function checkJob(db: SupabaseClient, id: string, token: string): Promise<Job | null> {
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^[0-9a-f]{48}$/.test(token)) return null;
-  const { data } = await db.from("ads_jobs").select("id, statut, token_hash, expires_at, langues, created_by").eq("id", id).maybeSingle();
+  const { data } = await db.from("ads_jobs").select("id, kind, statut, token_hash, expires_at, langues, resultat, created_by").eq("id", id).maybeSingle();
   if (!data || ["fini", "erreur"].includes(data.statut) || new Date(data.expires_at) < new Date()) return null;
   const a = Buffer.from(sha(token)), b = Buffer.from(data.token_hash);
   return a.length === b.length && timingSafeEqual(a, b) ? (data as Job) : null;

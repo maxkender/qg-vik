@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { callGemini } from "@/lib/assistant/gemini";
+import { commander } from "@/lib/gen/edit";
 import { prepare, renderProps } from "@/lib/gen/plan";
+import { launchRender } from "@/lib/pubs/recording";
 import { importMusic, importPaintings } from "@/lib/gen/sources";
 import { adminDb } from "@/lib/sync/admin";
 import { requireMember } from "@/lib/sync/guard";
@@ -12,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -20,7 +22,17 @@ export async function POST(request: NextRequest) {
   try {
     if (body.action === "tableaux") return NextResponse.json(await importPaintings(db, { themes: body.themes, parTheme: body.parTheme, who }));
     if (body.action === "musiques") return NextResponse.json(await importMusic(db, { who }));
-    if (body.action === "preparer" && body.app && body.format && body.langue) return NextResponse.json(await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds }));
+    // Le rendu part tout seul sur GitHub ; s'il ne peut pas partir, les créas restent en attente.
+    const render = () => launchRender(db, { who }).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    if (body.action === "preparer" && body.app && body.format && body.langue) {
+      const out = await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds });
+      return NextResponse.json({ ...out, rendu: await render() });
+    }
+    if (body.action === "commander" && body.id && body.ordre?.trim()) {
+      const out = await commander(db, { id: body.id, ordre: body.ordre.trim().slice(0, 500) });
+      return NextResponse.json({ ...out, rendu: out.change ? await render() : null });
+    }
+    if (body.action === "rendre") return NextResponse.json({ rendu: await render() });
     if (body.action === "props" && body.id) return NextResponse.json(await renderProps(db, body.id));
     if (body.action === "rendu" && body.id && body.fichier?.startsWith("gen/")) {
       await db.from("gen_creas").update({ statut: "rendu", fichier: body.fichier, apercu: body.apercu ?? null, erreur: null, updated_at: new Date().toISOString() }).eq("id", body.id);

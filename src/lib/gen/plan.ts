@@ -19,7 +19,7 @@ type ArtPick = { slug: string; titre: string; artiste: string; annee: string; te
  * Tire les œuvres de N créas « écran d'accueil » : 3 par créa (une par jour du widget), la première jamais sortie
  * pour l'app et la langue. Chaque œuvre a une leçon dans le dépôt et passe le contrôle « pas de nu ni de violence ».
  */
-async function drawArtworks(db: SupabaseClient, app: string, langue: string, n: number, takenSlugs: string[], per = 3): Promise<ArtPick[][]> {
+export async function drawArtworks(db: SupabaseClient, app: string, langue: string, n: number, takenSlugs: string[], per = 3): Promise<ArtPick[][]> {
   const { repo, list } = await loadArtworks(db, app);
   const taken = new Set(takenSlugs);
   const pool = shuffle(list.filter((a) => !taken.has(a.slug)));
@@ -152,14 +152,15 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     const rec = (recs ?? []).find((r) => (r.tags as string[]).includes(c.langue)) ?? (recs ?? []).find((r) => (r.tags as string[]).some((t) => t.slice(0, 2) === c.langue.slice(0, 2)));
     if (rec) clip = (await db.storage.from("creas").createSignedUrl(rec.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
   }
+  const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
   let t = 0;
   const plans: Plan[] = [];
-  for (const p of recipe.plans) {
+  for (const [pi, p] of recipe.plans.entries()) {
     if (p.fond === "capture" && !capture) { if (p.optionnel) continue; }
     if (p.fond === "enregistrement" && !clip) { if (p.optionnel) continue; throw new Error(`Pas encore d'enregistrement de l'app en ${c.langue} : Assets › Enregistrer l'app.`); }
     const url = p.fond === "tableau" ? urls.get(c.tableaux[t++]) : p.fond === "oeuvre" || p.fond === "enregistrement" ? oeuvres[0]?.image : p.fond === "capture" && capture ? urls.get(capture) : undefined;
     plans.push({
-      style: p.style, duree: p.duree, anim: p.anim,
+      style: p.style, duree: durees[pi] ?? p.duree, anim: p.anim,
       fond: url ? { type: "image", url } : { type: "couleur", couleur: "#111" },
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
@@ -171,5 +172,5 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       } : {}),
     });
   }
-  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, plans } };
+  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte } };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, Download, Plus, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { Check, ChevronDown, CornerDownLeft, Download, Plus, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -40,9 +40,10 @@ export function Generator({ slug }: { slug: string }) {
 
   async function run(action: string, extra: object = {}, label?: string) {
     setBusy(action);
-    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; refuses?: number; creas?: unknown[] };
+    const res = (await post({ action, ...extra })) as { error?: string; ajoutes?: number; refuses?: number; creas?: unknown[]; rendu?: string | null };
     setBusy(null);
     if (res.error) { toast.error(res.error); return null; }
+    if (res.rendu) toast.error(`Rendu pas lancé : ${res.rendu}`);
     if (label) toast(label.replace("{n}", String(res.ajoutes ?? res.creas?.length ?? 0)) + (res.refuses ? ` · ${res.refuses} écartés (nudité ou violence)` : ""));
     void adsAssetsStore.load();
     void genCreasStore.load();
@@ -78,6 +79,12 @@ export function Generator({ slug }: { slug: string }) {
         {([["valider", "À valider"], ["gardees", "Gardées"], ["toutes", "Toutes"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(vue === k)} onClick={() => setVue(k)}>{l} <span className="font-mono opacity-60">{k === "valider" ? creas.filter((c) => c.statut !== "gardee").length : k === "gardees" ? creas.filter((c) => c.statut === "gardee").length : creas.length}</span></button>)}
       </div>
       {!shown.length && <p className="text-[13px] text-muted-foreground">Rien ici.</p>}
+      {creas.some((c) => c.statut === "en_attente") && (
+        <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+          {creas.filter((c) => c.statut === "en_attente").length} en attente · rendu sur GitHub, ~1 min par créa
+          <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button>
+        </p>
+      )}
       <Grid creas={shown} onAction={(action, id) => void run(action, { id })} />
     </>
   );
@@ -100,6 +107,7 @@ function Grid({ creas, onAction }: { creas: GenCrea[]; onAction: (action: "garde
               {c.hook_texte && <p className="line-clamp-2 text-[12px]">{c.hook_texte}</p>}
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
               {c.erreur && <p className="text-[11.5px] text-bad">{c.erreur}</p>}
+              {c.statut !== "jetee" && <Commande id={c.id} />}
               <div className="mt-1 flex gap-1">
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
@@ -110,6 +118,29 @@ function Grid({ creas, onAction }: { creas: GenCrea[]; onAction: (action: "garde
         );
       })}
     </div>
+  );
+}
+
+/** Modifier une créa en une phrase : « mets du Satie », « texte plus gros », « remplace la 3e œuvre ». */
+function Commande({ id }: { id: string }) {
+  const [ordre, setOrdre] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    if (!ordre.trim() || busy) return;
+    setBusy(true);
+    const res = (await post({ action: "commander", id, ordre })) as { error?: string; reponse?: string; rendu?: string | null };
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    toast(res.reponse ?? "C'est fait.");
+    if (res.rendu) toast.error(`Rendu pas lancé : ${res.rendu}`);
+    setOrdre("");
+    void genCreasStore.load();
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="relative">
+      <input value={ordre} onChange={(e) => setOrdre(e.target.value)} disabled={busy} placeholder={busy ? "Je m'en occupe…" : "Commander une modif…"} aria-label="Commander une modification" className={cn(field, "h-7 w-full pr-7 text-[12px]")} />
+      <button type="submit" disabled={busy || !ordre.trim()} className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-40" aria-label="Envoyer"><CornerDownLeft className="size-3.5" /></button>
+    </form>
   );
 }
 

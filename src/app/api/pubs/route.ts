@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(await saveAd(adminDb(), body.ad, { statut: body.statut!, app_slug: body.app ?? null, who: me?.short ?? "?", image: body.image, video: body.video }));
     }
     if (body.action === "enregistrer") {
-      return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?", origin: request.nextUrl.origin }));
+      return NextResponse.json(await launchRecording(adminDb(), { langues: body.langues ?? ["fr"], who: me?.short ?? "?" }));
     }
     if (body.action === "copier_video" && body.id && /^\d+$/.test(body.id)) {
       // Copie la vidéo d'une pub de la veille dans le stockage du QG (les liens Meta expirent).

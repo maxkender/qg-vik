@@ -1,0 +1,44 @@
+name: Rendu des créas
+
+# Lancé par le QG (Générateur : « Générer » ou une commande sur une créa). Rend les créas en attente avec Remotion.
+# Aucune clé ici : le QG donne un jeton à usage unique et des liens d'envoi temporaires vers son stockage.
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: "Travail du QG", required: true }
+      token: { description: "Jeton à usage unique", required: true }
+      qg: { description: "Adresse du QG", required: true }
+
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      JOB: ${{ inputs.job }}
+      QG: ${{ inputs.qg }}
+    steps:
+      - name: Jeton
+        run: |
+          TOKEN=$(jq -r '.inputs.token' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$TOKEN"
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          case "$QG" in https://qg-vik.vercel.app) ;; *) echo "::error::Adresse du QG inattendue"; exit 1;; esac
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: renderer/package-lock.json }
+      - name: ffmpeg et polices
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji >/dev/null
+      - name: Dépendances
+        working-directory: renderer
+        run: npm ci --no-audit --no-fund
+      - name: Rendu
+        working-directory: renderer
+        run: npx tsx worker.ts
+      - name: Échec
+        if: failure()
+        run: |
+          curl -s -X POST "$QG/api/pubs/job" -H 'Content-Type: application/json' -d "$(jq -nc --arg j "$JOB" --arg t "$TOKEN" '{job:$j,token:$t,action:"fini",erreur:"Le rendu sur GitHub a échoué."}')"

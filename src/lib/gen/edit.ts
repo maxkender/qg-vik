@@ -1,0 +1,94 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { callGemini } from "@/lib/assistant/gemini";
+import { drawArtworks } from "@/lib/gen/plan";
+import type { Recipe } from "@/lib/gen/recipe";
+
+type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
+type Changes = {
+  accroche?: string | null; musique?: string | null;
+  remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
+  durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas" } | null;
+  reponse?: string;
+};
+
+/**
+ * Modifie une créa sur commande, en langage naturel (« mets du Satie », « texte plus gros », « remplace la 3e œuvre »).
+ * Gemini traduit la commande en changements précis ; la créa repasse « en attente » pour être rendue de nouveau.
+ */
+export async function commander(db: SupabaseClient, q: { id: string; ordre: string }) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY absente.");
+  const { data: c } = await db.from("gen_creas").select("*").eq("id", q.id).single();
+  if (!c) throw new Error("Créa introuvable.");
+  const [{ data: fmt }, { data: sons }] = await Promise.all([
+    db.from("ads_formats").select("nom, recette").eq("id", c.format_id).single(),
+    db.from("ads_assets").select("id, nom").eq("type", "son").order("nom"),
+  ]);
+  const recipe = fmt?.recette as Recipe;
+  const props = (c.props ?? {}) as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Changes["texte"]; [k: string]: unknown };
+  const oeuvres = props.oeuvres ?? [];
+  const etat = {
+    format: fmt?.nom, langue: c.langue, accroche: c.hook_texte,
+    musique: (sons ?? []).find((s) => s.id === c.musique)?.nom ?? null,
+    plans: recipe.plans.map((p, i) => ({ index: i, style: p.style, duree: props.durees?.[i] ?? p.duree })),
+    oeuvres: oeuvres.map((o, i) => ({ numero: i + 1, titre: o.titre, artiste: o.artiste, annee: o.annee })),
+    texte: props.texte ?? { taille: 1, position: "auto" },
+  };
+  const prompt = `Tu modifies une pub vidéo générée, selon la commande d'un membre de l'équipe.
+État actuel : ${JSON.stringify(etat)}
+Musiques disponibles (id → nom) : ${JSON.stringify((sons ?? []).map((s) => [s.id, s.nom]))}
+Commande : « ${q.ordre} »
+Réponds en JSON avec seulement les champs à changer :
+{"accroche": nouveau texte d'accroche dans la langue de la créa (sans emoji),
+ "musique": id d'une musique disponible,
+ "remplacer_oeuvres": [numéros des œuvres à remplacer par de nouvelles],
+ "retirer_oeuvres": [numéros à enlever],
+ "ordre_oeuvres": [nouvel ordre complet des numéros],
+ "durees": {"index du plan": secondes entre 1 et 15},
+ "texte": {"taille": coefficient entre 0.6 et 1.6, "position": "haut"|"centre"|"bas"},
+ "reponse": "ce que tu as changé, en français, une phrase courte"}
+Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
+  const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } });
+  const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
+  let ch: Changes;
+  try { ch = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "{}") as Changes; } catch { throw new Error("Commande pas comprise, reformule."); }
+
+  const patch: Record<string, unknown> = {};
+  const next = { ...props };
+  if (typeof ch.accroche === "string" && ch.accroche.trim()) { patch.hook_texte = ch.accroche.trim().slice(0, 160); patch.hook_id = null; }
+  if (ch.musique && (sons ?? []).some((s) => s.id === ch.musique)) patch.musique = ch.musique;
+  let list = [...oeuvres];
+  const valid = (arr?: number[]) => (arr ?? []).map(Number).filter((n) => n >= 1 && n <= list.length);
+  if (ch.ordre_oeuvres?.length) { const o = valid(ch.ordre_oeuvres); if (o.length) list = o.map((n) => oeuvres[n - 1]); }
+  const swap = valid(ch.remplacer_oeuvres);
+  if (swap.length) {
+    const { data: used } = await db.from("gen_creas").select("props").eq("app_slug", c.app_slug).eq("langue", c.langue).neq("statut", "jetee");
+    const taken = [...list.map((o) => o.slug), ...(used ?? []).flatMap((u) => ((u.props as { oeuvres?: Art[] })?.oeuvres ?? []).map((o) => o.slug))];
+    const [fresh] = await drawArtworks(db, c.app_slug, c.langue, 1, taken, swap.length);
+    swap.forEach((n, j) => { if (fresh[j]) list[n - 1] = fresh[j]; });
+  }
+  const drop = new Set(valid(ch.retirer_oeuvres));
+  if (drop.size) list = list.filter((_, i) => !drop.has(i + 1));
+  if (list.length !== oeuvres.length || list.some((o, i) => o !== oeuvres[i])) {
+    if (!list.length) throw new Error("Il faut garder au moins une œuvre.");
+    next.oeuvres = list;
+    patch.mot = list[0].titre; patch.mot_def = list[0].texte;
+  }
+  if (ch.durees) {
+    const d = { ...(props.durees ?? {}) };
+    for (const [k, v] of Object.entries(ch.durees)) if (recipe.plans[Number(k)] && Number(v) >= 1 && Number(v) <= 15) d[k] = Math.round(Number(v) * 10) / 10;
+    next.durees = d;
+  }
+  if (ch.texte) {
+    const t = { ...(props.texte ?? {}) };
+    if (ch.texte.taille) t.taille = Math.min(1.6, Math.max(0.6, Number(ch.texte.taille)));
+    if (ch.texte.position && ["haut", "centre", "bas"].includes(ch.texte.position)) t.position = ch.texte.position;
+    next.texte = t;
+  }
+  const changed = Object.keys(patch).length > 0 || JSON.stringify(next) !== JSON.stringify(props);
+  if (!changed) return { reponse: ch.reponse || "Rien à changer.", change: false };
+  const hist = [...((props.commandes as string[] | undefined) ?? []), q.ordre].slice(-20);
+  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", q.id);
+  return { reponse: ch.reponse || "C'est fait.", change: true };
+}

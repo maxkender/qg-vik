@@ -15,7 +15,7 @@ export type Plan = {
   /** Démo : la vidéo de l'app (enregistrée sur le simulateur), et où commencer dedans (s). */
   video?: string; debut?: number;
 };
-export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[] };
+export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[]; /** Réglages du texte demandés par commande. */ texte?: { taille?: number; position?: "haut" | "centre" | "bas" } };
 export type Ratio = "9:16" | "1:1" | "4:5";
 export const SIZES: Record<Ratio, { width: number; height: number }> = { "9:16": { width: 1080, height: 1920 }, "1:1": { width: 1080, height: 1080 }, "4:5": { width: 1080, height: 1350 } };
 export const totalFrames = (p: RenderProps) => Math.max(1, Math.round(p.plans.reduce((s, x) => s + x.duree, 0) * FPS));
