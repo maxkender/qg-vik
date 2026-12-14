@@ -49,7 +49,8 @@ export function Generator({ slug }: { slug: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
   const [showHooks, setShowHooks] = useState(false);
-  const [showDemos, setShowDemos] = useState(false);
+  // Lien direct : /pubs?app=…&onglet=generateur&demos=1 ouvre le dépôt des démos filmées.
+  const [showDemos, setShowDemos] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demos") === "1");
   const [lienSon, setLienSon] = useState<string | null>(null);
   const demos = assets.filter((a) => a.type === "video" && a.app_slug === slug && a.tags.includes("demo-filmee"));
   const fmt = format || formats[0]?.id || "";
@@ -443,7 +444,11 @@ function DemosFilmees({ slug, demos }: { slug: string; demos: AdsAsset[] }) {
       const path = `assets/${slug}/demos/${id}.${ext}`;
       const { error } = await supabaseBrowser().storage.from("creas").upload(path, file, { contentType: file.type });
       if (error) toast.error(`${file.name} : ${error.message}`);
-      else await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: "filmee", licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
+      else {
+        await adsAssetsStore.insert({ id, app_slug: slug, type: "video", nom: file.name.replace(/\.[^.]+$/, ""), fichier: path, taille: file.size, tags: ["demo-filmee"], formats: [], source: "filmee", licence: "Notre app", meta: { secondes }, created_by: me.short, created_at: new Date().toISOString() });
+        // L'IA la découpe en passages (le fil qui défile, un tableau en plein écran…) pour que chaque créa montre ce que dit son accroche.
+        void fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "analyser_demo", id }) }).then((r) => r.json()).then((r: { moments?: unknown[]; error?: string }) => { if (r.moments) { toast.success(`${file.name} : ${r.moments.length} passages repérés`); void adsAssetsStore.load(); } else toast.error(`${file.name} : ${r.error ?? "analyse impossible"}`); });
+      }
       setBusy((n) => n - 1);
     }
   }
@@ -465,7 +470,7 @@ function DemosFilmees({ slug, demos }: { slug: string; demos: AdsAsset[] }) {
           {demos.map((d) => (
             <figure key={d.id} className="group relative w-24 overflow-hidden rounded-lg border border-line bg-muted">
               {urls[d.fichier] ? <video src={urls[d.fichier]} muted loop playsInline autoPlay className="aspect-[9/16] w-full object-cover" /> : <div className="aspect-[9/16]" />}
-              {typeof (d.meta as { secondes?: number } | null)?.secondes === "number" && <span className="absolute bottom-1 left-1 rounded bg-foreground/80 px-1 font-mono text-[10px] text-background">{Math.round((d.meta as { secondes: number }).secondes)} s</span>}
+              {typeof (d.meta as { secondes?: number } | null)?.secondes === "number" && <span className="absolute bottom-1 left-1 rounded bg-foreground/80 px-1 font-mono text-[10px] text-background">{Math.round((d.meta as { secondes: number }).secondes)} s{(d.meta as { moments?: unknown[] }).moments ? ` · ${(d.meta as { moments: unknown[] }).moments.length} passages` : ""}</span>}
               <button type="button" onClick={() => void remove(d)} aria-label="Retirer" className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-md bg-card/90 text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad"><Trash2 className="size-3" /></button>
             </figure>
           ))}

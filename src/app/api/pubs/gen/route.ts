@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "son_lien" && typeof body.texte === "string") return NextResponse.json(await (await import("@/lib/gen/son-lien")).sonDepuisLien(db, { lien: body.texte, who }));
+    if (body.action === "analyser_demo" && body.id) return NextResponse.json({ moments: await (await import("@/lib/gen/moments")).analyserVideo(db, body.id) });
     if (body.action === "sons_concurrents") return NextResponse.json(await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who }));
     if (body.action === "voix_liste") return NextResponse.json({ voix: await (await import("@/lib/gen/voice")).listVoices() });
     if (body.action === "rendre") return NextResponse.json({ rendu: await render() });

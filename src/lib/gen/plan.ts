@@ -1,4 +1,5 @@
 import "server-only";
+import { choisirMoment, type Candidat, type Moment } from "@/lib/gen/moments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adSafe, appIcon, artworkTeaser, loadArtworks, loadWords, translateArtworks, type CatalogArtwork } from "@/lib/gen/sources";
 import type { Plan, Recipe, RenderProps } from "@/lib/gen/recipe";
@@ -227,30 +228,46 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   // La vraie app filmée sur le simulateur, dans la langue de la créa (la plus récente).
   let clip: string | null = null;
   let clipFil: string | null = null;
+  // Les passages découpés par l'IA dans chaque vidéo : la démo montre celui qui colle à ce que dit la créa.
+  const candidats: Candidat[] = [];
   if (recipe.plans.some((p) => p.fond === "enregistrement")) {
-    const { data: recs } = await db.from("ads_assets").select("fichier, tags").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["enregistrement"]).order("created_at", { ascending: false }).limit(60);
+    const { data: recs } = await db.from("ads_assets").select("id, fichier, tags, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["enregistrement"]).order("created_at", { ascending: false }).limit(60);
     const lang = (r: { tags: unknown }, exact: boolean) => (r.tags as string[]).some((t) => (exact ? t === c.langue : t.slice(0, 2) === c.langue.slice(0, 2)));
     const find = (fil: boolean) => { const l = (recs ?? []).filter((r) => (r.tags as string[]).includes("fil") === fil); return l.find((r) => lang(r, true)) ?? l.find((r) => lang(r, false)); };
     const [rec, recFil] = [find(false), find(true)];
     if (rec) clip = (await db.storage.from("creas").createSignedUrl(rec.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
     if (recFil) clipFil = (await db.storage.from("creas").createSignedUrl(recFil.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
+    for (const [src, r] of [["cours", rec], ["fil", recFil]] as const) for (const m of (r?.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src });
   }
   // Démos filmées à la main (déposées dans le Générateur) : une créa sur deux en prend un passage.
   let filmee: { url: string; secondes: number | null } | null = null;
   if (recipe.plans.some((p) => p.style === "demo")) {
-    const { data: fv } = await db.from("ads_assets").select("fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
+    const { data: fv } = await db.from("ads_assets").select("id, fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
+    for (const v of fv ?? []) for (const m of (v.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `filmee:${v.id}` });
+    const cm = (c.props as { moment?: { src: string } } | null)?.moment;
     if (fv?.length) {
-      const pick = fv[Math.floor(seed(c.id, 11) * fv.length)];
+      const pick = (cm?.src.startsWith("filmee:") && fv.find((v) => `filmee:${v.id}` === cm.src)) || fv[Math.floor(seed(c.id, 11) * fv.length)];
       const { data: u } = await db.storage.from("creas").createSignedUrl(pick.fichier as string, 6 * 3600);
       if (u?.signedUrl) filmee = { url: u.signedUrl, secondes: (pick.meta as { secondes?: number } | null)?.secondes ?? null };
     }
   }
   // La mise en scène de la démo et ses phrases changent d'une créa à l'autre (choix stable, modifiable à la main).
-  const cpd = c.props as { demo?: (typeof DEMOS)[number] };
-  const auto = filmee && seed(c.id, 5) < 0.5 ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
-  const variante = cpd.demo && DEMOS.includes(cpd.demo) && (cpd.demo !== "filmee" || filmee) ? cpd.demo : auto;
+  const cpd = c.props as { demo?: (typeof DEMOS)[number]; moment?: Candidat };
   const pool = POINTS[c.app_slug]?.[lg] ?? POINTS[c.app_slug]?.en ?? [];
   const points = cp.points ?? pickN(pool, 3, c.id);
+  // Le passage qui illustre l'accroche, choisi une fois par l'IA puis gardé avec la créa (modifiable).
+  const demoPlan = recipe.plans.find((p) => p.style === "demo");
+  let moment: Candidat | null = cpd.moment ?? null;
+  if (!moment && demoPlan && candidats.length) {
+    moment = await choisirMoment([c.hook_texte, ...points].filter(Boolean).join(" · "), candidats, demoPlan.duree);
+    if (moment) await db.from("gen_creas").update({ props: { ...(c.props ?? {}), moment } }).eq("id", c.id);
+  }
+  if (moment?.src.startsWith("filmee:") && !filmee) moment = null;
+  if (moment?.src === "fil" && !clipFil) moment = null;
+  if (moment?.src === "cours" && !clip) moment = null;
+  if (moment && !moment.src.startsWith("filmee:")) { if (moment.src === "fil") clip = clipFil; clipFil = null; }
+  const auto = moment ? (moment.src.startsWith("filmee:") ? "filmee" : moment.immersif ? "plein" : (["plein", "main"] as const)[Math.floor(seed(c.id) * 2)]) : filmee && seed(c.id, 5) < 0.5 ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
+  const variante = cpd.demo && DEMOS.includes(cpd.demo) && (cpd.demo !== "filmee" || filmee) ? cpd.demo : auto;
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
   let t = 0;
   const plans: Plan[] = [];
@@ -270,7 +287,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       ...(p.style === "tweet" ? { pseudo: fill.pseudo || appRow?.name || c.app_slug, icone: iconUrl?.signedUrl ?? null } : {}),
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
-      ...(p.style === "demo" && (clip || filmee) ? { video: clip ?? filmee?.url ?? "", fil: clipFil, variante, debut: variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points, ...(variante === "filmee" && filmee ? { filmee: filmee.url, filmee_debut: filmee.secondes ? Math.round(seed(c.id, 13) * Math.max(0, filmee.secondes - (durees[pi] ?? p.duree) - 1) * 10) / 10 : 0 } : {}) } : {}),
+      ...(p.style === "demo" && (clip || filmee) ? { video: clip ?? filmee?.url ?? "", fil: clipFil, variante, debut: moment && !moment.src.startsWith("filmee:") ? moment.debut : variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points, ...(variante === "filmee" && filmee ? { filmee: filmee.url, filmee_debut: moment?.src.startsWith("filmee:") ? moment.debut : filmee.secondes ? Math.round(seed(c.id, 13) * Math.max(0, filmee.secondes - (durees[pi] ?? p.duree) - 1) * 10) / 10 : 0 } : {}) } : {}),
       ...(p.style === "lockscreen" && p.oeuvres ? { oeuvres: oeuvres.slice(0, p.oeuvres).map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(", "), texte: o.texte })) } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
