@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { adminDb } from "@/lib/sync/admin";
 import { prepare, renderProps } from "@/lib/gen/plan";
 import { checkJob, clipPath, sourceLink } from "@/lib/pubs/recording";
@@ -148,10 +148,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ video: { path: video, url: v.data.signedUrl }, apercu: { path: apercu, url: a.data.signedUrl } });
       }
       if (body.action === "rendu" && body.id && (await reservee(body.id)) && body.fichier?.startsWith("gen/") && body.apercu?.startsWith("gen/")) {
-        const { data: c } = await db.from("gen_creas").select("fichier, apercu, asset_id").eq("id", body.id).single();
+        const { data: c } = await db.from("gen_creas").select("fichier, apercu, asset_id, props").eq("id", body.id).single();
         const old = [c?.fichier, c?.apercu].filter((x): x is string => Boolean(x) && x !== body.fichier && x !== body.apercu);
         if (old.length) await db.storage.from("creas").remove(old);
-        await db.from("gen_creas").update({ statut: c?.asset_id ? "gardee" : "rendu", fichier: body.fichier, apercu: body.apercu, erreur: null, updated_at: new Date().toISOString() }).eq("id", body.id);
+        // L'ancien contrôle ne vaut plus pour la nouvelle vidéo.
+        const { qa: _qa, ...props } = (c?.props ?? {}) as Record<string, unknown>;
+        await db.from("gen_creas").update({ statut: c?.asset_id ? "gardee" : "rendu", fichier: body.fichier, apercu: body.apercu, erreur: null, props, updated_at: new Date().toISOString() }).eq("id", body.id);
+        // Contrôle qualité par l'IA, après la réponse : le serveur de montage passe déjà à la suivante.
+        const id = body.id;
+        after(async () => { await (await import("@/lib/gen/qa")).controler(db, id).catch((e) => console.error("qa", id, e)); });
         if (c?.asset_id) await db.from("ads_assets").update({ fichier: body.fichier }).eq("id", c.asset_id);
         await touch();
         return NextResponse.json({ ok: true });

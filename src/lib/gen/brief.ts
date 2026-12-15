@@ -106,3 +106,32 @@ ${image ? "L'image jointe est la première image de la pub (l'accroche y est éc
   await db.from("ads_veille").update({ statut: "recree", updated_at: new Date().toISOString() }).eq("id", ad.id);
   return { ...out, reponse: [out.reponse, changes].filter(Boolean).join(" ") };
 }
+
+/**
+ * Recréation fidèle : le fond de la pub est copié tel quel (nombre de plans, durée de chaque plan, longueur, musique d'origine,
+ * position des textes). Seuls changent les textes (réécrits pour notre app) et les images.
+ */
+export async function recreerFidele(db: SupabaseClient, q: { veille: string; app: string; who: string; langue?: string; consigne?: string }) {
+  const langue = q.langue ?? "fr";
+  const { data: ad } = await db.from("ads_veille").select("id, page_name, video_url, media").eq("id", q.veille).single();
+  if (!ad) throw new Error("Pub introuvable.");
+  // Une image : pas de plans à copier, la recréation classique suffit.
+  if (ad.media !== "video" || !ad.video_url) return recreate(db, q);
+  const { copyVeilleVideo } = await import("@/lib/gen/sons");
+  const { decouper, squelette } = await import("@/lib/gen/fidele");
+  const path = await copyVeilleVideo(db, ad as { id: string; video_url: string });
+  // Découpage d'abord : la créa n'est créée qu'une fois le squelette connu.
+  const d = await decouper(db, { veille: ad.id as string, app: q.app, langue, path, page: ad.page_name as string | null });
+  const out = await recreate(db, q);
+  const id = out.creas[0]?.id;
+  if (!id || !d) return { ...out, reponse: [out.reponse, d ? "" : "Découpage plan par plan impossible : recréée sans le squelette exact."].filter(Boolean).join(" ") };
+  const { renderProps } = await import("@/lib/gen/plan");
+  const { modifier } = await import("@/lib/gen/edit");
+  const rp = await renderProps(db, id);
+  const montage = squelette(d, rp.base);
+  await modifier(db, { id, changes: { montage } });
+  const { data: c } = await db.from("gen_creas").select("props").eq("id", id).single();
+  // L'original gardé à côté : comparaison plan par plan dans l'éditeur, et rien de verrouillé n'est re-tiré par l'IA.
+  await db.from("gen_creas").update({ props: { ...((c?.props as object) ?? {}), fidele: { veille: ad.id, video: path, plans: d.plans, duree: d.duree } } }).eq("id", id);
+  return { ...out, reponse: `Recréée fidèlement : ${d.plans.length} plans, ${d.duree.toFixed(1)} s, musique d'origine. Change les textes et les images dans l'éditeur.` };
+}

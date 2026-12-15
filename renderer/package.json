@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "render": "tsx render.ts",
-    "start": "tsx server.ts"
+    "start": "tsx server.ts",
+    "test": "tsx test.ts"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.1.1",

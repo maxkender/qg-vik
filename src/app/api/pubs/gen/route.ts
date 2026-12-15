@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; texte?: string; veille?: string; changes?: Changes };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; texte?: string; veille?: string; changes?: Changes; raison?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -38,6 +38,10 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === "brief" && body.app && body.texte?.trim()) {
       const out = await (await import("@/lib/gen/brief")).brief(db, { app: body.app, texte: body.texte.trim().slice(0, 800), who, langue: body.langue });
+      return NextResponse.json({ ...out, rendu: await render() });
+    }
+    if (body.action === "recreer_fidele" && body.veille && body.app) {
+      const out = await (await import("@/lib/gen/brief")).recreerFidele(db, { veille: body.veille, app: body.app, who, langue: body.langue, consigne: body.texte?.trim().slice(0, 400) });
       return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "recreer" && body.veille && body.app) {
@@ -71,8 +75,11 @@ export async function POST(request: NextRequest) {
       await db.from("gen_creas").update({ statut: "gardee", asset_id: assetId, updated_at: new Date().toISOString() }).eq("id", body.id);
       return NextResponse.json({ ok: true });
     }
+    if (body.action === "controler" && body.id) return NextResponse.json({ qa: await (await import("@/lib/gen/qa")).controler(db, body.id) });
     if (body.action === "jeter" && body.id) {
-      const { data: c } = await db.from("gen_creas").select("fichier, apercu, asset_id").eq("id", body.id).single();
+      const { data: c } = await db.from("gen_creas").select("fichier, apercu, asset_id, props").eq("id", body.id).single();
+      // La raison du rejet reste sur la créa : elle sert à apprendre ce qui ne plaît pas.
+      if (body.raison) await db.from("gen_creas").update({ props: { ...((c?.props as object) ?? {}), rejet: { raison: String(body.raison).slice(0, 200), par: who, le: new Date().toISOString() } } }).eq("id", body.id);
       if (c?.asset_id) await db.from("ads_assets").delete().eq("id", c.asset_id);
       const files = [c?.fichier, c?.apercu].filter((x): x is string => Boolean(x));
       if (files.length) await db.storage.from("creas").remove(files);

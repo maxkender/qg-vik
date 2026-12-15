@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Bookmark, ExternalLink, Music, Play, Plus, RefreshCw, Repeat, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Bookmark, ChevronLeft, ChevronRight, ExternalLink, Music, Play, Plus, RefreshCw, Repeat, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -71,7 +71,6 @@ export function Library({ slug }: { slug: string }) {
 
 // ------------------------------------------------------------------ bibliothèque gardée
 function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
-  const [recreer, setRecreer] = useState<string | null>(null);
   const me = useMe();
   const formats = useFormats();
   const [page, setPage] = useState("");
@@ -79,18 +78,25 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const [media, setMedia] = useState<"" | "image" | "video">("");
   const [statut, setStatut] = useState<AdsVeille["statut"] | "">("");
   const [langue, setLangue] = useState("");
-  const [tri, setTri] = useState<"jours" | "recent" | "portee">("jours");
+  const [tri, setTri] = useState<"jours" | "recent" | "portee" | "ajout">("jours");
   const [actives, setActives] = useState(false);
+  const [q, setQ] = useState("");
+  const [duree, setDuree] = useState<0 | 7 | 30 | 90>(0);
+  const [nb, setNb] = useState(60);
+  const [ouvert, setOuvert] = useState<string | null>(null);
+  const [agir, setAgir] = useState<Agir>(null);
   const [busy, setBusy] = useState(0);
   const input = useRef<HTMLInputElement>(null);
 
-  const base = saved.filter((a) => (!page || a.page_id === page) && (!media || a.media === media) && (!statut || a.statut === statut) && (!langue || a.langue === langue) && (!actives || a.active));
+  const mots = norm(q);
+  const base = saved.filter((a) => (!page || a.page_id === page) && (!media || a.media === media) && (!statut || a.statut === statut) && (!langue || a.langue === langue) && (!actives || a.active) && (!duree || (a.jours ?? 0) >= duree) && (!mots || norm(`${a.page_name ?? ""} ${a.titre ?? ""} ${a.texte ?? ""} ${a.notes ?? ""}`).includes(mots)));
   const list = base.filter((a) => !format || (format === "?" ? !a.format_id : a.format_id === format)).sort((a, b) => {
     if (tri === "recent") return (b.debut ?? b.created_at).localeCompare(a.debut ?? a.created_at);
+    if (tri === "ajout") return b.created_at.localeCompare(a.created_at);
     if (tri === "portee") return (b.portee ?? 0) - (a.portee ?? 0);
     return (b.jours ?? 0) - (a.jours ?? 0);
   });
-  const urls = useSigned(list.slice(0, 400).map((a) => a.fichier));
+  const urls = useSigned(list.slice(0, nb).map((a) => a.fichier));
   const count = (f: string) => base.filter((a) => (f === "?" ? !a.format_id : a.format_id === f)).length;
   const langs = [...new Set(saved.map((a) => a.langue).filter((l): l is string => Boolean(l)))];
   const set = (s: AdsVeille, patch: Partial<AdsVeille>) => void adsVeilleStore.update(s.id, { ...patch, updated_at: new Date().toISOString() });
@@ -149,12 +155,26 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const fchip = (f: { id: string; nom: string }) => (
     <button key={f.id} type="button" className={chip(format === f.id)} onClick={() => setFormat(format === f.id ? "" : f.id)}>{f.nom} <span className="font-mono opacity-60">{count(f.id)}</span></button>
   );
+  const filtres = [page, format, media, statut, langue, q.trim(), duree ? "d" : "", actives ? "a" : ""].filter(Boolean).length;
+  const reset = () => { setPage(""); setFormat(""); setMedia(""); setStatut(""); setLangue(""); setQ(""); setDuree(0); setActives(false); };
+  const idx = ouvert ? list.findIndex((x) => x.id === ouvert) : -1;
 
   return (
     <>
       <Concurrents slug={slug} active={page} onPick={(id) => setPage(page === id ? "" : id)} />
 
       <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <label className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher dans les textes, accroches, concurrents…" aria-label="Chercher" className={cn(field, "h-8 w-full pl-8 text-[13px]")} />
+          </label>
+          <select value={tri} onChange={(e) => setTri(e.target.value as typeof tri)} aria-label="Tri" className={cn(field, "h-8 text-[12.5px]")}>
+            <option value="jours">Plus longue diffusion</option><option value="recent">Plus récentes</option><option value="portee">Plus d&apos;impressions</option><option value="ajout">Ajoutées récemment</option>
+          </select>
+          <input ref={input} type="file" multiple accept="image/*,video/*" className="sr-only" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+          <button type="button" onClick={() => input.current?.click()} disabled={busy > 0} className={cn(btn, "h-8 px-2 text-[12px]")}><Upload className="size-3" aria-hidden /> {busy ? `Envoi… ${busy}` : "Ajouter"}</button>
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="w-[62px] shrink-0 text-[11.5px] font-medium text-muted-foreground">Format</span>
           <button type="button" className={chip(!format)} onClick={() => setFormat("")}>Tous <span className="font-mono opacity-60">{base.length}</span></button>
@@ -165,8 +185,12 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           {count("?") > 0 && fchip({ id: "?", nom: "Sans format" })}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-[62px] shrink-0 text-[11.5px] font-medium text-muted-foreground">Trier</span>
-          {(["", "image", "video"] as const).map((m) => <button key={m || "tous"} type="button" className={chip(media === m)} onClick={() => setMedia(m)}>{m === "" ? "Images et vidéos" : m === "image" ? "Images" : "Vidéos"}</button>)}
+          <span className="w-[62px] shrink-0 text-[11.5px] font-medium text-muted-foreground">Filtres</span>
+          {(["", "video", "image"] as const).map((m) => <button key={m || "tous"} type="button" className={chip(media === m)} onClick={() => setMedia(m)}>{m === "" ? "Tout" : m === "image" ? "Images" : "Vidéos"}</button>)}
+          <span className="mx-1 h-4 w-px bg-line" />
+          {([0, 7, 30, 90] as const).map((d) => <button key={d} type="button" className={chip(duree === d)} onClick={() => setDuree(d)} title={d ? `Diffusées depuis ${d} jours ou plus : elles marchent` : undefined}>{d ? `${d} j +` : "Toute durée"}</button>)}
+          <button type="button" className={chip(actives)} onClick={() => setActives((v) => !v)}>Actives</button>
+          <span className="mx-1 h-4 w-px bg-line" />
           <select value={statut} onChange={(e) => setStatut(e.target.value as AdsVeille["statut"] | "")} aria-label="Statut" className={cn(field, "h-7 text-[12px]")}>
             <option value="">Tous statuts</option>
             {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]} · {saved.filter((s) => s.statut === k).length}</option>)}
@@ -174,30 +198,26 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           {langs.length > 0 && (
             <select value={langue} onChange={(e) => setLangue(e.target.value)} aria-label="Langue" className={cn(field, "h-7 text-[12px]")}>
               <option value="">Toutes langues</option>
-              {langs.map((l) => <option key={l} value={l}>{LANGUES[l] ?? l.toUpperCase()}</option>)}
+              {langs.map((l) => <option key={l} value={l}>{LANGUES[l] ?? l.toUpperCase()} · {saved.filter((s) => s.langue === l).length}</option>)}
             </select>
           )}
-          <select value={tri} onChange={(e) => setTri(e.target.value as typeof tri)} aria-label="Tri" className={cn(field, "h-7 text-[12px]")}>
-            <option value="jours">Plus longue diffusion</option><option value="recent">Plus récentes</option><option value="portee">Plus d&apos;impressions</option>
-          </select>
-          <button type="button" className={chip(actives)} onClick={() => setActives((v) => !v)}>Actives</button>
-          <input ref={input} type="file" multiple accept="image/*,video/*" className="sr-only" onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
-          <button type="button" onClick={() => input.current?.click()} disabled={busy > 0} className={cn(btn, "ml-auto h-7 px-2 text-[12px]")}><Upload className="size-3" aria-hidden /> {busy ? `Envoi… ${busy}` : "Ajouter une créa"}</button>
+          <span className="ml-auto font-mono text-[12px] text-muted-foreground">{list.length} pub{list.length > 1 ? "s" : ""}</span>
+          {filtres > 0 && <button type="button" onClick={reset} className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Effacer les filtres</button>}
         </div>
       </div>
 
       {!list.length && <p className="text-[13px] text-muted-foreground">{saved.length ? "Aucune pub avec ces filtres." : "Ajoute un concurrent : ses pubs arrivent ici."}</p>}
       <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-        {list.slice(0, 400).map((s) => {
+        {list.slice(0, nb).map((s) => {
           const file = s.fichier ? urls[s.fichier] : undefined;
           const own = s.source === "manuel" && s.media === "video";
           const video = s.video_url ?? (own ? file : undefined);
           const poster = own ? undefined : file;
           return (
             <article key={s.id} className="group flex flex-col overflow-hidden rounded-xl border border-line bg-card">
-              <div className="relative">
+              <button type="button" onClick={() => setOuvert(s.id)} className="relative block text-left" aria-label="Ouvrir en grand">
                 {video ? (
-                  <video src={video} poster={poster} controls preload="none" className="aspect-[4/5] w-full bg-muted object-contain" />
+                  <video src={video} poster={poster} muted loop playsInline preload="none" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} className="aspect-[4/5] w-full bg-muted object-contain" />
                 ) : file ? (
                   // eslint-disable-next-line @next/next/no-img-element -- visuel privé, URL signée
                   <img src={file} alt="" loading="lazy" className="aspect-[4/5] w-full bg-muted object-contain" />
@@ -205,36 +225,109 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
                   <div className="grid aspect-[4/5] w-full place-items-center bg-muted text-faint">{s.media === "video" ? <Play className="size-5" /> : null}</div>
                 )}
                 <span className={cn("absolute top-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", STATUTS[s.statut][1])}>{STATUTS[s.statut][0]}</span>
-              </div>
+                {s.media === "video" && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-black/55 text-white"><Play className="size-2.5" aria-hidden /></span>}
+              </button>
               <div className="flex flex-col gap-1 p-2.5">
                 <div className="flex items-center gap-1.5">
                   {s.jours != null && <span className={cn("rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold", s.active ? "bg-good-soft text-good" : "bg-muted text-muted-foreground")}>{s.jours} j</span>}
                   {s.portee ? <span className="font-mono text-[11px] text-muted-foreground">{int(s.portee)} vus</span> : null}
                   {s.langue && <span className="font-mono text-[10.5px] text-faint uppercase">{s.langue}</span>}
-                  <span className="ml-auto" />
-                  {isMeta(s.id) && <a href={`https://www.facebook.com/ads/library/?id=${s.id}`} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground" aria-label="Voir chez Meta"><ExternalLink className="size-3.5" /></a>}
-                  <button type="button" onClick={() => void remove(s)} className="text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad" aria-label="Retirer"><Trash2 className="size-3.5" /></button>
                 </div>
                 <button type="button" onClick={() => s.page_id && setPage(page === s.page_id ? "" : s.page_id)} className="flex min-w-0 items-center gap-1.5 text-left text-[12.5px] font-semibold">
                   {s.page_id && <Logo page_id={s.page_id} logo={s.logo} size={16} />}<span className="truncate">{s.page_name}</span>
                 </button>
-                {s.titre && <p className="line-clamp-1 text-[12px] font-medium">{s.titre}</p>}
-                {s.texte && <p className="line-clamp-2 text-[12px] whitespace-pre-line text-muted-foreground">{s.texte}</p>}
-                <FormatSelect value={s.format_id} formats={formats} media={s.media} onChange={(v) => set(s, { format_id: v })} className="w-full" />
-                <div className="flex gap-1">
-                  <select value={s.statut} aria-label="Statut" onChange={(e) => set(s, { statut: e.target.value as AdsVeille["statut"] })} className="h-7 min-w-0 flex-1 rounded-md border border-line bg-transparent px-1.5 text-[12px] outline-none">
-                    {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <option key={k} value={k}>{STATUTS[k][0]}</option>)}
-                  </select>
-                  {s.media === "video" && s.video_url && <button type="button" onClick={() => void grabSound(s)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} title="Récupérer le son de cette pub" aria-label="Récupérer le son"><Music className="size-3" aria-hidden /></button>}
-                  <button type="button" onClick={() => setRecreer(recreer === s.id ? null : s.id)} className={cn(btn, "h-7 px-1.5 text-[11.5px]", recreer === s.id && "border-foreground")} title="Recréer cette pub pour une de nos apps"><Sparkles className="size-3" aria-hidden /> Recréer</button>
+                {(s.titre || s.texte) && <p className="line-clamp-2 text-[12px] text-muted-foreground">{s.titre || s.texte}</p>}
+                <div className="flex gap-1 pt-0.5">
+                  <button type="button" onClick={() => { setOuvert(s.id); setAgir("fidele"); }} className={cn(btnMain, "h-7 flex-1 px-1.5 text-[11.5px]")} title="Même squelette, nos textes et nos images"><Repeat className="size-3" aria-hidden /> Recréer</button>
+                  <button type="button" onClick={() => setOuvert(s.id)} className={cn(btn, "h-7 px-1.5 text-[11.5px]")} aria-label="Plus d'actions">…</button>
                 </div>
-                {recreer === s.id && <Recreer ad={s} slug={slug} onDone={() => setRecreer(null)} onManual={() => { void recreate(s); setRecreer(null); }} />}
               </div>
             </article>
           );
         })}
       </div>
+      {list.length > nb && <button type="button" onClick={() => setNb((n) => n + 60)} className={cn(btn, "mx-auto")}>Voir plus · {list.length - nb} restantes</button>}
+      {idx >= 0 && (
+        <Visionneuse key={list[idx].id}
+          ad={list[idx]} slug={slug} formats={formats} url={list[idx].fichier ? urls[list[idx].fichier!] : undefined}
+          agir={agir} setAgir={setAgir}
+          precedente={idx > 0 ? () => { setOuvert(list[idx - 1].id); setAgir(null); } : undefined}
+          suivante={idx < list.length - 1 ? () => { setOuvert(list[idx + 1].id); setAgir(null); } : undefined}
+          onClose={() => { setOuvert(null); setAgir(null); }}
+          onSet={(patch) => set(list[idx], patch)} onSound={() => void grabSound(list[idx])} onManual={() => void recreate(list[idx])} onRemove={() => { const a = list[idx]; setOuvert(null); void remove(a); }}
+        />
+      )}
     </>
+  );
+}
+
+type Agir = "fidele" | "exemple" | null;
+
+/** Une pub en grand : vidéo, tous ses textes, et ce qu'on peut en faire. ← → pour passer à la voisine, Échap pour fermer. */
+function Visionneuse({ ad, slug, formats, url, agir, setAgir, precedente, suivante, onClose, onSet, onSound, onManual, onRemove }: {
+  ad: AdsVeille; slug: string; formats: AdsFormat[]; url?: string; agir: Agir; setAgir: (a: Agir) => void; precedente?: () => void; suivante?: () => void; onClose: () => void;
+  onSet: (patch: Partial<AdsVeille>) => void; onSound: () => void; onManual: () => void; onRemove: () => void;
+}) {
+  const own = ad.source === "manuel" && ad.media === "video";
+  const video = ad.video_url ?? (own ? url : undefined);
+  const [casse, setCasse] = useState(false);
+  const [notes, setNotes] = useState(ad.notes ?? "");
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft") precedente?.();
+      if (e.key === "ArrowRight") suivante?.();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose, precedente, suivante]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-6" onClick={onClose} role="dialog" aria-modal aria-label="Pub en grand">
+      <div className="grid max-h-full w-full max-w-[1000px] grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl border border-line bg-background shadow-2xl sm:grid-cols-[minmax(0,1fr)_380px] sm:grid-rows-1" onClick={(e) => e.stopPropagation()}>
+        <div className="relative flex min-h-0 items-center justify-center bg-black">
+          {video && !casse ? (
+            <video key={ad.id} src={video} poster={own ? undefined : url} controls autoPlay playsInline onError={() => setCasse(true)} className="max-h-[45vh] w-full object-contain sm:max-h-[86vh]" />
+          ) : url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- visuel privé, URL signée
+            <img src={url} alt="" className="max-h-[45vh] w-full object-contain sm:max-h-[86vh]" />
+          ) : <div className="aspect-[4/5] w-full" />}
+          {casse && <p className="absolute inset-x-3 bottom-3 rounded-lg bg-black/70 px-3 py-2 text-[12px] text-white">Le lien vidéo de Meta a expiré. Clique sur ↻ à côté du concurrent pour mettre ses pubs à jour.</p>}
+          {precedente && <button type="button" onClick={precedente} aria-label="Pub précédente" className="absolute top-1/2 left-2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-black/70"><ChevronLeft className="size-5" /></button>}
+          {suivante && <button type="button" onClick={suivante} aria-label="Pub suivante" className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-black/50 text-white hover:bg-black/70"><ChevronRight className="size-5" /></button>}
+        </div>
+        <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto p-4">
+          <div className="flex items-center gap-2">
+            {ad.page_id && <Logo page_id={ad.page_id} logo={ad.logo} size={28} />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] font-semibold">{ad.page_name}</p>
+              <p className="font-mono text-[11.5px] text-muted-foreground">{[ad.jours != null ? `${ad.jours} j${ad.active ? " · active" : ""}` : null, ad.portee ? `${int(ad.portee)} vus` : null, ad.langue?.toUpperCase(), ad.debut ? `depuis le ${new Date(ad.debut).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}` : null].filter(Boolean).join(" · ")}</p>
+            </div>
+            {isMeta(ad.id) && <a href={`https://www.facebook.com/ads/library/?id=${ad.id}`} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground" aria-label="Voir chez Meta"><ExternalLink className="size-4" /></a>}
+            <button type="button" onClick={onClose} aria-label="Fermer" className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
+          </div>
+          {ad.titre && <p className="text-[13.5px] font-semibold">{ad.titre}</p>}
+          {ad.texte && <p className="max-h-40 overflow-y-auto text-[13px] whitespace-pre-line text-muted-foreground">{ad.texte}</p>}
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <button type="button" onClick={() => setAgir(agir === "fidele" ? null : "fidele")} className={cn(agir === "fidele" ? btnMain : btn, "h-9 px-2 text-[12.5px]")} title="Même plans, durées, musique et timings ; nos textes et nos images"><Repeat className="size-3.5" aria-hidden /> Recréer fidèlement</button>
+            <button type="button" onClick={() => setAgir(agir === "exemple" ? null : "exemple")} className={cn(agir === "exemple" ? btnMain : btn, "h-9 px-2 text-[12.5px]")} title="S'en inspirer : même style et rythme, contenu neuf"><Sparkles className="size-3.5" aria-hidden /> Nouvelle, avec en exemple</button>
+          </div>
+          {agir && <Recreer key={`${ad.id}-${agir}`} ad={ad} slug={slug} mode={agir} onDone={() => { setAgir(null); onSet({ statut: "recree" }); }} onManual={onManual} />}
+
+          <div className="flex flex-wrap gap-1">
+            {(Object.keys(STATUTS) as AdsVeille["statut"][]).map((k) => <button key={k} type="button" className={chip(ad.statut === k)} onClick={() => onSet({ statut: k })}>{STATUTS[k][0]}</button>)}
+          </div>
+          <FormatSelect value={ad.format_id} formats={formats} media={ad.media} onChange={(v) => onSet({ format_id: v })} className="h-8 w-full" />
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (ad.notes ?? "") && onSet({ notes: notes || null })} rows={2} placeholder="Notes : ce qui marche dans cette pub (hook, rythme, musique…)" aria-label="Notes" className={cn(field, "h-auto py-1.5 text-[12.5px]")} />
+          <div className="mt-auto flex gap-1.5 pt-1">
+            {ad.media === "video" && ad.video_url && <button type="button" onClick={onSound} className={cn(btn, "h-8 px-2 text-[12px]")}><Music className="size-3.5" aria-hidden /> Garder le son</button>}
+            <button type="button" onClick={() => { if (window.confirm("Retirer cette pub de la bibliothèque ?")) onRemove(); }} className={cn(btn, "ml-auto h-8 px-2 text-[12px] hover:text-bad")}><Trash2 className="size-3.5" aria-hidden /> Retirer</button>
+          </div>
+          <p className="text-[11px] text-faint">← → pour passer d&apos;une pub à l&apos;autre · Échap pour fermer</p>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -242,7 +335,7 @@ type Cand = { page_id: string; nom: string; pubs: number; actives: number; logo:
 
 /** Les concurrents suivis pour l'app. On en ajoute un par son nom : on choisit sa page, ses pubs sont importées. */
 /** Recréer une pub de la veille pour l'app choisie : l'IA reprend sa mécanique et génère les créas dans le Générateur. */
-function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; onDone: () => void; onManual: () => void }) {
+function Recreer({ ad, slug, mode, onDone, onManual }: { ad: AdsVeille; slug: string; mode: "fidele" | "exemple"; onDone: () => void; onManual: () => void }) {
   const apps = useRows(appsStore).filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
   const [app, setApp] = useState(slug || apps[0]?.slug || "");
   const [consigne, setConsigne] = useState("");
@@ -251,7 +344,7 @@ function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; 
   async function go() {
     if (!app) return;
     setBusy(true);
-    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recreer", veille: ad.id, app, langue, texte: consigne }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
+    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: mode === "fidele" ? "recreer_fidele" : "recreer", veille: ad.id, app, langue, texte: consigne }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
     setBusy(false);
     if (r.error) return void toast.error(r.error);
     toast.success(`${r.reponse ?? "C'est parti."} · dans le Générateur, rendue en priorité`);

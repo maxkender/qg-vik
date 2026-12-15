@@ -133,7 +133,7 @@ export function Generator({ slug }: { slug: string }) {
           <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button>
         </p>
       )}
-      <Grid creas={shown} formats={formats} assets={assets} onAction={(action, id) => void run(action, { id })} />
+      <Grid creas={shown} formats={formats} assets={assets} onAction={(action, id, raison) => void run(action, { id, raison })} />
     </>
   );
 }
@@ -164,8 +164,33 @@ function Brief({ slug, langue }: { slug: string; langue: string }) {
   );
 }
 
-function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats: AdsFormat[]; assets: AdsAsset[]; onAction: (action: "garder" | "jeter", id: string) => void }) {
+/** Raisons de rejet en un clic : elles apprennent au générateur ce qui ne plaît pas. */
+const RAISONS = ["Musique nulle", "Fait faux", "Texte illisible", "Mauvaise langue", "Hook nul", "Démo à côté", "Trop lent", "Moche"];
+
+type QaVue = { ok: boolean; note: number; problemes: string[] };
+/** Le verdict du contrôle IA de la vidéo, ou le bouton pour le lancer. */
+function Controle({ crea }: { crea: GenCrea }) {
+  const qa = (crea.props as { qa?: QaVue }).qa;
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  if (!qa) return (
+    <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = (await post({ action: "controler", id: crea.id })) as { error?: string; qa?: QaVue | null }; setBusy(false); if (r.error) toast.error(r.error); else if (!r.qa) toast.error("Contrôle impossible pour l'instant."); void genCreasStore.load(); }} className="self-start text-[11px] text-faint hover:text-foreground">
+      {busy ? "Contrôle en cours…" : "Contrôler la vidéo"}
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-0.5">
+      <button type="button" onClick={() => qa.problemes.length && setOpen((v) => !v)} className={cn("inline-flex items-center gap-1 self-start rounded-md px-1.5 py-0.5 text-[11px] font-semibold", qa.ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad")}>
+        {qa.ok ? <Check className="size-3" aria-hidden /> : <X className="size-3" aria-hidden />} Contrôle {qa.note}/10{qa.problemes.length ? ` · ${qa.problemes.length} défaut${qa.problemes.length > 1 ? "s" : ""}` : ""}
+      </button>
+      {open && <ul className="list-disc pl-4 text-[11.5px] text-muted-foreground">{qa.problemes.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+    </div>
+  );
+}
+
+function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats: AdsFormat[]; assets: AdsAsset[]; onAction: (action: "garder" | "jeter", id: string, raison?: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null);
+  const [jeter, setJeter] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
   return (
     <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -188,14 +213,21 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
               {c.hook_texte && <p className="line-clamp-2 text-[12px]">{c.hook_texte}</p>}
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
               {c.erreur && <p className="text-[11.5px] text-bad">{c.erreur}</p>}
+              {c.statut !== "en_attente" && c.fichier && <Controle crea={c} />}
               {c.statut !== "jetee" && <Commande id={c.id} />}
               {edit === c.id && <Editor crea={c} format={formats.find((f) => f.id === c.format_id)} assets={assets} onClose={() => setEdit(null)} />}
               <div className="mt-1 flex gap-1">
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
                 <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
-                <button type="button" onClick={() => onAction("jeter", c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
+                <button type="button" onClick={() => setJeter(jeter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto", jeter === c.id && "border-bad text-bad")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
               </div>
+              {jeter === c.id && (
+                <div className="flex flex-wrap gap-1 pt-1" role="group" aria-label="Pourquoi ?">
+                  {RAISONS.map((r) => <button key={r} type="button" onClick={() => { setJeter(null); onAction("jeter", c.id, r); }} className="h-6 rounded-md border border-line px-1.5 text-[11px] text-muted-foreground hover:border-bad hover:text-bad">{r}</button>)}
+                  <button type="button" onClick={() => { setJeter(null); onAction("jeter", c.id); }} className="h-6 rounded-md px-1.5 text-[11px] text-faint hover:text-bad">Sans raison</button>
+                </div>
+              )}
             </div>
           </article>
         );
