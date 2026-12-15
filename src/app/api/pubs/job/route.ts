@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
         if (aide && !rr.sons_prets) return NextResponse.json({ attendre: true });
         if (!aide) {
         // Préparatifs demandés avec le travail, une étape par demande (chacune a ses 5 min) ; le rendu commence ensuite.
-        type Prep = { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[]; preparer?: { app: string; format: string; langue: string; n: number; musique?: string; accroches?: string[] }[]; prepares?: number };
+        type Prep = { sons?: boolean; sons_fait?: boolean; sons_passes?: number; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[]; preparer?: { app: string; format: string; langue: string; n: number; musique?: string; accroches?: string[] }[]; prepares?: number };
         const r = (job.resultat ?? {}) as Prep;
         const save = async (extra: Record<string, unknown>) => { job.resultat = { ...job.resultat, ...extra } as typeof job.resultat; await touch({ resultat: job.resultat }); };
         const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -62,8 +62,10 @@ export async function POST(request: NextRequest) {
         }
         // 3. Sons des concurrents, répartis sur toutes les créas en cours.
         if (r.sons && !r.sons_fait) {
-          await save({ sons_fait: true });
-          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false }).then((o) => ({ sons_bilan: o }), (e) => ({ sons_erreur: msg(e) }));
+          // Par petits lots : chaque passage copie ~2 min de vidéos, jusqu'à 10 passages.
+          const passes = ((r as { sons_passes?: number }).sons_passes ?? 0) + 1;
+          await save({ sons_passes: passes, ...(passes >= 10 ? { sons_fait: true } : {}) });
+          const out = await (await import("@/lib/gen/sons")).sonsConcurrents(db, { who: job.created_by ?? "?", lancer: false, importer: false, appliquer: false, budget: 120_000 }).then((o) => ({ sons_bilan: o, ...(o.reste ? {} : { sons_fait: true }) }), (e) => ({ sons_erreur: msg(e), sons_fait: true }));
           await save(out);
           return NextResponse.json({ sauter: true });
         }

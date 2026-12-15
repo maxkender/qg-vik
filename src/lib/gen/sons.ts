@@ -9,7 +9,7 @@ export async function copyVeilleVideo(db: SupabaseClient, ad: { id: string; vide
   const path = `veille/${ad.id}.mp4`;
   const { data: there } = await db.storage.from("creas").list("veille", { search: `${ad.id}.mp4` });
   if (there?.some((f) => f.name === `${ad.id}.mp4`)) return path;
-  const res = await fetch(ad.video_url, { cache: "no-store" });
+  const res = await fetch(ad.video_url, { cache: "no-store", signal: AbortSignal.timeout(90_000) });
   if (!res.ok) throw new Error(`Vidéo plus disponible chez Meta (${res.status}) : réimporte ce concurrent.`);
   const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: "video/mp4" });
   if (error) throw new Error(error.message);
@@ -22,7 +22,7 @@ const shuffle = <T,>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((
  * Sons des concurrents : importe les concurrents encore vides, copie leurs pubs vidéo dans le stockage,
  * garde les plus durables comme musiques, les répartit sur toutes les créas en cours et relance le rendu.
  */
-export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean; lancer?: boolean; importer?: boolean }) {
+export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parPage?: number; appliquer?: boolean; lancer?: boolean; importer?: boolean; budget?: number }) {
   const parPage = Math.min(12, Math.max(1, q.parPage ?? 8));
   const notes: string[] = [];
 
@@ -51,8 +51,9 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
   // Copies en parallèle (6 à la fois) pour tenir dans le temps d'une requête.
   const list = ads ?? [];
   const ok = new Set<string>();
-  // Au plus ~3 min de copie (une requête Vercel s'arrête à 5 min) ; le reste sera copié au prochain passage.
-  for (let i = 0; i < list.length && Date.now() - t0 < 180_000; i += 6) {
+  // Copie limitée dans le temps (une requête Vercel s'arrête à 5 min) ; le reste sera copié au prochain passage.
+  const budget = q.budget ?? 120_000;
+  for (let i = 0; i < list.length && Date.now() - t0 < budget; i += 6) {
     await Promise.all(list.slice(i, i + 6).map((ad) => copyVeilleVideo(db, ad).then(() => ok.add(ad.id), () => {})));
   }
   for (const ad of list) {
@@ -69,11 +70,13 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
     if (!error && row) sons.push(row.id);
   }
   const copiees = ok.size;
+  const reste = list.length - copiees;
+  if (!sons.length && reste) return { sons: 0, videos: copiees, reste, creas: 0, notes };
   if (!sons.length) throw new Error(notes.join(" · ") || "Aucune vidéo de concurrent récupérable : réimporte-les.");
 
   // 3. Répartition sur toutes les créas en cours, puis rendu.
   let creas = 0;
-  if (q.appliquer !== false) {
+  if (q.appliquer !== false && !reste) {
     const { data: list } = await db.from("gen_creas").select("id").neq("statut", "jetee");
     let pool: string[] = [];
     for (const c of list ?? []) {
@@ -83,5 +86,5 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
     }
     if (creas && q.lancer !== false) await launchRender(db, { who: q.who });
   }
-  return { sons: sons.length, videos: copiees, creas, notes };
+  return { sons: sons.length, videos: copiees, reste, creas, notes };
 }
