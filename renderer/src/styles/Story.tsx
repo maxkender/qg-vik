@@ -42,7 +42,7 @@ export function Story({ fond, oeuvres = [], frames, texte, reglage }: { fond: Fo
   const len = texte.length;
   const haut = Math.min(0.6, Math.max(0.2, reglage?.image ?? 0.36));
   // Moins de place pour le texte quand l'image est plus grande : la taille suit.
-  const base = (len > 800 ? 31 : len > 600 ? 34 : len > 400 ? 38 : 43) * Math.min(1.15, (1 - haut) / 0.64);
+  const base = (len > 800 ? 31 : len > 600 ? 34 : len > 450 ? 40 : len > 300 ? 46 : 50) * Math.min(1.15, (1 - haut) / 0.64);
   const size = base * (reglage?.taille ?? 1) * k;
   const progressif = reglage?.apparition === "progressif";
   const words = paras.map((p) => p.split(/\s+/).length);

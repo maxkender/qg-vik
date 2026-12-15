@@ -139,14 +139,14 @@ async function writeTexts(app: string, langue: string, n: number, histoire: bool
   const { callGemini } = await import("@/lib/assistant/gemini");
   const prompt = `${PITCH[app] ?? app}
 Écris ${n} textes de pub, en langue « ${langue} », différents les uns des autres. Pour chacun :
-${histoire ? `- "histoire" : 6 à 9 paragraphes courts (séparés par \n), ton de révélation : « En 2023, une historienne de l'art… ». Le problème (on scrolle des heures sans rien retenir), l'idée, l'app (nommée), ce qu'on y apprend, une preuve sociale crédible sans chiffre inventé précis, et la fin « Disponible gratuitement sur l'App Store. ». Mets 6 à 10 groupes de mots clés entre *astérisques*. Pas d'emoji.
+${histoire ? `- "histoire" : comme les pubs GenK, COURT, tout doit tenir sur un écran : 4 paragraphes de 1 phrase chacun (séparés par \n), 55 à 75 mots AU TOTAL, phrases simples et directes. Ton de révélation : « En 2023, une historienne de l'art a remarqué que… ». 1) le constat (on scrolle des heures sans rien retenir), 2) l'idée et l'app nommée, 3) ce qu'elle fait (une œuvre et son histoire en 2 minutes par jour), 4) « Elle s'appelle Artura, et elle est gratuite sur l'App Store. » (adapte le nom de l'app). Mets 3 à 5 groupes de mots clés entre *astérisques*. Pas d'emoji, pas de chiffre inventé.
 ` : ""}- "pseudo" : un pseudo de compte X drôle qui compare deux personnes (ex. « Génie>>>Elon M », « Vinci>>>Zuckerberg »).
 Réponds par un tableau JSON d'objets.`;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } });
   const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
   try {
     const list = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "[]") as { histoire?: string; pseudo?: string }[];
-    return Array.isArray(list) ? list.map((x) => ({ histoire: typeof x.histoire === "string" ? x.histoire.slice(0, 1400) : undefined, pseudo: typeof x.pseudo === "string" ? x.pseudo.slice(0, 40) : undefined })) : [];
+    return Array.isArray(list) ? list.map((x) => ({ histoire: typeof x.histoire === "string" ? x.histoire.slice(0, 700) : undefined, pseudo: typeof x.pseudo === "string" ? x.pseudo.slice(0, 40) : undefined })) : [];
   } catch { return []; }
 }
 
@@ -346,7 +346,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   for (const [i, pl] of plans.entries()) {
     if (durees[planIdx[i]] != null) continue;
     const txt = Object.entries(pl.textes).filter(([k]) => k !== "pseudo").map(([, v]) => v).join(" ");
-    const need = pl.style === "story" ? lecture(txt) * 0.95 + 1 : pl.style === "demo" ? (pl.points ?? []).reduce((s, x) => s + lecture(x), 0) : pl.style === "montage" ? lecture(txt) + 1 : lecture(txt);
+    const need = pl.style === "story" ? Math.min(16, lecture(txt) * 0.55 + 2) : pl.style === "demo" ? (pl.points ?? []).reduce((s, x) => s + lecture(x), 0) : pl.style === "montage" ? lecture(txt) + 1 : lecture(txt);
     if (need > pl.duree) pl.duree = Math.round(need * 10) / 10;
   }
   // Outro : toujours, sauf si la créa l'a retirée.
