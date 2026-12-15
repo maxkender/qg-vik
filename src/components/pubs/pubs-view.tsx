@@ -6,6 +6,7 @@ import { ImageOff, Languages, Plus, RefreshCw, Sparkles, Trash2, Upload } from "
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { Assets } from "@/components/pubs/assets";
+import { Createurs } from "@/components/pubs/createurs";
 import { Campaigns } from "@/components/pubs/campaigns";
 import { Coach } from "@/components/pubs/coach";
 import { Formats } from "@/components/pubs/formats";
@@ -28,7 +29,7 @@ const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["generateur", "Générateur"], ["formats", "Formats"], ["photos", "Photos"], ["assets", "Assets"], ["tests", "Tests"]] as const;
+const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["generateur", "Générateur"], ["formats", "Formats"], ["photos", "Photos"], ["assets", "Assets"], ["createurs", "Créateurs"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -125,6 +126,7 @@ export function PubsView() {
         {slug && tab === "tests" && <Tests slug={slug} />}
         {tab === "bibliotheque" && <Library slug={slug} />}
         {slug && tab === "assets" && <Assets slug={slug} />}
+        {slug && tab === "createurs" && <Createurs slug={slug} />}
       </div>
       <Coach open={coach !== null} onClose={() => setCoach(null)} app={slug} plan={coach?.plan ?? undefined} seed={coach?.seed ?? null} />
     </div>
