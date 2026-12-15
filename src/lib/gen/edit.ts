@@ -2,16 +2,17 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callGemini } from "@/lib/assistant/gemini";
 import { drawArtworks } from "@/lib/gen/plan";
-import type { Recipe, Reglage } from "@/lib/gen/recipe";
+import type { PlanMontage, Recipe, Reglage } from "@/lib/gen/recipe";
 
 type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
 export type Changes = {
-  accroche?: string | null; musique?: string | null; demo?: "plein" | "main" | "coupes" | "zoom" | "filmee";
+  accroche?: string | null; musique?: string | null; demo?: "plein" | "main" | "coupes" | "zoom" | "filmee" | "ecran";
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
   durees?: Record<string, number>; texte?: Reglage | null;
   tableaux?: string[];
   histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false;
   voix?: { id?: string; texte?: string } | null; reponse?: string;
+  /** Le montage fait dans la timeline de l'éditeur. */ montage?: PlanMontage[] | null;
 };
 
 /**
@@ -110,7 +111,23 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
   if (typeof ch.histoire === "string" && ch.histoire.trim()) next.histoire = ch.histoire.trim().slice(0, 1600);
   if (typeof ch.pseudo === "string" && ch.pseudo.trim()) next.pseudo = ch.pseudo.trim().slice(0, 40);
   if (Array.isArray(ch.points)) { const pts = ch.points.map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 3); if (pts.length) next.points = pts; else delete next.points; }
-  if (ch.demo && ["plein", "main", "coupes", "zoom", "filmee"].includes(ch.demo)) next.demo = ch.demo;
+  if (ch.demo && ["plein", "main", "coupes", "zoom", "filmee", "ecran"].includes(ch.demo)) next.demo = ch.demo;
+  // Montage de la timeline : nettoyé (bornes, types), 40 plans au plus ; null = retour au montage de la recette.
+  if (ch.montage === null) delete next.montage;
+  else if (Array.isArray(ch.montage)) {
+    const num = (v: unknown, a: number, b: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(b, Math.max(a, Math.round(v * 100) / 100)) : undefined);
+    const m = ch.montage.slice(0, 40).map((x) => ({
+      base: Math.max(-1, Math.floor(Number(x.base))),
+      ...(typeof x.source === "string" && /^(rec|filmee):[\w-]+$/.test(x.source) ? { source: x.source } : {}),
+      ...(num(x.duree, 0.3, 60) != null ? { duree: num(x.duree, 0.3, 60) } : {}),
+      ...(num(x.debut, 0, 3600) != null ? { debut: num(x.debut, 0, 3600) } : {}),
+      ...(num(x.vitesse, 0.25, 4) != null ? { vitesse: num(x.vitesse, 0.25, 4) } : {}),
+      ...(num(x.y, 0, 1) != null ? { y: num(x.y, 0, 1) } : {}),
+      ...(num(x.taille, 0.5, 2) != null ? { taille: num(x.taille, 0.5, 2) } : {}),
+      ...(typeof x.texte === "string" ? { texte: x.texte.slice(0, 1600) } : {}),
+    })).filter((x) => Number.isFinite(x.base));
+    if (m.length) next.montage = m;
+  }
   if (ch.outro === false) next.outro = false;
   else if (ch.outro && typeof ch.outro === "object") next.outro = { ...(ch.outro.texte?.trim() ? { texte: ch.outro.texte.trim().slice(0, 120) } : {}), ...(ch.outro.sous?.trim() ? { sous: ch.outro.sous.trim().slice(0, 60) } : {}) };
   if (ch.texte?.style && ["boite", "classique", "boite_blanche", "contour"].includes(ch.texte.style)) next.texte = { ...((next.texte as object | undefined) ?? {}), style: ch.texte.style };

@@ -66,7 +66,7 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
     if ((parNom.get(tag) ?? 0) >= parPage) continue;
     parNom.set(tag, (parNom.get(tag) ?? 0) + 1);
     if (pris.has(ad.id)) { sons.push(pris.get(ad.id)!); continue; }
-    const { data: row, error } = await db.from("ads_assets").insert({ app_slug: null, type: "son", nom: `${nom} · ${parNom.get(tag)}`, fichier: `veille/${ad.id}.mp4`, taille: null, tags: ["musique", tag, "concurrent"], formats: [], source: `veille:${ad.id}`, licence: "À vérifier (son d'une pub)", meta: { veille: ad.id, page: nom }, created_by: q.who }).select("id").single();
+    const { data: row, error } = await db.from("ads_assets").insert({ app_slug: null, type: "son", nom: `${nom} · ${parNom.get(tag)}`, fichier: `veille/${ad.id}.mp4`, taille: null, tags: ["musique", tag, "concurrent", ...(/japan|kiku/i.test(nom) ? ["japonais"] : [])], formats: [], source: `veille:${ad.id}`, licence: "À vérifier (son d'une pub)", meta: { veille: ad.id, page: nom }, created_by: q.who }).select("id").single();
     if (!error && row) sons.push(row.id);
   }
   const copiees = ok.size;

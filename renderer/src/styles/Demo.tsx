@@ -1,9 +1,9 @@
 import { AbsoluteFill, Img, OffthreadVideo, Sequence, interpolate, Easing, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type TexteStyle } from "../../../src/lib/gen/recipe";
-import { InstaText, SafeText, textSize } from "./insta";
+import { InstaText, SafeText, textSize, useVitesse } from "./insta";
 
 const SPEED = 1.3;
-type Variante = "plein" | "main" | "coupes" | "zoom" | "filmee";
+type Variante = "plein" | "main" | "coupes" | "zoom" | "filmee" | "ecran";
 
 /** Un léger tremblé de main : quelques sinusoïdes lentes, jamais deux fois le même (graine). */
 const sway = (f: number, s: number, amp: number) => amp * (Math.sin(f / 23 + s) * 0.6 + Math.sin(f / 9.7 + s * 2.1) * 0.25 + Math.sin(f / 4.3 + s * 3.3) * 0.15);
@@ -16,10 +16,11 @@ const sway = (f: number, s: number, amp: number) => amp * (Math.sin(f / 23 + s) 
  * - zoom : l'iPhone, le tableau plein écran, puis on plonge dans le cours ;
  * - filmee : une de nos vraies vidéos de l'app filmée à la main, prise à un endroit différent pour chaque créa.
  */
-export function Demo({ video, fil, filmee, filmeeDebut = 0, variante = "zoom", debut, fond, frames, texte, points, start, beats, reglage }: { video: string; fil?: string | null; filmee?: string; filmeeDebut?: number; variante?: Variante; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
+export function Demo({ video, sequences, fil, filmee, filmeeDebut = 0, variante = "zoom", debut, fond, frames, texte, points, start, beats, reglage }: { video: string; sequences?: number[]; fil?: string | null; filmee?: string; filmeeDebut?: number; variante?: Variante; debut: number; fond: string | null; frames: number; texte: string; points: string[]; start: number; beats: number[]; reglage?: { taille?: number; style?: TexteStyle } }) {
   const f = useCurrentFrame();
   const { width } = useVideoConfig();
   const k = width / 1080;
+  const vitesse = useVitesse();
   const lines = points.length ? points : texte ? [texte] : [];
   const t = f / FPS + start;
   const near = beats.reduce((m, x) => Math.min(m, Math.abs(t - x)), 9);
@@ -31,6 +32,12 @@ export function Demo({ video, fil, filmee, filmeeDebut = 0, variante = "zoom", d
   if (variante === "coupes" && frames > 3 * FPS) {
     const snap = (x: number) => { const abs = start + x / FPS; const b = beats.filter((y) => Math.abs(y - abs) < 0.45).sort((p, q) => Math.abs(p - abs) - Math.abs(q - abs))[0]; return b != null ? Math.round((b - start) * FPS) : Math.round(x); };
     cuts = [0, snap(frames / 3), snap((2 * frames) / 3), frames];
+  }
+  // « ecran » : l'enregistrement brut, plein cadre, en plusieurs passages coupés net (calés sur la musique si possible).
+  const seqs = variante === "ecran" ? (sequences?.length ? sequences : [debut]) : [];
+  if (variante === "ecran" && seqs.length > 1) {
+    const snap = (x: number) => { const abs = start + x / FPS; const b = beats.filter((y) => Math.abs(y - abs) < 0.35).sort((p, q) => Math.abs(p - abs) - Math.abs(q - abs))[0]; return b != null ? Math.round((b - start) * FPS) : Math.round(x); };
+    cuts = [0, ...seqs.slice(1).map((_, i) => snap(((i + 1) * frames) / seqs.length)), frames];
   }
   const nSeg = cuts.length - 1;
   const seg = Math.max(0, cuts.findIndex((c, i) => i < nSeg && f >= c && f < cuts[i + 1]));
@@ -44,7 +51,14 @@ export function Demo({ video, fil, filmee, filmeeDebut = 0, variante = "zoom", d
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#111" }}>
-      {variante === "filmee" && filmee && <Filmee video={filmee} from={filmeeDebut} frames={frames} />}
+      {variante === "filmee" && filmee && <Filmee video={filmee} from={filmeeDebut} frames={frames} vitesse={vitesse} />}
+      {variante === "ecran" && seqs.map((d, i) => (
+        <Sequence key={i} from={cuts[i]} durationInFrames={Math.max(1, len(i))}>
+          <AbsoluteFill style={{ backgroundColor: "#000" }}>
+            <OffthreadVideo src={video} startFrom={Math.round(d * FPS)} playbackRate={vitesse} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </AbsoluteFill>
+        </Sequence>
+      ))}
       {variante === "plein" && <Plein video={src} from={from0} frames={frames} k={k} pulse={pulse} />}
       {variante === "main" && <>{bg}<Phone video={src} from={from0} frames={frames} pulse={pulse} zoom={false} k={k} hand /></>}
       {variante === "coupes" && (
@@ -71,11 +85,12 @@ export function Demo({ video, fil, filmee, filmeeDebut = 0, variante = "zoom", d
 /** L'écran en plein cadre, filmé à la main : léger tremblé, on s'approche doucement (franchement avec « push »). */
 function Plein({ video, from, frames, k, pulse, push }: { video: string; from: number; frames: number; k: number; pulse: number; push?: boolean }) {
   const f = useCurrentFrame();
+  const vitesse = useVitesse();
   const z = interpolate(f, [0, frames], push ? [1.15, 1.6] : [1.03, 1.1], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.quad) });
   const x = sway(f, from * 3.1, 9 * k), y = sway(f, from * 1.7 + 4, 12 * k), r = sway(f, from + 2, 0.5);
   return (
     <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
-      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(${z * (1 + 0.01 * pulse)})`, transformOrigin: push ? "50% 28%" : "50% 45%" }} />
+      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED * vitesse} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(${z * (1 + 0.01 * pulse)})`, transformOrigin: push ? "50% 28%" : "50% 45%" }} />
     </AbsoluteFill>
   );
 }
@@ -83,6 +98,7 @@ function Plein({ video, from, frames, k, pulse, push }: { video: string; from: n
 /** L'app dans un iPhone ; « zoom » : on s'approche de l'écran ; « hand » : le téléphone est tenu à la main, légèrement penché. */
 function Phone({ video, from, frames, pulse, zoom, k, hand }: { video: string; from: number; frames: number; pulse: number; zoom: boolean; k: number; hand?: boolean }) {
   const f = useCurrentFrame();
+  const vitesse = useVitesse();
   const { height } = useVideoConfig();
   const enter = zoom ? 1 : interpolate(f, [0, 10], [0, 1], { extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   const z = zoom ? interpolate(f, [0, frames * 0.35, frames], [1.05, 1.55, 1.62], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.cubic) }) : interpolate(f, [0, frames], hand ? [1.0, 1.08] : [0.94, 1.0]);
@@ -92,7 +108,7 @@ function Phone({ video, from, frames, pulse, zoom, k, hand }: { video: string; f
     <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", paddingTop: (hand ? 220 : 150) * k, perspective: 2400 * k }}>
       <div style={{ width: phoneW, height: Math.min(phoneH, height * (hand ? 0.86 : 0.8)), borderRadius: 100 * k, background: "#0a0a0a", padding: 16 * k, boxShadow: `0 ${40 * k}px ${90 * k}px rgba(0,0,0,0.5), inset 0 0 0 ${3 * k}px #2a2a2c`, transform: `translate(${hx}px, ${(1 - enter) * 120 * k + hy}px) rotate(${hr}deg) rotateY(${ry}deg) scale(${z * (1 + 0.012 * pulse)})`, transformOrigin: "50% 30%", opacity: enter }}>
         <div style={{ width: "100%", height: "100%", borderRadius: 86 * k, overflow: "hidden", position: "relative", background: "#fff" }}>
-          <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={SPEED * vitesse} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         </div>
       </div>
     </AbsoluteFill>
@@ -113,12 +129,12 @@ function Detail({ video, at, frames }: { video: string; at: number; frames: numb
 }
 
 /** Démo filmée à la main : déjà vraie, on la laisse telle quelle, à peine resserrée pour remplir le cadre vertical. */
-function Filmee({ video, from, frames }: { video: string; from: number; frames: number }) {
+function Filmee({ video, from, frames, vitesse = 1 }: { video: string; from: number; frames: number; vitesse?: number }) {
   const f = useCurrentFrame();
   const z = interpolate(f, [0, frames], [1.0, 1.05], { extrapolateRight: "clamp" });
   return (
     <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
-      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${z})` }} />
+      <OffthreadVideo src={video} startFrom={Math.round(from * FPS)} playbackRate={vitesse} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${z})` }} />
     </AbsoluteFill>
   );
 }

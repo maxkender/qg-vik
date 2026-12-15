@@ -1,5 +1,5 @@
 import { AbsoluteFill } from "remotion";
-import type { CSSProperties, ReactNode } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import type { TexteStyle } from "../../../src/lib/gen/recipe";
 
 /**
@@ -31,8 +31,20 @@ export function InstaText({ texte, size, variante = "boite", style }: { texte: s
   return <span style={{ ...base, color: "#fff", textShadow: `0 ${size * 0.02}px ${size * 0.1}px rgba(0,0,0,0.55)` }}>{t}</span>;
 }
 
-/** Place le texte dans la zone sûre, en haut, au centre ou en bas. */
+/** Réglages du plan en cours, posés par l'éditeur de montage : hauteur du texte (0 à 1) et vitesse des vidéos. */
+export const PlanCtx = createContext<{ y?: number; vitesse: number }>({ vitesse: 1 });
+export const useVitesse = () => useContext(PlanCtx).vitesse;
+
+/** Place le texte dans la zone sûre, en haut, au centre ou en bas (ou à la hauteur choisie dans l'éditeur). */
 export function SafeText({ k, position = "haut", children, opacity = 1 }: { k: number; position?: "haut" | "centre" | "bas"; children: ReactNode; opacity?: number }) {
+  const { y } = useContext(PlanCtx);
+  if (y != null) {
+    return (
+      <AbsoluteFill style={{ padding: `0 ${SAFE.right * k}px 0 ${SAFE.left * k}px`, opacity }}>
+        <div style={{ position: "absolute", left: SAFE.left * k, right: SAFE.right * k, top: `${8 + y * 76}%`, transform: `translateY(-${y * 100}%)`, textAlign: "center" }}>{children}</div>
+      </AbsoluteFill>
+    );
+  }
   return (
     <AbsoluteFill style={{ padding: `${SAFE.top * k}px ${SAFE.right * k}px ${SAFE.bottom * k}px ${SAFE.left * k}px`, alignItems: "center", justifyContent: position === "centre" ? "center" : position === "bas" ? "flex-end" : "flex-start", opacity }}>
       <div style={{ maxWidth: "100%", textAlign: "center" }}>{children}</div>

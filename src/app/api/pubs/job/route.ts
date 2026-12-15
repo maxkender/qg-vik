@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
           const { data: c } = await db.from("gen_creas").select("musique").eq("id", body.id).single();
           const { data: son } = c?.musique ? await db.from("ads_assets").select("id, tags").eq("id", c.musique).single() : { data: null };
           if (son) await db.from("ads_assets").update({ tags: [...new Set([...((son.tags as string[]) ?? []), "muet"])] }).eq("id", son.id);
-          const { data: autres } = await db.from("ads_assets").select("id").eq("type", "son").contains("tags", ["musique"]).not("tags", "cs", "{muet}").not("tags", "cs", "{extrait-remplace}").neq("id", c?.musique ?? "").limit(200);
+          const { data: autres } = await db.from("ads_assets").select("id").eq("type", "son").contains("tags", ["musique"]).not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{extrait-remplace}").neq("id", c?.musique ?? "").limit(200);
           const pick = autres?.length ? autres[Math.floor(Math.random() * autres.length)].id : null;
           if (pick) {
             await db.from("gen_creas").update({ musique: pick, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id);

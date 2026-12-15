@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import type { Reglage as RecipeReglage } from "@/lib/gen/recipe";
-import type { Brouillon } from "./apercu";
+import type { PlanMontage, Reglage as RecipeReglage } from "@/lib/gen/recipe";
+import type { Brouillon, Donnees } from "./apercu";
+import { Timeline, montageDeBase } from "./timeline";
 
 import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -199,7 +200,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
 
 type Art = { slug: string; titre: string; artiste?: string; image: string };
 type Reglage = RecipeReglage;
-const DEMOS = [["plein", "Écran plein"], ["main", "En main"], ["coupes", "Coupes"], ["zoom", "Zoom tableau"], ["filmee", "Filmée"]] as const;
+const DEMOS = [["ecran", "Screen recording"], ["filmee", "Démo IRL"]] as const;
 const STYLES_TEXTE = [["boite", "Boîte noire"], ["classique", "Blanc"], ["boite_blanche", "Boîte blanche"], ["contour", "Contour"]] as const;
 
 /** Édition à la main : accroche, musique, texte, œuvres et durées. Enregistrer relance le rendu. */
@@ -250,6 +251,18 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const [photos, setPhotos] = useState(oeuvres0.length ? [] : crea.tableaux);
   const thumbs = useSigned([...oeuvres0.map((o) => o.image), ...crea.tableaux.map((id) => fichiers.get(id) ?? null)]);
 
+  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  const [montage, setMontage] = useState<PlanMontage[] | null>(null);
+  const [planSel, setPlanSel] = useState(0);
+  const touche = useRef(false);
+  const charge = useCallback((d: Donnees) => { setDonnees(d); setMontage(d.montage ?? montageDeBase(d.base)); }, []);
+  const changeMontage = (m: PlanMontage[]) => { touche.current = true; setMontage(m); };
+  const cible = useMemo(() => {
+    if (!montage || !donnees) return undefined;
+    let t = 0;
+    for (let i = 0; i < planSel && i < montage.length; i++) t += montage[i].duree ?? (montage[i].base >= 0 ? donnees.base[montage[i].base]?.duree ?? 4 : 4);
+    return t + 0.05;
+  }, [planSel, donnees]); // eslint-disable-line react-hooks/exhaustive-deps
   const estHistoire = plans.some((p) => p.style === "story");
   const brouillon = useMemo<Brouillon>(() => ({
     accroche: crea.hook_texte ? { avant: crea.hook_texte, apres: accroche } : undefined,
@@ -257,7 +270,8 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     texte: { taille, ...(position ? { position } : {}), ...(styleTexte ? { style: styleTexte } : {}), ...(estHistoire ? { apparition, image: hautImage, rythme, accent } : {}) },
     durees,
     points,
-  }), [crea.hook_texte, accroche, props.histoire, histoire, taille, position, styleTexte, estHistoire, apparition, hautImage, rythme, accent, durees, points]);
+    ...(montage ? { montage } : {}),
+  }), [crea.hook_texte, accroche, props.histoire, histoire, taille, position, styleTexte, estHistoire, apparition, hautImage, rythme, accent, durees, points, montage]);
   function move(k: number) { setOrdre((o) => { const n = [...o]; [n[k - 1], n[k]] = [n[k], n[k - 1]]; return n; }); }
   async function save() {
     const changes: Record<string, unknown> = {};
@@ -286,6 +300,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     if (!voixId && props.voix) changes.voix = null;
     else if (voixId && voixTexte.trim() && (voixId !== props.voix?.id || voixTexte.trim() !== props.voix?.texte)) changes.voix = { id: voixId, texte: voixTexte.trim() };
     if (photos.length && photos.join() !== crea.tableaux.join()) changes.tableaux = photos;
+    if (touche.current && montage) changes.montage = montage;
     if (!Object.keys(changes).length) return onClose();
     setBusy(true);
     const res = (await post({ action: "modifier", id: crea.id, changes })) as { error?: string; rendu?: string | null };
@@ -300,9 +315,10 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const label = "text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onClick={onClose}>
-    <div className="grid max-h-full w-full max-w-[860px] grid-cols-1 gap-3 overflow-hidden rounded-xl border border-line bg-background p-3 shadow-xl sm:grid-cols-[minmax(0,330px)_1fr]" onClick={(e) => e.stopPropagation()}>
-    <div className="mx-auto w-full max-w-[330px]"><Apercu id={crea.id} brouillon={brouillon} /><p className="mt-1 text-center text-[10.5px] text-muted-foreground">Aperçu en direct · la musique et les œuvres changent au rendu</p></div>
+    <div className="grid max-h-full w-full max-w-[1020px] grid-cols-1 gap-3 overflow-hidden rounded-xl border border-line bg-background p-3 shadow-xl sm:grid-cols-[minmax(0,330px)_1fr]" onClick={(e) => e.stopPropagation()}>
+    <div className="mx-auto w-full max-w-[330px]"><Apercu id={crea.id} brouillon={brouillon} onDonnees={charge} cible={cible} /><p className="mt-1 text-center text-[10.5px] text-muted-foreground">Aperçu en direct · la musique change au rendu</p></div>
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto pr-1">
+      {donnees && montage && <Timeline base={donnees.base} sources={donnees.sources} montage={montage} onChange={changeMontage} sel={Math.min(planSel, montage.length - 1)} onSel={setPlanSel} />}
       {crea.hook_texte !== null && <label className="flex flex-col gap-1"><span className={label}>Accroche</span><textarea value={accroche} onChange={(e) => setAccroche(e.target.value)} rows={2} className={cn(field, "h-auto py-1 text-[12px]")} /></label>}
       <div className="flex flex-col gap-1"><span className={label}>Musique</span>
         <select value={musique} onChange={(e) => setMusique(e.target.value)} aria-label="Musique" className={cn(field, "h-7 text-[12px]")}>
@@ -375,15 +391,6 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
               </div>
             </div>
           ); })}</div>
-        </div>
-      )}
-      {plans.length > 0 && (
-        <div className="flex flex-col gap-1"><span className={label}>Durées (s)</span>
-          <div className="flex flex-wrap gap-1">{plans.map((p, i) => (
-            <label key={i} className="flex items-center gap-1 text-[11px] text-muted-foreground">{p.style}
-              <input type="number" min={1} max={15} step={0.5} value={durees[String(i)]} onChange={(e) => setDurees((d) => ({ ...d, [String(i)]: Number(e.target.value) }))} className={cn(field, "h-6 w-12 px-1 font-mono text-[11px]")} />
-            </label>
-          ))}</div>
         </div>
       )}
       <div className="flex gap-1">

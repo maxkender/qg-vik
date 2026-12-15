@@ -17,13 +17,50 @@ export type Plan = {
   plaque?: Plaque;
   /** Démo : la vidéo de l'app (enregistrée sur le simulateur), et où commencer dedans (s). */
   video?: string; debut?: number;
-  /** Démo : le fil de l'app filmé (tableaux qui défilent) et la mise en scène tirée pour cette créa. */ fil?: string | null; variante?: "plein" | "main" | "coupes" | "zoom" | "filmee";
+  /** Démo : le fil de l'app filmé (tableaux qui défilent) et la mise en scène tirée pour cette créa. */ fil?: string | null; variante?: "plein" | "main" | "coupes" | "zoom" | "filmee" | "ecran";
   /** Démo filmée à la main (vraie vidéo, montée telle quelle) et l'endroit où on y entre (s). */ filmee?: string; filmee_debut?: number;
   /** Montage : « nb » = noir et blanc, grain, vignette ; les photos montent sur les temps forts. */ look?: "nb";
   /** Légende dans une bulle blanche plutôt qu'en blanc sur l'image. */ bulle?: boolean; position?: "haut" | "centre" | "bas";
   /** Tweet : pseudo et avatar. */ pseudo?: string; icone?: string | null;
   /** Démo : les petites phrases qui montrent l'intérêt de l'app, une par passage. */ points?: string[];
+  /** Réglages du montage, plan par plan : vitesse des vidéos, hauteur du texte (0 = haut, 1 = bas), taille du texte. */
+  vitesse?: number; texte_y?: number; texte_taille?: number;
+  /** Démo « écran » : plusieurs passages de l'enregistrement (s), montés à la suite en coupes franches. */ sequences?: number[];
 };
+/** Une vidéo qu'on peut mettre dans un plan démo depuis l'éditeur : un enregistrement d'écran ou une démo filmée IRL. */
+export type SourceDemo = { id: string; kind: "ecran" | "irl"; nom: string; url: string; secondes: number | null };
+/** Le montage choisi à la main : la suite des plans, chacun repris d'un plan de base (index), avec ses réglages. */
+export type PlanMontage = { base: number; source?: string; duree?: number; debut?: number; vitesse?: number; texte?: string; y?: number; taille?: number };
+
+/** Applique le montage aux plans de base (même calcul dans l'aperçu du QG et au rendu final). */
+export function appliquerMontage(plans: Plan[], montage: PlanMontage[] | undefined, sources: SourceDemo[] = []): Plan[] {
+  if (!montage?.length) return plans;
+  const out: Plan[] = [];
+  for (const m of montage) {
+    // Plan ajouté dans l'éditeur sans équivalent dans la recette (ex. une démo sur un format statique).
+    const b = m.base === -1 ? ({ style: "demo", fond: { type: "couleur", couleur: "#000" }, duree: 4, anim: "aucune", textes: {}, points: [] } as Plan) : plans[m.base];
+    if (!b) continue;
+    const p: Plan = { ...b, textes: { ...b.textes } };
+    const src = m.source ? sources.find((s) => s.id === m.source) : undefined;
+    if (src && p.style === "demo") {
+      if (src.kind === "irl") { p.variante = "filmee"; p.filmee = src.url; p.filmee_debut = m.debut ?? 0; p.video = p.video || src.url; }
+      else { p.variante = "ecran"; p.video = src.url; p.fil = null; p.debut = m.debut ?? 0; }
+    } else if (m.debut != null) {
+      if (p.style === "demo") { if (p.variante === "filmee") p.filmee_debut = m.debut; else p.debut = m.debut; }
+      else p.debut = m.debut;
+    }
+    if (m.duree != null) p.duree = Math.max(0.3, Math.min(60, m.duree));
+    if (m.vitesse != null) p.vitesse = Math.max(0.25, Math.min(4, m.vitesse));
+    if (m.y != null) p.texte_y = Math.max(0, Math.min(1, m.y));
+    if (m.taille != null) p.texte_taille = Math.max(0.5, Math.min(2, m.taille));
+    if (m.texte != null) {
+      if (p.style === "demo") p.points = m.texte.split("\n").map((x) => x.trim()).filter(Boolean);
+      else { const k = Object.keys(p.textes).find((x) => x !== "pseudo" && x !== "sous") ?? "texte"; p.textes[k] = m.texte; }
+    }
+    out.push(p);
+  }
+  return out.length ? out : plans;
+}
 export type TexteStyle = "boite" | "classique" | "boite_blanche" | "contour";
 export type RenderProps = { langue: string; date: string; heure: string; musique: string | null; /** Voix-off ElevenLabs, par-dessus la musique baissée. */ voix?: string | null; plans: Plan[]; /** Temps forts de la musique (s), calculés au rendu. */ beats?: number[]; /** Réglages du texte demandés par commande. */ texte?: Reglage };
 /** Réglages modifiables à la main sur une créa (aperçu en direct dans le QG). */
