@@ -188,17 +188,55 @@ function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; lan
 /** Mode « Itérer » : on choisit une créa gardée, puis ce qui change. */
 function IterChoix({ gardees, onVoir }: { gardees: GenCrea[]; onVoir: () => void }) {
   const [id, setId] = useState("");
+  const [variable, setVariable] = useState<(typeof VARIABLES)[number][0]>("accroche");
+  const [consigne, setConsigne] = useState("");
+  const [busy, setBusy] = useState(false);
   const c = gardees.find((x) => x.id === id) ?? gardees[0];
+  const urls = useSigned(gardees.slice(0, 40).flatMap((g) => [g.apercu, g.fichier]));
   if (!gardees.length) return <p className="text-[13px] text-muted-foreground">Garde d&apos;abord une créa : elle apparaîtra ici.</p>;
+  async function go() {
+    if (!c) return;
+    setBusy(true);
+    const r = (await post({ action: "iterer", id: c.id, texte: variable, n: 3, raison: consigne.trim() || undefined })) as { reponse?: string; error?: string; rendu?: string };
+    setBusy(false);
+    if (r.error) return void toast.error(r.error);
+    toast.success(r.reponse ?? "3 variantes lancées · elles arrivent dans À valider");
+    if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
+    setConsigne("");
+    void genCreasStore.load();
+  }
+  const pas = "flex items-center gap-2 text-[12px] font-semibold";
+  const num = "grid size-5 place-items-center rounded-full bg-muted font-mono text-[10.5px]";
   return (
-    <div className="flex flex-wrap items-start gap-3">
-      <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">Créa gagnante
-        <select value={c?.id ?? ""} onChange={(e) => setId(e.target.value)} className={cn(field, "h-9 text-foreground")}>
-          {gardees.map((g) => <option key={g.id} value={g.id}>{g.nom}{g.hook_texte ? ` · ${g.hook_texte.slice(0, 60)}` : ""}</option>)}
-        </select>
-      </label>
-      {c && <div className="w-64"><Iterer key={c.id} crea={c} onClose={() => undefined} /></div>}
-      <button type="button" onClick={onVoir} className="self-end text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Ou depuis l&apos;onglet Créas (bouton ⇄)</button>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <span className={pas}><span className={num}>a</span>Clique sur la créa gagnante <span className="font-normal text-muted-foreground">· {gardees.length} gardées</span>
+          <button type="button" onClick={onVoir} className="ml-auto text-[11.5px] font-normal text-muted-foreground hover:text-foreground">Voir dans Créas →</button></span>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {gardees.slice(0, 40).map((g) => {
+            const on = g.id === c?.id;
+            const poster = g.apercu ? urls[g.apercu] : undefined;
+            return (
+              <button key={g.id} type="button" onClick={() => setId(g.id)} title={g.hook_texte ?? g.nom} className={cn("flex w-24 shrink-0 flex-col gap-1 rounded-lg border-2 p-0.5 text-left transition-colors duration-100", on ? "border-now" : "border-transparent hover:border-line-strong")}>
+                {poster ? <img src={poster} alt="" className="aspect-[9/16] w-full rounded-md bg-black object-cover" /> : g.fichier && urls[g.fichier] ? <video src={urls[g.fichier]} muted playsInline preload="metadata" className="aspect-[9/16] w-full rounded-md bg-black object-cover" /> : <span className="aspect-[9/16] w-full rounded-md bg-muted" />}
+                <span className="line-clamp-2 px-0.5 text-[10.5px] leading-tight text-muted-foreground">{g.hook_texte ?? g.nom}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <span className={pas}><span className={num}>b</span>Ce qui change <span className="font-normal text-muted-foreground">· tout le reste reste identique</span></span>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+          {VARIABLES.map(([v, l]) => <button key={v} type="button" onClick={() => setVariable(v)} className={cn("h-10 rounded-lg border text-[13px] font-medium transition-colors duration-100", variable === v ? "border-foreground bg-foreground text-background" : "border-line hover:border-line-strong")}>{l}</button>)}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-[240px] flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">Consigne (facultatif)
+          <input value={consigne} onChange={(e) => setConsigne(e.target.value)} placeholder={variable === "accroche" ? "ex. plus choc, en « POV : »" : variable === "musique" ? "ex. plus calme, piano" : "ex. texte blanc plus gros"} className={cn(field, "h-9 text-[13px] text-foreground")} />
+        </label>
+        <button type="button" disabled={busy || !c} onClick={() => void go()} className={cn(btnMain, "h-9")}>{busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Shuffle className="size-3.5" aria-hidden />} Faire 3 variantes</button>
+      </div>
     </div>
   );
 }
