@@ -95,7 +95,7 @@ export async function followVideos(db: SupabaseClient, q: { who: string }) {
   const restants: VideoOp[] = [];
   let pretes = 0, echecs = 0;
   for (const op of (rows ?? []) as (VideoOp & { created_at: string })[]) {
-    if (!/^models\/veo[\w.-]*\/operations\/[\w-]+$/.test(op.name)) { echecs++; await fini(op.name); continue; }
+    if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op.name)) { echecs++; await fini(op.name); continue; }
     const { data: deja } = await db.from("ads_assets").select("id").eq("source", `veo:${op.name}`).maybeSingle();
     if (deja) { await fini(op.name); continue; }
     const res = await fetch(`${BASE}/${op.name}`, { headers: { "x-goog-api-key": k }, cache: "no-store" });
