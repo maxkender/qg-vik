@@ -19,7 +19,7 @@ export async function brief(db: SupabaseClient, q: { app: string; texte: string;
   const [{ data: formats }, { data: cats }, { data: sons }] = await Promise.all([
     db.from("ads_formats").select("id, nom, description, recette").not("recette", "is", null),
     db.from("ads_image_cats").select("id, nom, usage"),
-    db.from("ads_assets").select("id, nom, tags").eq("type", "son").limit(400),
+    db.from("ads_assets").select("id, nom, tags").eq("type", "son").not("tags", "cs", "{rejete}").limit(400),
   ]);
   const voix = await import("@/lib/gen/voice").then((m) => m.listVoices()).catch(() => []);
   const tags = [...new Set((sons ?? []).flatMap((s) => s.tags as string[]).filter((t) => !["musique", "musopen"].includes(t)))];
@@ -27,7 +27,8 @@ export async function brief(db: SupabaseClient, q: { app: string; texte: string;
     formats: (formats ?? []).map((f) => ({ id: f.id, nom: f.nom, description: f.description, plans: (f.recette as Recipe).plans.map((p) => `${p.style} sur ${p.fond}`) })),
     fonds: [{ id: "tableau", nom: "Tableaux (œuvres)" }, ...(cats ?? []).filter((c) => c.usage !== "ads").map((c) => ({ id: c.id, nom: c.nom }))],
     musique_categories: tags,
-    musiques: (sons ?? []).map((s) => [s.id, s.nom]).slice(0, 200),
+    // Les noms et catégories donnés à la main dans la bibliothèque guident le choix ; les favoris en premier.
+    musiques: [...(sons ?? [])].sort((a, b) => Number((b.tags as string[]).includes("favori")) - Number((a.tags as string[]).includes("favori"))).map((s) => [s.id, s.nom, (s.tags as string[]).filter((t) => !["musique", "musopen", "concurrent"].includes(t)).join(",")]).slice(0, 200),
     voix: voix.map((v) => [v.id, `${v.nom} ${v.infos}`]),
   };
   const prompt = `Tu prépares des pubs vidéo (format Reels/TikTok) pour l'app « ${q.app} ».

@@ -179,7 +179,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}"),
+    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id, tags").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}") : db.from("ads_assets").select("id, tags").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}"),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
@@ -213,7 +213,9 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   // Accroches écrites pour une demande précise (« Nouvelle créa ») : elles passent avant celles de la liste.
   const hookOrder = q.accroches?.length ? q.accroches.map((t, i) => ({ id: null, code: `b${i + 1}`, texte: t })) : shuffle(hooks ?? []);
   // Un extrait de concurrent dont on a retrouvé l'original entier : on prend l'original.
-  const sonOrder = shuffle((sons ?? []).map((x) => { const o = (x as { meta?: { original_id?: string } }).meta?.original_id; return o ? { ...x, id: o } : x; }));
+  // Les favoris d'abord (tirés au hasard entre eux), puis les autres.
+  const fav = (x: unknown) => ((x as { tags?: string[] }).tags ?? []).includes("favori");
+  const sonOrder = [...shuffle((sons ?? []).filter(fav)), ...shuffle((sons ?? []).filter((x) => !fav(x)))].map((x) => { const o = (x as { meta?: { original_id?: string } }).meta?.original_id; return o ? { ...x, id: o } : x; });
   const version = new Map<string, number>();
   for (const r of names ?? []) {
     const m = /^(.*)_v(\d+)$/.exec(r.nom as string);
