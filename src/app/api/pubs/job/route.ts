@@ -80,6 +80,11 @@ export async function POST(request: NextRequest) {
           await save(out);
           return NextResponse.json({ sauter: true });
         }
+        // Vidéos Veo terminées : rapatriées dans Photos pendant que les rendus avancent.
+        {
+          const { count } = await db.from("ads_video_ops").select("name", { count: "exact", head: true });
+          if (count) await (await import("@/lib/pubs/veo")).followVideos(db, { who: job.created_by ?? "?" }).catch(() => null);
+        }
         // La plus ancienne créa en attente de la semaine, pas encore tentée par ce travail.
         const { data: rows } = await db.from("gen_creas").select("id, nom").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
         const next = (rows ?? []).find((r) => !faits.includes(r.id as string));
