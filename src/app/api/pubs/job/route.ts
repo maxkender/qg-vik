@@ -76,7 +76,15 @@ export async function POST(request: NextRequest) {
         }
         // Les sons sont prêts : les boucles d'aide peuvent commencer à monter pendant la suite.
         if (!(r as { sons_prets?: boolean }).sons_prets) await save({ sons_prets: true });
-        // 3 ter. Vidéos de démo (après Veo et les imports, qui tournent pendant ce temps) pas encore découpées en passages par l'IA (une par demande).
+        // 4. Nouvelles créas (comme « Générer » dans l'app), un lot par demande, après les sons pour garder leur musique.
+        const k = r.prepares ?? 0;
+        if (r.preparer && k < r.preparer.length) {
+          await save({ prepares: k + 1 });
+          const out = await prepare(db, { ...r.preparer[k], n: Math.min(20, r.preparer[k].n), who: job.created_by ?? "?" }).then((o) => ({ [`lot_${k}`]: o.lot }), (e) => ({ [`preparer_${k}`]: msg(e) }));
+          await save(out);
+          return NextResponse.json({ sauter: true });
+        }
+        // 5. (en dernier, c'est long) Vidéos de démo (après Veo et les imports, qui tournent pendant ce temps) pas encore découpées en passages par l'IA (une par demande).
         {
           const { aAnalyser, analyserVideo } = await import("@/lib/gen/moments");
           const [vid] = await aAnalyser(db);
@@ -87,14 +95,6 @@ export async function POST(request: NextRequest) {
             });
             return NextResponse.json({ sauter: true });
           }
-        }
-        // 4. Nouvelles créas (comme « Générer » dans l'app), un lot par demande, après les sons pour garder leur musique.
-        const k = r.prepares ?? 0;
-        if (r.preparer && k < r.preparer.length) {
-          await save({ prepares: k + 1 });
-          const out = await prepare(db, { ...r.preparer[k], n: Math.min(20, r.preparer[k].n), who: job.created_by ?? "?" }).then((o) => ({ [`lot_${k}`]: o.lot }), (e) => ({ [`preparer_${k}`]: msg(e) }));
-          await save(out);
-          return NextResponse.json({ sauter: true });
         }
         if (!(r as { prep_fini?: boolean }).prep_fini) await save({ prep_fini: true });
         }
