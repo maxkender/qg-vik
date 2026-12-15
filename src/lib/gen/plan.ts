@@ -151,7 +151,24 @@ Réponds en JSON : un tableau de ${quoi.length} chaînes.`;
 }
 
 /** Les textes longs écrits par Gemini pour chaque créa : l'« histoire » (style GenK) et le pseudo du faux tweet. */
-async function writeTexts(app: string, langue: string, n: number, histoire: boolean): Promise<{ histoire?: string; pseudo?: string }[]> {
+/** Les accroches écrites à partir du prompt du moment (une par créa, toutes différentes). */
+async function writeHooks(app: string, langue: string, n: number, consigne: string): Promise<string[]> {
+  const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
+  if (!key) throw new Error("GEMINI_API_KEY absente.");
+  const { callGemini } = await import("@/lib/assistant/gemini");
+  const prompt = `${PITCH[app] ?? app}
+Écris ${n} accroches de pub TikTok/Reels, en langue « ${langue} », toutes différentes, courtes (max 90 caractères), sans emoji, ton naturel de créateur.
+Consigne à suivre à la lettre : « ${consigne} »
+Réponds par un tableau JSON de chaînes.`;
+  const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } });
+  const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
+  try {
+    const list = JSON.parse(out?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || "[]") as unknown[];
+    return list.filter((x): x is string => typeof x === "string" && Boolean(x.trim())).map((x) => x.trim().slice(0, 160)).slice(0, n);
+  } catch { return []; }
+}
+
+async function writeTexts(app: string, langue: string, n: number, histoire: boolean, consigne?: string): Promise<{ histoire?: string; pseudo?: string }[]> {
   const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const { callGemini } = await import("@/lib/assistant/gemini");
@@ -159,7 +176,7 @@ async function writeTexts(app: string, langue: string, n: number, histoire: bool
 Écris ${n} textes de pub, en langue « ${langue} », différents les uns des autres. Pour chacun :
 ${histoire ? `- "histoire" : comme les pubs GenK, COURT, tout doit tenir sur un écran : 4 paragraphes de 1 phrase chacun (séparés par \n), 55 à 75 mots AU TOTAL, phrases simples et directes. Ton de révélation : « En 2023, une historienne de l'art a remarqué que… ». 1) le constat (on scrolle des heures sans rien retenir), 2) l'idée et l'app nommée, 3) ce qu'elle fait (une œuvre et son histoire en 2 minutes par jour), 4) « Elle s'appelle Artura, et elle est gratuite sur l'App Store. » (adapte le nom de l'app). Mets 3 à 5 groupes de mots clés entre *astérisques*. Pas d'emoji, pas de chiffre inventé.
 ` : ""}- "pseudo" : un pseudo de compte X drôle qui compare deux personnes (ex. « Génie>>>Elon M », « Vinci>>>Zuckerberg »).
-Réponds par un tableau JSON d'objets.`;
+${consigne ? `Consigne prioritaire, à suivre à la lettre : « ${consigne} »\n` : ""}Réponds par un tableau JSON d'objets.`;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } });
   const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null;
   try {
@@ -172,8 +189,9 @@ Réponds par un tableau JSON d'objets.`;
  * Prépare N créas : tire au hasard accroche × mot × tableaux × musique, sans réutiliser un mot déjà sorti
  * pour l'app et la langue, et range chaque créa « en attente » de rendu dans gen_creas.
  */
-export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string; voix?: string; son?: string; accroches?: string[]; texte?: RenderProps["texte"] }) {
+export async function prepare(db: SupabaseClient, q: { app: string; format: string; langue: string; n: number; who: string; fonds?: string; musique?: string; voix?: string; son?: string; accroches?: string[]; texte?: RenderProps["texte"]; consigne?: string }) {
   const n = Math.max(1, Math.min(50, q.n));
+  const consigne = q.consigne?.trim() || undefined;
   const [{ data: fmt }, { data: hooks }, { data: used }, { data: tableauxRaw }, { data: sons }, { data: captures }, { data: names }] = await Promise.all([
     db.from("ads_formats").select("id, recette").eq("id", q.format).single(),
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
@@ -201,6 +219,12 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const reactionsOk = (reactions ?? []).filter((r) => (r.meta as { statut?: string } | null)?.statut !== "proposee");
   if (recipe.plans.some((p) => p.fond === "reaction" && !p.optionnel) && !reactionsOk.length) throw new Error("Aucune réaction : garde des photos dans Photos › Réactions (UGC), ou ajoute des vidéos dans Assets avec l'étiquette « reaction ».");
   const perCrea = Math.max(3, ...recipe.plans.map((p) => p.oeuvres ?? 0));
+  // Un prompt donné à la génération : les accroches sont écrites pour lui.
+  if (consigne && needsHook && !q.accroches?.length) {
+    const ecrites = await writeHooks(q.app, q.langue, Math.min(n, 10), consigne);
+    if (!ecrites.length) throw new Error("Accroches pas écrites, réessaie.");
+    q = { ...q, accroches: ecrites };
+  }
   if (needsHook && !hooks?.length && !q.accroches?.length) throw new Error("Aucune accroche active pour cette app et cette langue.");
   if (fonds.length < nbTableaux) throw new Error("Pas assez de photos dans cette catégorie de fonds.");
   if (recipe.son === "musique" && !sons?.length) throw new Error(q.musique ? `Aucune musique dans la catégorie « ${q.musique} ».` : "Aucune musique dans les assets : importe-les d'abord.");
@@ -221,7 +245,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     const m = /^(.*)_v(\d+)$/.exec(r.nom as string);
     if (m) version.set(m[1], Math.max(version.get(m[1]) ?? 0, Number(m[2])));
   }
-  const textes = kinds.has("histoire") || kinds.has("pseudo") ? await writeTexts(q.app, q.langue, n, kinds.has("histoire")) : [];
+  const textes = kinds.has("histoire") || kinds.has("pseudo") ? await writeTexts(q.app, q.langue, n, kinds.has("histoire"), consigne) : [];
   const reactOrder = shuffle(reactionsOk);
   // Voix-off : un texte par créa, dit par la voix ElevenLabs choisie ; l'audio est généré au rendu.
   const voixTextes = q.voix ? await (await import("@/lib/gen/voice")).writeVoiceScripts(PITCH[q.app] ?? q.app, q.langue, n, recipe.plans.reduce((s, p) => s + (p.optionnel ? 0 : p.duree), 0), Array.from({ length: n }, (_, i) => (hookOrder.length ? (hookOrder[i % hookOrder.length].texte as string) : null))) : [];
@@ -242,7 +266,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
       id: crypto.randomUUID(), app_slug: q.app, format_id: q.format, nom: `${base}_v${v}`, langue: q.langue,
       hook_id: hook?.id ?? null, hook_texte: hook?.texte ?? null, mot: word?.lemma ?? null, mot_def: word?.definition ?? null,
       tableaux: pics, musique: son, statut: "en_attente", lot, created_by: q.who,
-      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}), ...(q.voix ? { voix: { id: q.voix, texte: voixTextes[i % voixTextes.length] } } : {}), ...(q.texte ? { texte: q.texte } : {}) },
+      props: { capture, ...(art ? { oeuvres: art } : {}), ...(textes[i] ?? {}), ...(reactOrder.length ? { reaction: reactOrder[i % reactOrder.length].id } : {}), ...(q.voix ? { voix: { id: q.voix, texte: voixTextes[i % voixTextes.length] } } : {}), ...(q.texte ? { texte: q.texte } : {}), ...(consigne ? { consigne } : {}) },
     });
   }
   const { error } = await db.from("gen_creas").insert(rows);

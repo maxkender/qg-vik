@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     // Le rendu part tout seul sur GitHub ; s'il ne peut pas partir, les créas restent en attente.
     const render = () => launchRender(db, { who }).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (body.action === "preparer" && body.app && body.format && body.langue) {
-      const out = await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds, musique: body.musique || undefined, voix: body.voix || undefined });
+      const out = await prepare(db, { app: body.app, format: body.format, langue: body.langue, n: Number(body.n) || 5, who, fonds: body.fonds, musique: body.musique || undefined, voix: body.voix || undefined, consigne: body.texte?.trim().slice(0, 800) || undefined });
       return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "commander" && body.id && body.ordre?.trim()) {

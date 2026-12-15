@@ -10,7 +10,7 @@ export type Changes = {
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
   durees?: Record<string, number>; texte?: Reglage | null;
   tableaux?: string[];
-  histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false;
+  histoire?: string; pseudo?: string; points?: string[]; /** La vidéo ou photo de réaction (UGC). */ reaction?: string; outro?: { texte?: string; sous?: string } | false;
   voix?: { id?: string; texte?: string } | null; reponse?: string;
   /** Le montage fait dans la timeline de l'éditeur. */ montage?: PlanMontage[] | null;
 };
@@ -122,6 +122,7 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
   // Textes de la créa, modifiés à la main.
   if (typeof ch.histoire === "string" && ch.histoire.trim()) next.histoire = ch.histoire.trim().slice(0, 1600);
   if (typeof ch.pseudo === "string" && ch.pseudo.trim()) next.pseudo = ch.pseudo.trim().slice(0, 40);
+  if (typeof ch.reaction === "string" && /^[\w-]{8,64}$/.test(ch.reaction)) next.reaction = ch.reaction;
   if (Array.isArray(ch.points)) { const pts = ch.points.map((x) => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 3); if (pts.length) next.points = pts; else delete next.points; }
   if (ch.demo && ["plein", "main", "coupes", "zoom", "filmee", "ecran"].includes(ch.demo)) next.demo = ch.demo;
   // Montage de la timeline : nettoyé (bornes, types), 40 plans au plus ; null = retour au montage de la recette.

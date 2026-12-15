@@ -13,7 +13,7 @@ import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
 import { useFormats } from "@/components/pubs/library";
 import { useSigned } from "@/components/pubs/signed";
-import { adsAssetsStore, adsImageCatsStore, adsVeilleStore, genCreasStore, genHooksStore } from "@/lib/data";
+import { adsAssetsStore, adsFormatsStore, adsImageCatsStore, adsVeilleStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
 import { uploadGros } from "@/lib/supabase/upload-gros";
@@ -138,7 +138,13 @@ function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; lan
   const fmt = format || formats[0]?.id || "";
   const sonCats = [...new Set(assets.filter((a) => a.type === "son").flatMap((a) => a.tags).filter((t) => !["musique", "musopen", "favori", "rejete"].includes(t)))].sort();
   const lab = "flex flex-col gap-1 text-[11px] font-medium text-muted-foreground";
+  const f = formats.find((x) => x.id === fmt);
+  const defaut = ((f?.recette ?? {}) as { consigne?: string }).consigne ?? "";
+  const [prompts, setPrompts] = useState<Record<string, string>>({});
+  const prompt = prompts[fmt] ?? defaut;
+  const enregistrer = () => { if (f) { void adsFormatsStore.update(f.id, { recette: { ...(f.recette as object), consigne: prompt.trim() } } as Partial<AdsFormat>); toast.success(`Prompt enregistré pour « ${f.nom} »`); } };
   return (
+    <div className="flex flex-col gap-3">
     <div className="flex flex-wrap items-end gap-3">
       <label className={lab}>Format
         <select value={fmt} onChange={(e) => { setFormat(e.target.value); if (e.target.value === "montage-nb") setFonds("genies-nb"); }} className={cn(field, "h-9 text-foreground")}>
@@ -166,7 +172,15 @@ function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; lan
       <div className={lab}>Combien
         <div className="flex h-9 items-center gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
       </div>
-      <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix }, "{n} créas en préparation")} className={cn(btnMain, "ml-auto h-9")}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : `Générer ${n} vidéos`}</button>
+      <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix, texte: prompt.trim() || undefined }, "{n} créas en préparation")} className={cn(btnMain, "ml-auto h-9")}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? (prompt.trim() ? "L'IA écrit…" : "Tirage…") : `Générer ${n} vidéos`}</button>
+    </div>
+      <label className={lab}>
+        <span className="flex items-center gap-2">Prompt <span className="font-normal text-faint">accroches et textes écrits pour ce prompt · vide = accroches de la liste</span>
+          {f && prompt.trim() !== defaut.trim() && <button type="button" onClick={enregistrer} className="ml-auto text-[11px] text-now hover:underline">Enregistrer comme prompt de « {f.nom} »</button>}
+          {f && prompt.trim() === defaut.trim() && defaut && <span className="ml-auto text-[11px] font-normal text-faint">prompt du format</span>}
+        </span>
+        <textarea value={prompt} onChange={(e) => setPrompts((p) => ({ ...p, [fmt]: e.target.value }))} rows={2} placeholder="ex. réaction choquée d'une fille qui découvre l'histoire d'un tableau, accroche en « POV : »" className={cn(field, "min-h-14 resize-y py-2 text-[13px] text-foreground field-sizing-content")} />
+      </label>
     </div>
   );
 }
@@ -354,6 +368,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
               <p className="truncate font-mono text-[11px] font-semibold" title={c.nom}>{c.nom}</p>
               {(c.props as { traduction?: { nom: string } }).traduction && <p className="truncate text-[10.5px] text-muted-foreground">Traduction de {(c.props as { traduction: { nom: string } }).traduction.nom}</p>}
               {(c.props as { iteration?: { nom: string; variable: string } }).iteration && <p className="truncate text-[10.5px] text-muted-foreground">Variante de {(c.props as { iteration: { nom: string } }).iteration.nom} · {(c.props as { iteration: { variable: string } }).iteration.variable}</p>}
+              {(c.props as { consigne?: string }).consigne && <p className="line-clamp-1 text-[10.5px] text-muted-foreground" title={(c.props as { consigne: string }).consigne}>Prompt : {(c.props as { consigne: string }).consigne}</p>}
               {c.hook_texte && <p className="line-clamp-2 text-[12px]">{c.hook_texte}</p>}
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
               {c.erreur && <p className="text-[11.5px] text-bad">{c.erreur}</p>}
@@ -396,6 +411,11 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const props = crea.props as { oeuvres?: Art[]; durees?: Record<string, number>; texte?: Reglage; voix?: { id: string; texte: string }; histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false };
   const [histoire, setHistoire] = useState(props.histoire ?? "");
   const [pseudo, setPseudo] = useState(props.pseudo ?? "");
+  const reaction0 = (crea.props as { reaction?: string }).reaction;
+  const [reaction, setReaction] = useState(reaction0);
+  const tagReaction = ((format?.recette as { plans?: { fond?: string; tag?: string }[] } | undefined)?.plans ?? []).find((p) => p.fond === "reaction");
+  const reactions = (tagReaction ? assets.filter((a) => (a.type === "video" || a.type === "image") && a.tags.includes(tagReaction.tag ?? "reaction") && (!a.app_slug || a.app_slug === crea.app_slug) && (a.meta as { statut?: string } | null)?.statut !== "proposee") : []).sort((x, y) => Number(y.id === reaction0) - Number(x.id === reaction0));
+  const reactThumbs = useSigned(reactions.slice(0, 40).map((a) => a.fichier));
   const [points, setPoints] = useState<string[]>(props.points ?? ["", "", ""]);
   const [outroOn, setOutroOn] = useState(props.outro !== false);
   const [outroTexte, setOutroTexte] = useState(props.outro ? props.outro.texte ?? "" : "");
@@ -470,6 +490,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     if (Object.keys(d).length) changes.durees = d;
     if (histoire.trim() && histoire.trim() !== (props.histoire ?? "")) changes.histoire = histoire.trim();
     if (pseudo.trim() && pseudo.trim() !== (props.pseudo ?? "")) changes.pseudo = pseudo.trim();
+    if (reaction && reaction !== reaction0) changes.reaction = reaction;
     if (points.join("|") !== (props.points ?? ["", "", ""]).join("|")) changes.points = points;
     if (!outroOn && props.outro !== false) changes.outro = false;
     else if (outroOn && (props.outro === false || outroTexte !== (props.outro ? props.outro.texte ?? "" : "") || outroSous !== (props.outro ? props.outro.sous ?? "" : ""))) changes.outro = { texte: outroTexte, sous: outroSous };
@@ -543,6 +564,15 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
         </div>
       )}
       {props.histoire !== undefined && <label className="flex flex-col gap-1"><span className={label}>Histoire</span><textarea value={histoire} onChange={(e) => setHistoire(e.target.value)} rows={6} className={cn(field, "h-auto py-1 text-[12px]")} /><span className="text-[10.5px] text-muted-foreground">Un paragraphe par ligne · *mots* en orange</span></label>}
+      {reactions.length > 0 && (
+        <div className="flex flex-col gap-1"><span className={label}>Réaction · {reactions.length}</span>
+          <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">{reactions.slice(0, 40).map((a) => { const u = reactThumbs[a.fichier]; return (
+            <button key={a.id} type="button" onClick={() => setReaction(a.id)} title={a.nom} className={cn("relative h-16 w-9 shrink-0 overflow-hidden rounded border-2 bg-muted", reaction === a.id ? "border-now" : "border-transparent opacity-80 hover:opacity-100")}>
+              {u ? (a.type === "video" ? <video src={u} muted playsInline preload="metadata" className="size-full object-cover" /> : <img src={u} alt="" className="size-full object-cover" />) : <span className="block size-full bg-muted" />}
+            </button>
+          ); })}</div>
+        </div>
+      )}
       {props.pseudo !== undefined && <label className="flex flex-col gap-1"><span className={label}>Pseudo</span><input value={pseudo} onChange={(e) => setPseudo(e.target.value)} className={cn(field, "h-7 text-[12px]")} /></label>}
       {plans.some((p) => p.style === "demo") && (
         <div className="flex flex-col gap-1"><span className={label}>Démo</span>
