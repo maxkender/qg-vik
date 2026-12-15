@@ -282,12 +282,14 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     if (recFil) clipFil = (await db.storage.from("creas").createSignedUrl(recFil.fichier as string, 6 * 3600)).data?.signedUrl ?? null;
     for (const r of mine) for (const m of (r.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `rec:${r.id}`, fil: (r.tags as string[]).includes("fil") });
   }
-  // Démos filmées à la main (déposées dans le Générateur) : une créa sur deux en prend un passage.
+  // Démos filmées à la main (déposées dans le Générateur) : utilisées dès qu'il y en a dans la langue.
   let filmee: { url: string; secondes: number | null } | null = null;
   if (recipe.plans.some((p) => p.style === "demo")) {
     // Seulement les démos filmées dans la langue de la créa (l'IA lit la langue de l'app à l'écran).
     const { data: fvAll } = await db.from("ads_assets").select("id, fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
     const fv = (fvAll ?? []).filter((v) => (v.meta as { langue?: string } | null)?.langue?.slice(0, 2) === c.langue.slice(0, 2));
+    // Démo filmée IRL dispo : c'est elle qu'on montre, toujours (plus vraie qu'un enregistrement d'écran).
+    if (fv.length) candidats.splice(0, candidats.length);
     for (const v of fv) for (const m of (v.meta as { moments?: Moment[] } | null)?.moments ?? []) candidats.push({ ...m, src: `filmee:${v.id}` });
     const cm = (c.props as { moment?: { src: string } } | null)?.moment;
     if (fv.length) {
@@ -310,7 +312,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   if (moment?.src.startsWith("filmee:") && !filmee) moment = null;
   if (moment?.src.startsWith("rec:") && !candidats.some((k) => k.src === moment!.src)) moment = null;
   if (moment && !moment.src.startsWith("filmee:")) { if (moment.fil) clip = clipFil; clipFil = null; }
-  const auto = moment ? (moment.src.startsWith("filmee:") ? "filmee" : moment.immersif ? "plein" : (["plein", "main"] as const)[Math.floor(seed(c.id) * 2)]) : filmee && seed(c.id, 5) < 0.5 ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
+  const auto = moment ? (moment.src.startsWith("filmee:") ? "filmee" : moment.immersif ? "plein" : (["plein", "main"] as const)[Math.floor(seed(c.id) * 2)]) : filmee ? "filmee" : (["plein", "main", "coupes", "zoom"] as const)[Math.floor(seed(c.id) * 4)];
   const variante = cpd.demo && DEMOS.includes(cpd.demo) && (cpd.demo !== "filmee" || filmee) ? cpd.demo : auto;
   const durees = (c.props as { durees?: Record<string, number> })?.durees ?? {};
   let t = 0;
