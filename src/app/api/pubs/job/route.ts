@@ -21,18 +21,6 @@ export async function POST(request: NextRequest) {
         const r = (job.resultat ?? {}) as Prep;
         const save = async (extra: Record<string, unknown>) => { job.resultat = { ...job.resultat, ...extra } as typeof job.resultat; await touch({ resultat: job.resultat }); };
         const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
-        // 0. Vidéos de démo pas encore découpées en passages par l'IA (une par demande).
-        {
-          const { aAnalyser, analyserVideo } = await import("@/lib/gen/moments");
-          const [vid] = await aAnalyser(db);
-          if (vid) {
-            await analyserVideo(db, vid).catch(async (e) => {
-              const { data: a } = await db.from("ads_assets").select("meta").eq("id", vid).single();
-              await db.from("ads_assets").update({ meta: { ...((a?.meta as object) ?? {}), moments_erreur: msg(e) } }).eq("id", vid);
-            });
-            return NextResponse.json({ sauter: true });
-          }
-        }
         // 0 bis. Sons repris des concurrents : l'IA reconnaît le morceau, puis on va chercher l'original libre de droits.
         {
           const { sonAIdentifier, identifierSon, remplacerParOriginal } = await import("@/lib/gen/morceau");
@@ -78,6 +66,18 @@ export async function POST(request: NextRequest) {
           const out = await (await import("@/lib/gen/son-lien")).sonsTendance(db, { app: (r as { tendance?: string }).tendance, who: job.created_by ?? "?" }).then((o) => ({ tendance_bilan: o }), (e) => ({ tendance_erreur: msg(e) }));
           await save(out);
           return NextResponse.json({ sauter: true });
+        }
+        // 3 ter. Vidéos de démo (après Veo et les imports, qui tournent pendant ce temps) pas encore découpées en passages par l'IA (une par demande).
+        {
+          const { aAnalyser, analyserVideo } = await import("@/lib/gen/moments");
+          const [vid] = await aAnalyser(db);
+          if (vid) {
+            await analyserVideo(db, vid).catch(async (e) => {
+              const { data: a } = await db.from("ads_assets").select("meta").eq("id", vid).single();
+              await db.from("ads_assets").update({ meta: { ...((a?.meta as object) ?? {}), moments_erreur: msg(e) } }).eq("id", vid);
+            });
+            return NextResponse.json({ sauter: true });
+          }
         }
         // 4. Nouvelles créas (comme « Générer » dans l'app), un lot par demande, après les sons pour garder leur musique.
         const k = r.prepares ?? 0;
