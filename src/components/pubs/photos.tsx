@@ -109,8 +109,9 @@ export function Photos() {
     <>
       <div className="flex flex-wrap items-center gap-1">
         {cats.map((c) => (
-          <button key={c.id} type="button" className={chip(cat?.id === c.id)} onClick={() => { setSel(c.id); setVue("gardees"); }}>
+          <button key={c.id} type="button" className={chip(cat?.id === c.id)} onClick={() => { setSel(c.id); setVue(photos.some((p) => p.tags.includes(c.id) && meta(p).statut === "proposee") ? "proposees" : "gardees"); }}>
             {c.nom} <span className="font-mono opacity-70">{photos.filter((p) => p.tags.includes(c.id) && meta(p).statut !== "proposee").length}</span>
+            {(() => { const n = photos.filter((p) => p.tags.includes(c.id) && meta(p).statut === "proposee").length; return n ? <span className="ml-1 rounded bg-orange-500 px-1 font-mono text-[10.5px] text-white">{n} à valider</span> : null; })()}
           </button>
         ))}
         {nouvelle === null ? (
