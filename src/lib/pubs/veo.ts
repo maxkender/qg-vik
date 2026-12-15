@@ -48,10 +48,12 @@ function quelleCle() {
 
 /** Le cadrage ajouté au prompt : selfie filmé à la main pour les réactions, plan d'ambiance au téléphone sinon. */
 function cadrage(categorie: string) {
+  // Réalisme : une vraie personne ordinaire filmée au téléphone, pas un mannequin dans un plan de cinéma.
+  const brut = "Ordinary everyday person, not a model: average looks, natural imperfect skin with visible pores, slight blemishes and under-eye shadows, messy everyday hair, casual worn clothes. Amateur unedited phone footage: iPhone front camera quality, slightly soft focus, mild digital noise, auto-exposure and white balance shifting a little, no color grading, no cinematic lighting, no shallow depth of field, no bokeh, no glossy CGI look, no beauty filter. Mundane real-life setting with clutter. No text, no subtitles, no logo, no watermark.";
   if (/reaction|ugc|selfie/.test(categorie)) {
-    return "Vertical 9:16 front-camera selfie video, smartphone held at arm's length slightly below the face, low angle looking up, like a real iPhone selfie video. Natural handheld shake and small wobbles of the phone as the person reacts. Realistic skin, natural lighting, no talking, no text, no subtitles, no logo, no watermark, no distortion.";
+    return `Vertical 9:16 selfie video filmed by the person themself on their phone's front camera, held at arm's length slightly below the face, unstable handheld framing with small shakes, face not perfectly centered. Subtle, natural, slightly awkward real reaction, no talking. ${brut}`;
   }
-  return "Vertical 9:16 b-roll shot filmed on a smartphone, handheld, natural light, realistic and authentic like a TikTok or Instagram video, subtle camera movement, no text, no subtitles, no logo, no watermark, no distortion.";
+  return `Vertical 9:16 casual video filmed on a phone by a friend or the person themself, handheld, imperfect framing, like a random TikTok story, not an ad. ${brut}`;
 }
 
 export type VideoOp = { name: string; categorie: string; prompt: string; app_slug: string | null };

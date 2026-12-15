@@ -28,8 +28,10 @@ export function InstaText({ texte, size, variante = "boite", style }: { texte: s
   if (variante === "contour") {
     return <span style={{ ...base, fontWeight: 700, color: "#fff", WebkitTextStroke: `${size * 0.05}px #000`, paintOrder: "stroke fill", textShadow: `0 ${size * 0.04}px ${size * 0.12}px rgba(0,0,0,0.5)` }}>{t}</span>;
   }
-  // Texte TikTok classique : blanc, contour noir fin et ombre marquée, lisible sur n'importe quel fond.
-  return <span style={{ ...base, fontWeight: 600, color: "#fff", WebkitTextStroke: `${size * 0.03}px #000`, paintOrder: "stroke fill", textShadow: `0 0 ${size * 0.08}px rgba(0,0,0,0.9), 0 ${size * 0.03}px ${size * 0.14}px rgba(0,0,0,0.8)` }}>{t}</span>;
+  // Texte TikTok classique : blanc, gras, vrai contour noir épais (8 ombres autour de chaque lettre) et halo sombre.
+  const w = Math.max(2, size * 0.055);
+  const contour = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]].map(([x, y]) => `${x * w}px ${y * w}px 0 #000`).join(", ");
+  return <span style={{ ...base, fontWeight: 800, color: "#fff", textShadow: `${contour}, 0 0 ${size * 0.25}px rgba(0,0,0,0.75)` }}>{t}</span>;
 }
 
 /** Réglages du plan en cours, posés par l'éditeur de montage : hauteur du texte (0 à 1) et vitesse des vidéos. */

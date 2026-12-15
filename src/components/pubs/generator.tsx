@@ -6,7 +6,7 @@ import type { PlanMontage, Reglage as RecipeReglage } from "@/lib/gen/recipe";
 import type { Brouillon, Donnees } from "./apercu";
 import { Timeline, montageDeBase } from "./timeline";
 
-import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Loader2, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -175,6 +175,12 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
           <article key={c.id} className="flex flex-col overflow-hidden rounded-xl border border-line bg-card">
             <div className="relative">
               {src ? <video src={src} poster={c.apercu ? urls[c.apercu] : undefined} controls loop playsInline preload="metadata" className="aspect-[9/16] w-full bg-black object-contain" /> : <div className={cn("aspect-[9/16] w-full bg-muted", c.statut === "en_attente" && "animate-pulse")} />}
+              {c.statut === "en_attente" && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-white backdrop-blur-[2px]" role="status">
+                  <Loader2 className="size-7 animate-spin" aria-hidden />
+                  <span className="text-[12px] font-semibold">Rendu en cours…</span>
+                </div>
+              )}
               <span className={cn("absolute top-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", STATUT[c.statut][1])}>{STATUT[c.statut][0]}</span>
             </div>
             <div className="flex flex-col gap-1 p-2.5">
@@ -315,7 +321,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const label = "text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onClick={onClose}>
-    <div className="grid max-h-full w-full max-w-[1020px] grid-cols-1 gap-3 overflow-hidden rounded-xl border border-line bg-background p-3 shadow-xl sm:grid-cols-[minmax(0,330px)_1fr]" onClick={(e) => e.stopPropagation()}>
+    <div className="grid h-full max-h-full w-full max-w-[1020px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-xl sm:grid-rows-[minmax(0,1fr)] border border-line bg-background p-3 shadow-xl sm:grid-cols-[minmax(0,330px)_1fr]" onClick={(e) => e.stopPropagation()}>
     <div className="mx-auto w-full max-w-[330px]"><Apercu id={crea.id} brouillon={brouillon} onDonnees={charge} cible={cible} /><p className="mt-1 text-center text-[10.5px] text-muted-foreground">Aperçu en direct · la musique change au rendu</p></div>
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto pr-1">
       {donnees && montage && <Timeline base={donnees.base} sources={donnees.sources} montage={montage} onChange={changeMontage} sel={Math.min(planSel, montage.length - 1)} onSel={setPlanSel} />}
@@ -393,7 +399,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
           ); })}</div>
         </div>
       )}
-      <div className="flex gap-1">
+      <div className="sticky bottom-0 -mb-px flex gap-1 border-t border-line bg-background pt-2 pb-0.5">
         <button type="button" disabled={busy} onClick={() => void save()} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}>{busy ? "Envoi…" : "Re-rendre"}</button>
         <button type="button" onClick={onClose} className={cn(btn, "h-7 px-2 text-[12px]")}>Annuler</button>
       </div>
