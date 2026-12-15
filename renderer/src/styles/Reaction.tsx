@@ -17,7 +17,7 @@ export function Reaction({ fond, debut = 0, frames, texte, bulle, position, regl
         {fond.type === "video" && <OffthreadVideo src={fond.url} startFrom={Math.round(debut * FPS)} playbackRate={vitesse} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
         {fond.type === "image" && <Img src={fond.url} style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
       </AbsoluteFill>
-      {texte && <SafeText k={k} position={position ?? "haut"} opacity={appear}><InstaText texte={texte} size={textSize(texte, k, reglage?.taille)} variante={reglage?.style ?? (bulle ? "boite_blanche" : "classique")} /></SafeText>}
+      {texte && <SafeText k={k} position={position ?? "haut"} opacity={appear}><InstaText texte={texte} size={textSize(texte, k, reglage?.taille)} variante={reglage?.style ?? "boite_blanche"} /></SafeText>}
     </AbsoluteFill>
   );
 }
