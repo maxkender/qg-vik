@@ -69,9 +69,32 @@ async function chercherCommons(q: string): Promise<Hit[]> {
   return out;
 }
 
+const norme = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2);
+
+/** Le même son sur TikTok (jusqu'à 60 s, souvent la piste entière du son tendance), trouvé par son titre. */
+async function chercherTikTok(m: Morceau): Promise<{ url: string; id: string; nom: string } | null> {
+  const { actor } = await import("@/lib/gen/son-lien");
+  const mots = norme(m.titre);
+  if (!mots.length) return null;
+  const items = await actor("clockworks~tiktok-scraper", { searchQueries: [`${m.titre} ${m.compositeur}`.trim()], resultsPerPage: 20, shouldDownloadVideos: false, shouldDownloadCovers: false, shouldDownloadSubtitles: false });
+  const par = new Map<string, { url: string; id: string; nom: string; n: number }>();
+  for (const it of items) {
+    const mm = (it.musicMeta ?? {}) as Record<string, unknown>;
+    const id = String(mm.musicId ?? ""), url = typeof mm.playUrl === "string" && mm.playUrl.startsWith("https://") ? mm.playUrl : "";
+    const nom = [mm.musicName, mm.musicAuthor].filter((x) => typeof x === "string" && x).join(" · ");
+    if (!id || !url) continue;
+    // Le nom du son doit reprendre au moins la moitié des mots du titre (sinon c'est un « son original » sans rapport).
+    const n = norme(nom);
+    if (mots.filter((w) => n.includes(w)).length < Math.ceil(mots.length / 2)) continue;
+    const s = par.get(id) ?? { url, id, nom: nom.slice(0, 160), n: 0 };
+    s.n++; par.set(id, s);
+  }
+  return [...par.values()].sort((a, b) => b.n - a.n)[0] ?? null;
+}
+
 /**
- * Pour un extrait reconnu du domaine public : importe l'enregistrement entier, avec les mêmes tags que l'extrait
- * (les créas qui piochent « proust » le prennent), et range l'extrait (tag « extrait-remplace », rien n'est supprimé).
+ * Pour un extrait reconnu : importe le morceau entier (Wikimedia Commons s'il est du domaine public, sinon le même
+ * son sur TikTok), avec les mêmes tags que l'extrait, et range l'extrait (tag « extrait-remplace », rien n'est supprimé).
  */
 export async function remplacerParOriginal(db: SupabaseClient, id: string, who: string): Promise<{ ok: boolean; raison?: string; original?: string }> {
   const { data: a } = await db.from("ads_assets").select("id, nom, tags, meta").eq("id", id).single();
@@ -80,33 +103,44 @@ export async function remplacerParOriginal(db: SupabaseClient, id: string, who: 
   if (meta.original_id) return { ok: true, original: meta.original_id };
   const m = meta.morceau;
   if (!m?.reconnu || m.confiance < 0.5) return { ok: false, raison: "Morceau pas reconnu." };
-  if (!m.domaine_public) return { ok: false, raison: `${m.titre} (${m.compositeur}) n'est pas libre de droits : à remplacer par un morceau de la Meta Sound Collection.` };
-  for (const q of [...m.recherches, `${m.titre} ${m.compositeur}`]) {
-    for (const hit of await chercherCommons(q)) {
-      const source = `commons:${hit.titre}`;
-      const { data: known } = await db.from("ads_assets").select("id").eq("source", source).maybeSingle();
-      let originalId = known?.id as string | undefined;
-      if (!originalId) {
-        const res = await fetch(hit.url, { headers: UA, cache: "no-store" }).catch(() => null);
-        if (!res?.ok) continue;
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 25_000_000 || buf.length < 50_000) continue;
-        const ext = hit.mp3 ? "mp3" : "ogg";
-        originalId = crypto.randomUUID();
-        const path = `assets/commun/sons/${originalId}.${ext}`;
-        const { error } = await db.storage.from("creas").upload(path, buf, { contentType: ext === "mp3" ? "audio/mpeg" : "audio/ogg" });
-        if (error) continue;
-        const tags = [...new Set([...((a.tags as string[]) ?? []).filter((t) => t !== "concurrent" && t !== "extrait-remplace"), "original"])];
-        const { error: e2 } = await db.from("ads_assets").insert({ id: originalId, app_slug: null, type: "son", nom: `${m.titre} · ${m.compositeur}`.slice(0, 160), fichier: path, taille: buf.length, tags, formats: [], source, licence: hit.licence, meta: { lien: hit.lien, artiste: hit.artiste, hebergeur: "Wikimedia Commons", extrait_id: id, morceau: m }, created_by: who });
-        if (e2) continue;
+  const tags = [...new Set([...((a.tags as string[]) ?? []).filter((t) => t !== "concurrent" && t !== "extrait-remplace"), "original"])];
+
+  const installer = async (source: string, url: string, ext: "mp3" | "ogg", headers: Record<string, string>, extra: { nom: string; licence: string; meta: Record<string, unknown> }) => {
+    const { data: known } = await db.from("ads_assets").select("id").eq("source", source).maybeSingle();
+    let originalId = known?.id as string | undefined;
+    if (!originalId) {
+      const res = await fetch(url, { headers, cache: "no-store" }).catch(() => null);
+      if (!res?.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      // Moins de ~300 Ko, c'est encore un extrait de quelques secondes.
+      if (buf.length > 25_000_000 || buf.length < 300_000) return null;
+      originalId = crypto.randomUUID();
+      const path = `assets/commun/sons/${originalId}.${ext}`;
+      const { error } = await db.storage.from("creas").upload(path, buf, { contentType: ext === "mp3" ? "audio/mpeg" : "audio/ogg" });
+      if (error) return null;
+      const { error: e2 } = await db.from("ads_assets").insert({ id: originalId, app_slug: null, type: "son", nom: extra.nom, fichier: path, taille: buf.length, tags, formats: [], source, licence: extra.licence, meta: { ...extra.meta, extrait_id: id, morceau: m }, created_by: who });
+      if (e2) return null;
+    }
+    await db.from("ads_assets").update({ tags: [...new Set([...((a.tags as string[]) ?? []), "extrait-remplace"])], meta: { ...meta, original_id: originalId } }).eq("id", id);
+    // Les créas pas encore montées qui avaient l'extrait prennent l'original.
+    await db.from("gen_creas").update({ musique: originalId }).eq("musique", id).in("statut", ["en_attente", "erreur"]);
+    return originalId;
+  };
+
+  if (m.domaine_public) {
+    for (const q of [...m.recherches, `${m.titre} ${m.compositeur}`]) {
+      for (const hit of await chercherCommons(q)) {
+        const o = await installer(`commons:${hit.titre}`, hit.url, hit.mp3 ? "mp3" : "ogg", UA, { nom: `${m.titre} · ${m.compositeur}`.slice(0, 160), licence: hit.licence, meta: { lien: hit.lien, artiste: hit.artiste, hebergeur: "Wikimedia Commons" } });
+        if (o) return { ok: true, original: o };
       }
-      await db.from("ads_assets").update({ tags: [...new Set([...((a.tags as string[]) ?? []), "extrait-remplace"])], meta: { ...meta, original_id: originalId } }).eq("id", id);
-      // Les créas pas encore montées qui avaient l'extrait prennent l'original.
-      await db.from("gen_creas").update({ musique: originalId }).eq("musique", id).in("statut", ["en_attente", "erreur"]);
-      return { ok: true, original: originalId };
     }
   }
-  return { ok: false, raison: `${m.titre} (${m.compositeur}) : aucun enregistrement libre trouvé sur Wikimedia Commons.` };
+  const tt = await chercherTikTok(m).catch(() => null);
+  if (tt) {
+    const o = await installer(`tiktok:music:${tt.id}`, tt.url, "mp3", {}, { nom: tt.nom || `${m.titre} · ${m.compositeur}`.slice(0, 160), licence: "À vérifier (son TikTok)", meta: { plateforme: "tiktok", hebergeur: "TikTok" } });
+    if (o) return { ok: true, original: o };
+  }
+  return { ok: false, raison: `${m.titre} (${m.compositeur}) : morceau entier introuvable (ni Wikimedia Commons, ni TikTok). Ajoute-le avec « Son TikTok / Insta ».` };
 }
 
 /** Le prochain son sans écoute (extraits de concurrents d'abord). */

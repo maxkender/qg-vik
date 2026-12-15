@@ -9,7 +9,7 @@ type Obj = Record<string, unknown>;
 const o = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
 const url = (...v: unknown[]) => (v.find((x) => typeof x === "string" && x.startsWith("https://")) as string | undefined) ?? null;
 
-async function actor(id: string, input: Obj) {
+export async function actor(id: string, input: Obj) {
   const tok = (process.env.APIFY_TOKEN ?? "").trim();
   if (!tok) throw new Error("Apify non branché (APIFY_TOKEN).");
   const res = await fetch(`https://api.apify.com/v2/acts/${id}/run-sync-get-dataset-items?timeout=180`, {
