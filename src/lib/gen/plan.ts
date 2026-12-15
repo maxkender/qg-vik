@@ -244,7 +244,8 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const { data: fmt } = await db.from("ads_formats").select("recette").eq("id", c.format_id).single();
   const recipe = fmt?.recette as Recipe;
   const capture = (c.props as { capture?: string | null })?.capture ?? null;
-  const oeuvres = (c.props as { oeuvres?: ArtPick[] })?.oeuvres ?? [];
+  // Copie, et chemin de stockage retrouvé si un lien signé (périmé) a été enregistré à sa place.
+  const oeuvres = ((c.props as { oeuvres?: ArtPick[] })?.oeuvres ?? []).map((o) => ({ ...o, image: /\/object\/sign\/creas\//.test(o.image) ? decodeURIComponent(o.image.split("/object/sign/creas/")[1].split("?")[0]) : o.image }));
   const needsApp = recipe.plans.some((p) => p.style === "homescreen" || p.style === "tweet");
   const cp = (c.props ?? {}) as { histoire?: string; pseudo?: string; reaction?: string; voix?: { id: string; texte: string }; points?: string[]; outro?: { texte?: string; sous?: string } | false };
   const lg = c.langue.slice(0, 2);
