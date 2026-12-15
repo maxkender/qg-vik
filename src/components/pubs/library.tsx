@@ -90,7 +90,7 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     if (tri === "portee") return (b.portee ?? 0) - (a.portee ?? 0);
     return (b.jours ?? 0) - (a.jours ?? 0);
   });
-  const urls = useSigned(list.slice(0, 120).map((a) => a.fichier));
+  const urls = useSigned(list.slice(0, 400).map((a) => a.fichier));
   const count = (f: string) => base.filter((a) => (f === "?" ? !a.format_id : a.format_id === f)).length;
   const langs = [...new Set(saved.map((a) => a.langue).filter((l): l is string => Boolean(l)))];
   const set = (s: AdsVeille, patch: Partial<AdsVeille>) => void adsVeilleStore.update(s.id, { ...patch, updated_at: new Date().toISOString() });
@@ -188,7 +188,7 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
 
       {!list.length && <p className="text-[13px] text-muted-foreground">{saved.length ? "Aucune pub avec ces filtres." : "Ajoute un concurrent : ses pubs arrivent ici."}</p>}
       <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-        {list.slice(0, 120).map((s) => {
+        {list.slice(0, 400).map((s) => {
           const file = s.fichier ? urls[s.fichier] : undefined;
           const own = s.source === "manuel" && s.media === "video";
           const video = s.video_url ?? (own ? file : undefined);
@@ -270,6 +270,17 @@ function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; 
       </div>
     </div>
   );
+}
+
+/** Les pages concurrentes suivies pour l'app : ajoutées à la main ou trouvées dans les fiches concurrents. */
+function useConcurrents(slug: string) {
+  const mine = useRows(adsConcurrentsStore).filter((c) => c.app_slug === slug);
+  const fromComp = useRows(competitorsStore)
+    .filter((c) => c.app_slug === slug)
+    .map((c) => (c as unknown as { ads?: AdsInfo | null; name: string }))
+    .filter((c) => c.ads?.page)
+    .map((c) => ({ id: `c-${c.ads!.page!.id}`, page_id: c.ads!.page!.id, nom: c.name.split(/\s[-–:|]\s|:\s/)[0], logo: null as string | null, manuel: false }));
+  return [...mine.map((c) => ({ id: c.id, page_id: c.page_id, nom: c.nom, logo: c.logo, manuel: true })), ...fromComp].filter((c, i, all) => all.findIndex((x) => x.page_id === c.page_id) === i);
 }
 
 function Concurrents({ slug, active, onPick }: { slug: string; active: string; onPick: (page_id: string) => void }) {
@@ -396,9 +407,35 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   const [longues, setLongues] = useState(false);
   const [langue, setLangue] = useState("");
   const savedIds = new Set(saved.map((s) => s.id));
+  const concurrents = useConcurrents(slug);
+  const [tous, setTous] = useState(false);
+  const [nb, setNb] = useState(120);
+
+  /** Toutes les pubs de tous les concurrents suivis, d'un coup (Meta d'abord, puis les visuels par Apify). */
+  async function runAll() {
+    if (!concurrents.length) return void toast.error("Aucun concurrent suivi pour cette app.");
+    setFormat(""); setLangue(""); setPage(""); setScope(null); setTous(true); setNb(120);
+    setBusy(true); setAds([]); setVis(null);
+    const groupes = await Promise.all(concurrents.map((c) => post({ action: "biblio", terms: "", page_id: c.page_id, pays, actives }) as Promise<{ ads?: LibAd[] }>));
+    const all = groupes.flatMap((g) => g.ads ?? []);
+    setAds(all);
+    setBusy(false);
+    setVisBusy(true);
+    const vs = await Promise.all(concurrents.map((c) => post({ action: "visuels", terms: "", page_id: c.page_id, pays, actives }) as Promise<{ pret?: boolean; visuels?: Record<string, Vis>; ads?: LibAd[] }>));
+    setVisBusy(false);
+    if (!vs.some((v) => v.pret)) return;
+    setVis(Object.assign({}, ...vs.map((v) => v.visuels ?? {})));
+    setAds((cur) => {
+      const list = [...(cur ?? [])];
+      const known = new Set(list.flatMap((a) => a.ids));
+      for (const a of vs.flatMap((v) => v.ads ?? [])) { if (known.has(a.id) || (actives && !a.active)) continue; known.add(a.id); list.push(a); }
+      return list;
+    });
+  }
 
   async function run(extra: { page_id?: string; name?: string } = {}) {
     if (!extra.page_id && !q.trim()) return;
+    setTous(false); setNb(120);
     setFormat("");
     setLangue("");
     setBusy(true);
@@ -453,12 +490,12 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     const list = (ads ?? []).filter((a) => (!page || a.page_id === page) && (!format || fmt(a) === format) && (!longues || a.jours >= 30) && (!langue || langOf(a) === langue));
     const k: Record<Tri, (a: LibAd) => number> = { jours: (a) => a.jours, recent: (a) => new Date(a.debut).getTime(), variantes: (a) => a.variantes, portee: (a) => a.portee ?? 0 };
     // Les pubs de l'annonceur cherché passent devant.
-    const hit = (a: LibAd) => (q.trim() && norm(a.page_name).includes(norm(q)) ? 1 : 0);
+    const hit = (a: LibAd) => (!tous && q.trim() && norm(a.page_name).includes(norm(q)) ? 1 : 0);
     const seen = (a: LibAd) => (vis && a.ids.some((id) => vis[id]) ? 1 : 0);
     return [...list].sort((a, b) => hit(b) - hit(a) || seen(b) - seen(a) || k[tri](b) - k[tri](a));
-  }, [ads, page, tri, q, vis, format, longues, langue]);
+  }, [ads, page, tri, q, vis, format, longues, langue, tous]);
 
-  const visible = shown.slice(0, 120);
+  const visible = shown.slice(0, nb);
 
   const visOf = (a: LibAd) => (vis ? a.ids.map((id) => vis[id]).find(Boolean) ?? null : null);
 
@@ -483,7 +520,8 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           {Object.entries(PAYS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <button type="button" className={chip(actives)} onClick={() => setActives((v) => !v)}>Actives</button>
-        <button type="submit" disabled={busy || !q.trim()} className={btnMain}>{busy ? "Recherche…" : "Chercher"}</button>
+        <button type="submit" disabled={busy || !q.trim()} className={btnMain}>{busy && !tous ? "Recherche…" : "Chercher"}</button>
+        <button type="button" disabled={busy} onClick={() => void runAll()} className={btn}>{busy && tous ? "Chargement…" : `Tous mes concurrents (${concurrents.length})`}</button>
       </form>
 
       {ads && (
@@ -546,6 +584,7 @@ function Recherche({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
           );
         })}
       </div>
+      {shown.length > nb && <button type="button" onClick={() => setNb((n) => n + 120)} className={cn(btn, "mx-auto")}>Voir plus · {shown.length - nb} restantes</button>}
     </>
   );
 }
