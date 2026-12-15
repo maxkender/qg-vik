@@ -78,7 +78,7 @@ export async function sonsConcurrents(db: SupabaseClient, q: { who: string; parP
     let pool: string[] = [];
     for (const c of list ?? []) {
       if (!pool.length) pool = shuffle(sons);
-      await db.from("gen_creas").update({ musique: pool.pop(), statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", c.id);
+      await db.from("gen_creas").update({ musique: pool.pop(), statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", c.id);
       creas++;
     }
     if (creas && q.lancer !== false) await launchRender(db, { who: q.who });

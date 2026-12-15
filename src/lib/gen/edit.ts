@@ -127,7 +127,7 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
   const changed = Object.keys(patch).length > 0 || JSON.stringify(next) !== JSON.stringify(props);
   if (!changed) return { reponse: ch.reponse || "Rien à changer.", change: false };
   const hist = [...((props.commandes as string[] | undefined) ?? []), label].slice(-20);
-  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, updated_at: new Date().toISOString() }).eq("id", c.id);
+  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", c.id);
   return { reponse: ch.reponse || "C'est fait.", change: true };
 }
 

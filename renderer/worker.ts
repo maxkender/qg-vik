@@ -16,30 +16,40 @@ async function runJob(QG: string, JOB: string, TOKEN: string) {
     if (!res.ok) throw new Error(String(out.error ?? res.status));
     return out;
   };
+  // RENDER_CONCURRENCY boucles en parallèle (3 par défaut) : la première prépare puis monte, les autres montent dès que les sons sont prêts.
+  const N = Math.min(8, Math.max(1, Number(process.env.RENDER_CONCURRENCY) || 3));
   let n = 0;
-  for (let i = 0; i < 200; i++) {
-    // Une demande peut échouer (étape longue côté QG, réseau) : on réessaie deux fois avant d'abandonner.
-    let next: Record<string, unknown> | null = null;
-    let derniere = "";
-    for (let essai = 0; essai < 3 && !next; essai++) next = await call({ action: "suivante" }).catch((e) => { derniere = e instanceof Error ? e.message : String(e); console.error("suivante", e); return null; });
-    if (!next) { await call({ action: "fini", erreur: `Préparation : ${derniere}` }).catch(() => {}); return; }
-    if (next.fini) break;
-    if (next.sauter) continue;
-    const id = next.id as string;
-    try {
-      const t = Date.now();
-      await renderCrea(next.props as Record<string, unknown>, "out.mp4", "out.jpg");
-      const up = (await call({ action: "envoi_rendu", id })) as { video: { path: string; url: string }; apercu: { path: string; url: string } };
-      await put(up.video.url, "out.mp4", "video/mp4");
-      await put(up.apercu.url, "out.jpg", "image/jpeg");
-      await call({ action: "rendu", id, fichier: up.video.path, apercu: up.apercu.path });
-      n++;
-      console.log(`${next.nom} : ${Math.round((Date.now() - t) / 1000)} s`);
-    } catch (e) {
-      console.error(next.nom, e);
-      await call({ action: "erreur_crea", id, erreur: e instanceof Error ? e.message : String(e) }).catch(() => {});
+  let echec = "";
+  const boucle = async (k: number) => {
+    const aide = k > 0;
+    const out = `out-${k}.mp4`, img = `out-${k}.jpg`;
+    for (let i = 0; i < 400 && !echec; i++) {
+      // Une demande peut échouer (étape longue côté QG, réseau) : on réessaie deux fois avant d'abandonner.
+      let next: Record<string, unknown> | null = null;
+      let derniere = "";
+      for (let essai = 0; essai < 3 && !next; essai++) next = await call({ action: "suivante", aide }).catch((e) => { derniere = e instanceof Error ? e.message : String(e); console.error("suivante", k, e); return null; });
+      if (!next) { if (!aide) echec = `Préparation : ${derniere}`; return; }
+      if (next.fini) return;
+      if (next.attendre) { await new Promise((r) => setTimeout(r, 10_000)); continue; }
+      if (next.sauter) continue;
+      const id = next.id as string;
+      try {
+        const t = Date.now();
+        await renderCrea(next.props as Record<string, unknown>, out, img);
+        const up = (await call({ action: "envoi_rendu", id })) as { video: { path: string; url: string }; apercu: { path: string; url: string } };
+        await put(up.video.url, out, "video/mp4");
+        await put(up.apercu.url, img, "image/jpeg");
+        await call({ action: "rendu", id, fichier: up.video.path, apercu: up.apercu.path });
+        n++;
+        console.log(`[${k}] ${next.nom} : ${Math.round((Date.now() - t) / 1000)} s`);
+      } catch (e) {
+        console.error(next.nom, e);
+        await call({ action: "erreur_crea", id, erreur: e instanceof Error ? e.message : String(e) }).catch(() => {});
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: N }, (_, k) => boucle(k)));
+  if (echec) { await call({ action: "fini", erreur: echec }).catch(() => {}); return; }
   await call({ action: "fini" }).catch((e) => console.error("fini", e));
   console.log(`${n} créas rendues`);
 }

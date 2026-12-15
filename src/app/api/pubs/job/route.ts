@@ -16,8 +16,13 @@ export async function POST(request: NextRequest) {
   const touch = (extra: Record<string, unknown> = {}) => db.from("ads_jobs").update({ statut: "en_cours", updated_at: new Date().toISOString(), ...extra }).eq("id", job.id);
   try {
     if (job.kind === "rendu") {
-      const faits = job.resultat?.faits ?? [];
+      const reservee = async (id: string) => (await db.from("gen_creas").select("rendu_job").eq("id", id).maybeSingle()).data?.rendu_job === job.id;
       if (body.action === "suivante") {
+        // Le serveur de montage tourne plusieurs boucles en parallèle : la première prépare puis monte, les autres (aide) ne font que monter.
+        const aide = (body as { aide?: boolean }).aide === true;
+        const rr = (job.resultat ?? {}) as { sons_prets?: boolean; prep_fini?: boolean };
+        if (aide && !rr.sons_prets) return NextResponse.json({ attendre: true });
+        if (!aide) {
         // Préparatifs demandés avec le travail, une étape par demande (chacune a ses 5 min) ; le rendu commence ensuite.
         type Prep = { sons?: boolean; sons_fait?: boolean; veo?: { categorie: string; prompt: string }[]; veo_fait?: boolean; rafraichir?: string[]; rafraichis?: string[]; preparer?: { app: string; format: string; langue: string; n: number; musique?: string; accroches?: string[] }[]; prepares?: number };
         const r = (job.resultat ?? {}) as Prep;
@@ -69,6 +74,8 @@ export async function POST(request: NextRequest) {
           await save(out);
           return NextResponse.json({ sauter: true });
         }
+        // Les sons sont prêts : les boucles d'aide peuvent commencer à monter pendant la suite.
+        if (!(r as { sons_prets?: boolean }).sons_prets) await save({ sons_prets: true });
         // 3 ter. Vidéos de démo (après Veo et les imports, qui tournent pendant ce temps) pas encore découpées en passages par l'IA (une par demande).
         {
           const { aAnalyser, analyserVideo } = await import("@/lib/gen/moments");
@@ -89,16 +96,27 @@ export async function POST(request: NextRequest) {
           await save(out);
           return NextResponse.json({ sauter: true });
         }
+        if (!(r as { prep_fini?: boolean }).prep_fini) await save({ prep_fini: true });
+        }
         // Vidéos Veo terminées : rapatriées dans Photos pendant que les rendus avancent.
         {
           const { count } = await db.from("ads_video_ops").select("name", { count: "exact", head: true });
           if (count) await (await import("@/lib/pubs/veo")).followVideos(db, { who: job.created_by ?? "?" }).catch(() => null);
         }
-        // La plus ancienne créa en attente de la semaine, pas encore tentée par ce travail.
-        const { data: rows } = await db.from("gen_creas").select("id, nom").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
-        const next = (rows ?? []).find((r) => !faits.includes(r.id as string));
-        await touch({ resultat: { ...job.resultat, faits: next ? [...faits, next.id] : faits } });
-        if (!next) return NextResponse.json({ fini: true });
+        // La plus ancienne créa en attente de la semaine, réservée pour cette boucle (une réservation de plus de 15 min est périmée).
+        const { data: rows } = await db.from("gen_creas").select("id, nom, rendu_job, rendu_claim").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
+        let next: { id: string; nom: string } | null = null;
+        for (const row of rows ?? []) {
+          if (row.rendu_job && row.rendu_claim && Date.parse(row.rendu_claim as string) > Date.now() - 15 * 60_000) continue;
+          let q = db.from("gen_creas").update({ rendu_job: job.id, rendu_claim: new Date().toISOString() }).eq("id", row.id).eq("statut", "en_attente");
+          q = row.rendu_claim ? q.eq("rendu_claim", row.rendu_claim as string) : q.is("rendu_claim", null);
+          const { data: pris } = await q.select("id, nom");
+          if (pris?.length) { next = pris[0] as { id: string; nom: string }; break; }
+        }
+        if (!next) {
+          const fraiche = (await db.from("ads_jobs").select("resultat").eq("id", job.id).single()).data?.resultat as { prep_fini?: boolean } | undefined;
+          return NextResponse.json(aide && !fraiche?.prep_fini ? { attendre: true } : { fini: true });
+        }
         try {
           return NextResponse.json({ id: next.id, ...(await renderProps(db, next.id as string)) });
         } catch (e) {
@@ -106,7 +124,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ id: next.id, sauter: true });
         }
       }
-      if (body.action === "envoi_rendu" && body.id && faits.includes(body.id)) {
+      if (body.action === "envoi_rendu" && body.id && (await reservee(body.id))) {
         const { data: c } = await db.from("gen_creas").select("nom").eq("id", body.id).single();
         const stamp = Date.now().toString(36);
         const video = `gen/${c!.nom}-${stamp}.mp4`, apercu = `gen/${c!.nom}-${stamp}.jpg`;
@@ -114,7 +132,7 @@ export async function POST(request: NextRequest) {
         if (v.error || a.error) throw new Error((v.error ?? a.error)!.message);
         return NextResponse.json({ video: { path: video, url: v.data.signedUrl }, apercu: { path: apercu, url: a.data.signedUrl } });
       }
-      if (body.action === "rendu" && body.id && faits.includes(body.id) && body.fichier?.startsWith("gen/") && body.apercu?.startsWith("gen/")) {
+      if (body.action === "rendu" && body.id && (await reservee(body.id)) && body.fichier?.startsWith("gen/") && body.apercu?.startsWith("gen/")) {
         const { data: c } = await db.from("gen_creas").select("fichier, apercu, asset_id").eq("id", body.id).single();
         const old = [c?.fichier, c?.apercu].filter((x): x is string => Boolean(x) && x !== body.fichier && x !== body.apercu);
         if (old.length) await db.storage.from("creas").remove(old);
@@ -123,7 +141,7 @@ export async function POST(request: NextRequest) {
         await touch();
         return NextResponse.json({ ok: true });
       }
-      if (body.action === "erreur_crea" && body.id && faits.includes(body.id)) {
+      if (body.action === "erreur_crea" && body.id && (await reservee(body.id))) {
         await db.from("gen_creas").update({ statut: "erreur", erreur: (body.erreur ?? "Rendu impossible").slice(0, 400) }).eq("id", body.id);
         return NextResponse.json({ ok: true });
       }

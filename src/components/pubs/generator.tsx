@@ -63,7 +63,8 @@ export function Generator({ slug }: { slug: string }) {
   const sonCats = [...new Set(assets.filter((a) => a.type === "son").flatMap((a) => a.tags).filter((t) => !["musique", "musopen"].includes(t)))].sort();
   const langs = [...new Set(["fr", ...hooks.map((h) => h.langue)])];
   const actives = hooks.filter((h) => h.langue === langue && h.actif).length;
-  const shown = creas.filter((c) => (vue === "valider" ? c.statut === "rendu" || c.statut === "en_attente" || c.statut === "erreur" : vue === "gardees" ? c.statut === "gardee" : true));
+  // Une créa jetée disparaît de partout.
+  const shown = creas.filter((c) => c.statut !== "jetee" && (vue === "valider" ? c.statut === "rendu" || c.statut === "en_attente" || c.statut === "erreur" : vue === "gardees" ? c.statut === "gardee" : true));
 
   async function run(action: string, extra: object = {}, label?: string) {
     setBusy(action);
@@ -127,7 +128,7 @@ export function Generator({ slug }: { slug: string }) {
       {!shown.length && <p className="text-[13px] text-muted-foreground">Rien ici.</p>}
       {creas.some((c) => c.statut === "en_attente") && (
         <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-          {creas.filter((c) => c.statut === "en_attente").length} en attente · rendu sur GitHub, ~1 min par créa
+          {creas.filter((c) => c.statut === "en_attente").length} en attente · montage en cours, plusieurs à la fois
           <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button>
         </p>
       )}
@@ -186,7 +187,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
                 <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
-                <button type="button" onClick={() => onAction("jeter", c.id)} className={cn(btn, "h-7 px-2 text-[12px]", c.statut !== "rendu" && "ml-auto")} aria-label="Jeter"><Trash2 className="size-3" /></button>
+                <button type="button" onClick={() => onAction("jeter", c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
               </div>
             </div>
           </article>
