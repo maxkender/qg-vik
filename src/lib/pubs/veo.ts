@@ -9,20 +9,25 @@ import { ENDPOINT } from "@/lib/assistant/gemini";
  */
 const BASE = ENDPOINT.replace(/\/models$/, "");
 let cached: string | null = null;
+let liste = "";
 // Noms connus, essayés dans l'ordre si la liste des modèles ne montre aucun Veo.
 const CONNUS = ["veo-3.1-fast-generate-preview", "veo-3.1-generate-preview", "veo-3.0-fast-generate-001", "veo-3.0-generate-001", "veo-2.0-generate-001"];
 async function videoModels(key: string): Promise<string[]> {
   if (process.env.GEMINI_VIDEO_MODEL) return [process.env.GEMINI_VIDEO_MODEL];
   if (cached) return [cached];
   const names: string[] = [];
+  liste = "";
   let page = "";
   for (let i = 0; i < 5; i++) {
     const res = await fetch(`${ENDPOINT}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
-    const data = (await res.json().catch(() => ({}))) as { models?: { name: string }[]; nextPageToken?: string };
-    names.push(...(data.models ?? []).map((m) => m.name.replace(/^models\//, "")).filter((n) => /^veo/.test(n)));
+    const data = (await res.json().catch(() => ({}))) as { models?: { name: string; supportedGenerationMethods?: string[] }[]; nextPageToken?: string; error?: { message?: string } };
+    if (!res.ok) liste = `liste des modèles : ${res.status} ${(data.error?.message ?? "").slice(0, 120)}`;
+    // Tout modèle vidéo que la clé voit (Veo ou son successeur), pas seulement les noms connus.
+    names.push(...(data.models ?? []).filter((m) => /veo/i.test(m.name) || m.supportedGenerationMethods?.includes("predictLongRunning")).map((m) => m.name.replace(/^models\//, "")));
     if (!data.nextPageToken) break;
     page = data.nextPageToken;
   }
+  liste ||= `modèles vidéo vus par la clé : ${names.join(", ") || "aucun"}`;
   const byVersion = (x: string, y: string) => y.localeCompare(x, undefined, { numeric: true });
   const vus = [...names.filter((n) => /fast/.test(n)).sort(byVersion), ...names.filter((n) => !/fast/.test(n)).sort(byVersion)];
   return [...new Set([...vus, ...CONNUS])];
@@ -70,7 +75,7 @@ export async function startVideos(db: SupabaseClient, q: { categorie: string; pr
       models = models.slice(1);
     }
     // La vraie réponse de Google, modèle par modèle : facturation, modèle retiré, accès en liste d'attente…
-    if (!models.length) throw new Error(`Aucun modèle Veo n'accepte cette clé. Réponses de Google : ${vus.slice(0, 3).join(" | ")}`);
+    if (!models.length) throw new Error(`Aucun modèle Veo n'accepte cette clé. ${liste}. Réponses de Google : ${vus.slice(0, 3).join(" | ")}`);
     cached = models[0];
     if (status < 200 || status >= 300 || !out.name) {
       if (status === 429) { if (ops.length) break; throw new Error("Quota Veo atteint, réessaie dans quelques minutes."); }
