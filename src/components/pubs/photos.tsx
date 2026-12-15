@@ -29,7 +29,10 @@ export function Photos() {
   const proposees = inCat.filter((p) => meta(p).statut === "proposee");
   const gardees = inCat.filter((p) => meta(p).statut !== "proposee").sort((a, b) => Number(Boolean(meta(b).exemple)) - Number(Boolean(meta(a).exemple)) || b.created_at.localeCompare(a.created_at));
   const [vue, setVue] = useState<"gardees" | "proposees">("gardees");
-  const shown = vue === "proposees" ? proposees : gardees;
+  // Sous-catégories : les autres étiquettes des fichiers de la catégorie (femme, homme, émotion…).
+  const [sous, setSous] = useState<string | null>(null);
+  const sousTags = [...new Set(inCat.flatMap((p) => p.tags))].filter((t) => t !== cat?.id && t !== "ia").sort();
+  const shown = (vue === "proposees" ? proposees : gardees).filter((p) => !sous || p.tags.includes(sous));
   const urls = useSigned(shown.map((p) => p.fichier));
   const [busy, setBusy] = useState<string | null>(null);
   const [liens, setLiens] = useState<string | null>(null);
@@ -109,7 +112,7 @@ export function Photos() {
     <>
       <div className="flex flex-wrap items-center gap-1">
         {cats.map((c) => (
-          <button key={c.id} type="button" className={chip(cat?.id === c.id)} onClick={() => { setSel(c.id); setVue(photos.some((p) => p.tags.includes(c.id) && meta(p).statut === "proposee") ? "proposees" : "gardees"); }}>
+          <button key={c.id} type="button" className={chip(cat?.id === c.id)} onClick={() => { setSel(c.id); setSous(null); setVue(photos.some((p) => p.tags.includes(c.id) && meta(p).statut === "proposee") ? "proposees" : "gardees"); }}>
             {c.nom} <span className="font-mono opacity-70">{photos.filter((p) => p.tags.includes(c.id) && meta(p).statut !== "proposee").length}</span>
             {(() => { const n = photos.filter((p) => p.tags.includes(c.id) && meta(p).statut === "proposee").length; return n ? <span className="ml-1 rounded bg-orange-500 px-1 font-mono text-[10.5px] text-white">{n} à valider</span> : null; })()}
           </button>
@@ -178,6 +181,12 @@ export function Photos() {
           <button type="button" className={chip(vue === "proposees")} onClick={() => setVue("proposees")}>À valider <span className="font-mono opacity-70">{proposees.length}</span></button>
           {enCours > 0 && <span className="ml-2 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className="size-1.5 animate-pulse rounded-full bg-now" />{enCours} vidéo{enCours > 1 ? "s" : ""} en tournage</span>}
           {vue === "proposees" && proposees.length > 1 && <button type="button" onClick={() => proposees.forEach((p) => void keep(p))} className="ml-2 text-[12px] text-muted-foreground hover:text-foreground">Tout garder</button>}
+        </div>
+      )}
+      {cat && sousTags.length > 0 && (
+        <div className="-mt-1 flex flex-wrap items-center gap-1">
+          <button type="button" className={chip(!sous)} onClick={() => setSous(null)}>Tout</button>
+          {sousTags.map((t) => <button key={t} type="button" className={chip(sous === t)} onClick={() => setSous(sous === t ? null : t)}>{t} <span className="font-mono opacity-70">{inCat.filter((p) => p.tags.includes(t)).length}</span></button>)}
         </div>
       )}
       {!cats.length && <p className="text-[13px] text-muted-foreground">Crée une catégorie, puis ajoute quelques photos exemples.</p>}
