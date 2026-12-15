@@ -14,7 +14,7 @@ export const maxDuration = 300;
 export async function POST(request: NextRequest) {
   const denied = await requireMember();
   if (denied) return denied;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; texte?: string; veille?: string; changes?: Changes; raison?: string };
+  const body = (await request.json().catch(() => ({}))) as { langues?: string[]; action?: string; id?: string; app?: string; format?: string; langue?: string; n?: number; themes?: string[]; parTheme?: number; fichier?: string; apercu?: string; fonds?: string; ordre?: string; musique?: string; voix?: string; texte?: string; veille?: string; changes?: Changes; raison?: string };
   const { data } = await (await supabaseServer()).auth.getUser();
   const db = adminDb();
   const { data: me } = await db.from("profiles").select("short").eq("id", data.user!.id).maybeSingle();
@@ -38,6 +38,10 @@ export async function POST(request: NextRequest) {
     }
     if (body.action === "brief" && body.app && body.texte?.trim()) {
       const out = await (await import("@/lib/gen/brief")).brief(db, { app: body.app, texte: body.texte.trim().slice(0, 800), who, langue: body.langue });
+      return NextResponse.json({ ...out, rendu: await render() });
+    }
+    if (body.action === "traduire" && body.id && Array.isArray(body.langues)) {
+      const out = await (await import("@/lib/gen/traduire")).traduire(db, { id: body.id, langues: body.langues.map(String), who });
       return NextResponse.json({ ...out, rendu: await render() });
     }
     if (body.action === "iterer" && body.id && ["accroche", "musique", "texte"].includes(String(body.texte))) {

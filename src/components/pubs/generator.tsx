@@ -6,7 +6,7 @@ import type { PlanMontage, Reglage as RecipeReglage } from "@/lib/gen/recipe";
 import type { Brouillon, Donnees } from "./apercu";
 import { Timeline, montageDeBase } from "./timeline";
 
-import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Loader2, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, Languages, ChevronDown, CornerDownLeft, Download, Loader2, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -225,6 +225,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
   const [edit, setEdit] = useState<string | null>(null);
   const [jeter, setJeter] = useState<string | null>(null);
   const [iter, setIter] = useState<string | null>(null);
+  const [trad, setTrad] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
   return (
     <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -244,6 +245,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
             </div>
             <div className="flex flex-col gap-1 p-2.5">
               <p className="truncate font-mono text-[11px] font-semibold" title={c.nom}>{c.nom}</p>
+              {(c.props as { traduction?: { nom: string } }).traduction && <p className="truncate text-[10.5px] text-muted-foreground">Traduction de {(c.props as { traduction: { nom: string } }).traduction.nom}</p>}
               {(c.props as { iteration?: { nom: string; variable: string } }).iteration && <p className="truncate text-[10.5px] text-muted-foreground">Variante de {(c.props as { iteration: { nom: string } }).iteration.nom} · {(c.props as { iteration: { variable: string } }).iteration.variable}</p>}
               {c.hook_texte && <p className="line-clamp-2 text-[12px]">{c.hook_texte}</p>}
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
@@ -255,10 +257,12 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
                 <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
                 {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setIter(iter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", iter === c.id && "border-foreground")} aria-label="Itérer" title="Itérer : 3 variantes où une seule chose change"><Shuffle className="size-3" /></button>}
+                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setTrad(trad === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", trad === c.id && "border-foreground")} aria-label="Traduire" title="Traduire : même montage dans d'autres langues"><Languages className="size-3" /></button>}
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
                 <button type="button" onClick={() => setJeter(jeter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto", jeter === c.id && "border-bad text-bad")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
               </div>
               {iter === c.id && <Iterer crea={c} onClose={() => setIter(null)} />}
+              {trad === c.id && <Traduire crea={c} onClose={() => setTrad(null)} />}
               {jeter === c.id && (
                 <div className="flex flex-wrap gap-1 pt-1" role="group" aria-label="Pourquoi ?">
                   {RAISONS.map((r) => <button key={r} type="button" onClick={() => { setJeter(null); onAction("jeter", c.id, r); }} className="h-6 rounded-md border border-line px-1.5 text-[11px] text-muted-foreground hover:border-bad hover:text-bad">{r}</button>)}
@@ -480,6 +484,31 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
 }
 
 /** Modifier une créa en une phrase : « mets du Satie », « texte plus gros », « remplace la 3e œuvre ». */
+/** Décliner une créa dans d'autres langues : même montage, textes traduits. */
+function Traduire({ crea, onClose }: { crea: GenCrea; onClose: () => void }) {
+  const [choix, setChoix] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    const r = (await post({ action: "traduire", id: crea.id, langues: choix })) as { reponse?: string; error?: string; rendu?: string };
+    setBusy(false);
+    if (r.error) return void toast.error(r.error);
+    toast.success(r.reponse ?? "Traductions lancées");
+    if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
+    void genCreasStore.load();
+    onClose();
+  }
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-line p-1.5" role="group" aria-label="Traduire en">
+      <span className="px-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Même montage, en</span>
+      <div className="flex flex-wrap gap-1">
+        {Object.entries(LANGUES).filter(([k]) => k !== crea.langue).map(([k, v]) => <button key={k} type="button" onClick={() => setChoix((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} className={cn("h-6 rounded-md border px-1.5 text-[11px]", choix.includes(k) ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground")} title={v}>{k.toUpperCase()}</button>)}
+      </div>
+      <button type="button" disabled={busy || !choix.length} onClick={() => void go()} className={cn(btnMain, "h-7 text-[12px]")}>{busy ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Languages className="size-3" aria-hidden />} Traduire{choix.length ? ` · ${choix.length}` : ""}</button>
+    </div>
+  );
+}
+
 const VARIABLES = [["accroche", "L'accroche"], ["musique", "La musique"], ["texte", "Le style du texte"]] as const;
 
 /** Itérer une gagnante : 3 copies où une seule chose change. */
