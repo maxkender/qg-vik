@@ -57,7 +57,28 @@ function cadrage(categorie: string) {
 export type VideoOp = { name: string; categorie: string; prompt: string; app_slug: string | null };
 
 /** Lance N vidéos (4 au plus) ; renvoie les opérations à suivre. */
+/** fal.ai : mêmes modèles Veo, payés à la vidéo, quand Google ne les ouvre pas à la clé. Clé FAL_KEY (Vercel). */
+const FAL = () => (process.env.FAL_KEY ?? "").trim();
+const FAL_MODELE = () => process.env.FAL_VIDEO_MODEL || "fal-ai/veo3/fast";
+async function falStart(prompt: string) {
+  const res = await fetch(`https://queue.fal.run/${FAL_MODELE()}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Key ${FAL()}` },
+    body: JSON.stringify({ prompt, aspect_ratio: "9:16", duration: "8s", generate_audio: false }),
+  });
+  const out = (await res.json().catch(() => ({}))) as { response_url?: string; detail?: unknown };
+  if (!res.ok || !out.response_url?.startsWith("https://queue.fal.run/")) throw new Error(`fal.ai (${FAL_MODELE()}) : ${res.status} ${JSON.stringify(out.detail ?? out).slice(0, 200)}`);
+  return `fal|${out.response_url}`;
+}
+
 export async function startVideos(db: SupabaseClient, q: { categorie: string; prompt: string; n: number; app_slug: string | null; who: string }) {
+  if (FAL()) {
+    const n = Math.max(1, Math.min(4, q.n));
+    const ops: VideoOp[] = [];
+    for (let i = 0; i < n; i++) ops.push({ name: await falStart(`${q.prompt.trim()}\n${cadrage(q.categorie)}`), categorie: q.categorie, prompt: q.prompt.trim().slice(0, 600), app_slug: q.app_slug });
+    await db.from("ads_video_ops").insert(ops.map((o) => ({ ...o, created_by: q.who })));
+    return { ops, modele: FAL_MODELE() };
+  }
   const k = key();
   let models = await videoModels(k);
   const n = Math.max(1, Math.min(4, q.n));
@@ -101,15 +122,39 @@ export async function startVideos(db: SupabaseClient, q: { categorie: string; pr
 
 /** Où en sont les vidéos lancées ; celles qui sont prêtes sont rangées dans les assets (« proposées », à garder ou jeter). */
 export async function followVideos(db: SupabaseClient, q: { who: string }) {
-  const k = key();
+  const k = FAL() ? "" : key();
   const { data: rows } = await db.from("ads_video_ops").select("name, categorie, prompt, app_slug, created_at").order("created_at").limit(12);
   const fini = (name: string) => db.from("ads_video_ops").delete().eq("name", name);
   const restants: VideoOp[] = [];
   let pretes = 0, echecs = 0;
   for (const op of (rows ?? []) as (VideoOp & { created_at: string })[]) {
-    if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op.name)) { echecs++; await fini(op.name); continue; }
     const { data: deja } = await db.from("ads_assets").select("id").eq("source", `veo:${op.name}`).maybeSingle();
     if (deja) { await fini(op.name); continue; }
+    if (op.name.startsWith("fal|")) {
+      const url = op.name.slice(4);
+      if (!url.startsWith("https://queue.fal.run/") || !FAL()) { echecs++; await fini(op.name); continue; }
+      const h = { Authorization: `Key ${FAL()}` };
+      const st = (await (await fetch(`${url}/status`, { headers: h, cache: "no-store" })).json().catch(() => ({}))) as { status?: string };
+      if (st.status !== "COMPLETED") {
+        if (Date.now() - Date.parse(op.created_at) > 3 * 3600_000) { echecs++; await fini(op.name); } else restants.push(op);
+        continue;
+      }
+      const out = (await (await fetch(url, { headers: h, cache: "no-store" })).json().catch(() => ({}))) as { video?: { url?: string } };
+      const vurl = out.video?.url;
+      if (!vurl?.startsWith("https://")) { echecs++; await fini(op.name); continue; }
+      const vid = await fetch(vurl);
+      if (!vid.ok) { echecs++; continue; }
+      const buf = Buffer.from(await vid.arrayBuffer());
+      const id = crypto.randomUUID();
+      const path = `assets/${op.app_slug ?? "commun"}/videos/${id}.mp4`;
+      const { error } = await db.storage.from("creas").upload(path, buf, { contentType: "video/mp4" });
+      if (error) { echecs++; continue; }
+      await db.from("ads_assets").insert({ id, app_slug: op.app_slug, type: "video", nom: op.prompt.slice(0, 60), fichier: path, taille: buf.length, tags: [op.categorie, "ia"], formats: ["9:16"], source: `veo:${op.name}`, licence: "Généré par IA (Veo via fal.ai)", meta: { origine: "ia", modele: FAL_MODELE(), prompt: op.prompt, statut: "proposee" }, created_by: q.who });
+      await fini(op.name);
+      pretes++;
+      continue;
+    }
+    if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op.name)) { echecs++; await fini(op.name); continue; }
     const res = await fetch(`${BASE}/${op.name}`, { headers: { "x-goog-api-key": k }, cache: "no-store" });
     const st = (await res.json().catch(() => ({}))) as { done?: boolean; error?: { message?: string }; response?: { generateVideoResponse?: { generatedSamples?: { video?: { uri?: string } }[]; raiMediaFilteredReasons?: string[] } } };
     if (!res.ok || st.error || Date.now() - Date.parse(op.created_at) > 3 * 3600_000) { echecs++; await fini(op.name); continue; }
