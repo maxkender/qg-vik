@@ -40,6 +40,10 @@ export async function POST(request: NextRequest) {
       const out = await (await import("@/lib/gen/brief")).brief(db, { app: body.app, texte: body.texte.trim().slice(0, 800), who, langue: body.langue });
       return NextResponse.json({ ...out, rendu: await render() });
     }
+    if (body.action === "iterer" && body.id && ["accroche", "musique", "texte"].includes(String(body.texte))) {
+      const out = await (await import("@/lib/gen/iterer")).iterer(db, { id: body.id, variable: body.texte as "accroche" | "musique" | "texte", n: Number(body.n) || 3, who, consigne: body.raison?.slice(0, 300) });
+      return NextResponse.json({ ...out, rendu: await render() });
+    }
     if (body.action === "recreer_fidele" && body.veille && body.app) {
       const out = await (await import("@/lib/gen/brief")).recreerFidele(db, { veille: body.veille, app: body.app, who, langue: body.langue, consigne: body.texte?.trim().slice(0, 400) });
       return NextResponse.json({ ...out, rendu: await render() });

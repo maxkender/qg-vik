@@ -12,7 +12,7 @@ import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
 import { useFormats } from "@/components/pubs/library";
 import { useSigned } from "@/components/pubs/signed";
-import { adsAssetsStore, adsImageCatsStore, genCreasStore, genHooksStore } from "@/lib/data";
+import { adsAssetsStore, adsImageCatsStore, adsVeilleStore, genCreasStore, genHooksStore } from "@/lib/data";
 import { LANGUES } from "@/lib/pubs/lang";
 import { newId, useRows } from "@/lib/store";
 import { uploadGros } from "@/lib/supabase/upload-gros";
@@ -139,28 +139,61 @@ export function Generator({ slug }: { slug: string }) {
 }
 
 /** « Nouvelle créa » : on décrit ce qu'on veut, l'IA choisit le format, les images, la musique, la voix et écrit les accroches. */
+type Mode = "nouveau" | "exemple" | "fidele" | "iterer";
+const MODES: [Mode, string][] = [["nouveau", "Nouvelle"], ["exemple", "Nouvelle, avec un exemple"], ["fidele", "Recréation fidèle"], ["iterer", "Itérer une gagnante"]];
+
+/** Les 4 façons de créer : de zéro, en s'inspirant d'une pub, en recopiant une pub plan par plan, ou en variant une créa qui marche. */
 function Brief({ slug, langue }: { slug: string; langue: string }) {
+  const [mode, setMode] = useState<Mode>("nouveau");
   const [texte, setTexte] = useState("");
+  const [veille, setVeille] = useState("");
   const [busy, setBusy] = useState(false);
+  const pubs = useRows(adsVeilleStore);
+  // Les pubs concurrentes qui durent le plus en premier : celles qui marchent.
+  const exemples = useMemo(() => pubs.filter((a) => mode !== "fidele" || a.video_url).sort((a, b) => (b.jours ?? 0) - (a.jours ?? 0)).slice(0, 200), [pubs, mode]);
   async function go() {
-    if (!texte.trim() || busy) return;
+    if (busy) return;
+    if (mode === "nouveau" && !texte.trim()) return;
+    if ((mode === "exemple" || mode === "fidele") && !veille) return void toast.error("Choisis la pub d'exemple");
     setBusy(true);
-    const r = (await post({ action: "brief", app: slug, texte, langue })) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
+    const body = mode === "nouveau" ? { action: "brief", app: slug, texte, langue } : { action: mode === "fidele" ? "recreer_fidele" : "recreer", veille, app: slug, langue, texte };
+    const r = (await post(body)) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
     setBusy(false);
     if (r.error) return void toast.error(r.error);
-    toast.success(`${r.reponse ?? "C'est parti."} · ${r.creas?.length ?? 0} créas en préparation`);
+    toast.success(`${r.reponse ?? "C'est parti."} · ${r.creas?.length ?? 0} créa${(r.creas?.length ?? 0) > 1 ? "s" : ""} en préparation`);
     if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
     setTexte("");
     void genCreasStore.load();
   }
+  const ex = exemples.find((a) => a.id === veille);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="flex items-start gap-2 rounded-xl border border-line bg-card p-2.5">
-      <Sparkles className="mt-2 size-4 shrink-0 text-now" aria-hidden />
-      <textarea value={texte} onChange={(e) => setTexte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); } }} rows={1} disabled={busy}
-        placeholder="Nouvelle créa : « des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions »"
-        aria-label="Nouvelle créa" className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none placeholder:text-faint field-sizing-content" />
-      <button type="submit" disabled={busy || !texte.trim()} className={cn(btnMain, "h-8")}>{busy ? "L'IA prépare…" : "Créer"}</button>
-    </form>
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-2.5">
+      <div className="flex flex-wrap gap-1" role="tablist">
+        {MODES.map(([m, l]) => <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors duration-100", mode === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>{l}</button>)}
+      </div>
+      {mode === "iterer" ? (
+        <p className="px-1 py-1.5 text-[12.5px] text-muted-foreground">Sur une créa ci-dessous, clique <Shuffle className="inline size-3" aria-label="Itérer" /> puis choisis ce qui change : l&apos;accroche, la musique ou le style du texte. Tout le reste reste identique.</p>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="flex flex-col gap-2">
+          {mode !== "nouveau" && (
+            <div className="flex items-center gap-2">
+              <select value={veille} onChange={(e) => setVeille(e.target.value)} aria-label="Pub d'exemple" className={cn(field, "h-8 min-w-0 flex-1 text-[12.5px]")}>
+                <option value="">{mode === "fidele" ? "Pub vidéo à recopier…" : "Pub d'exemple…"}</option>
+                {exemples.map((a) => <option key={a.id} value={a.id}>{[a.page_name, (a.titre || a.texte || "").slice(0, 60), a.jours != null ? `${a.jours} j` : null].filter(Boolean).join(" · ")}</option>)}
+              </select>
+              {ex?.video_url && <a href={ex.video_url} target="_blank" rel="noreferrer" className={cn(btn, "h-8 text-[12px]")}>Voir</a>}
+            </div>
+          )}
+          <div className="flex items-start gap-2">
+            <Sparkles className="mt-2 size-4 shrink-0 text-now" aria-hidden />
+            <textarea value={texte} onChange={(e) => setTexte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); } }} rows={1} disabled={busy}
+              placeholder={mode === "nouveau" ? "« des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions »" : mode === "fidele" ? "Facultatif : ce qui doit changer en plus des textes et images" : "Ce qu'il faut garder de l'exemple, ce qui change"}
+              aria-label="Brief" className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none placeholder:text-faint field-sizing-content" />
+            <button type="submit" disabled={busy || (mode === "nouveau" ? !texte.trim() : !veille)} className={cn(btnMain, "h-8")}>{busy ? (mode === "fidele" ? "Découpage…" : "L'IA prépare…") : mode === "fidele" ? "Recopier" : "Créer"}</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -191,6 +224,7 @@ function Controle({ crea }: { crea: GenCrea }) {
 function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats: AdsFormat[]; assets: AdsAsset[]; onAction: (action: "garder" | "jeter", id: string, raison?: string) => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const [jeter, setJeter] = useState<string | null>(null);
+  const [iter, setIter] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
   return (
     <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -210,6 +244,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
             </div>
             <div className="flex flex-col gap-1 p-2.5">
               <p className="truncate font-mono text-[11px] font-semibold" title={c.nom}>{c.nom}</p>
+              {(c.props as { iteration?: { nom: string; variable: string } }).iteration && <p className="truncate text-[10.5px] text-muted-foreground">Variante de {(c.props as { iteration: { nom: string } }).iteration.nom} · {(c.props as { iteration: { variable: string } }).iteration.variable}</p>}
               {c.hook_texte && <p className="line-clamp-2 text-[12px]">{c.hook_texte}</p>}
               {c.mot && <p className="truncate text-[12px] text-muted-foreground"><span className="font-semibold text-foreground">{c.mot}</span> · {c.mot_def}</p>}
               {c.erreur && <p className="text-[11.5px] text-bad">{c.erreur}</p>}
@@ -219,9 +254,11 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
               <div className="mt-1 flex gap-1">
                 {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
                 <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
+                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setIter(iter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", iter === c.id && "border-foreground")} aria-label="Itérer" title="Itérer : 3 variantes où une seule chose change"><Shuffle className="size-3" /></button>}
                 {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
                 <button type="button" onClick={() => setJeter(jeter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto", jeter === c.id && "border-bad text-bad")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
               </div>
+              {iter === c.id && <Iterer crea={c} onClose={() => setIter(null)} />}
               {jeter === c.id && (
                 <div className="flex flex-wrap gap-1 pt-1" role="group" aria-label="Pourquoi ?">
                   {RAISONS.map((r) => <button key={r} type="button" onClick={() => { setJeter(null); onAction("jeter", c.id, r); }} className="h-6 rounded-md border border-line px-1.5 text-[11px] text-muted-foreground hover:border-bad hover:text-bad">{r}</button>)}
@@ -443,6 +480,29 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
 }
 
 /** Modifier une créa en une phrase : « mets du Satie », « texte plus gros », « remplace la 3e œuvre ». */
+const VARIABLES = [["accroche", "L'accroche"], ["musique", "La musique"], ["texte", "Le style du texte"]] as const;
+
+/** Itérer une gagnante : 3 copies où une seule chose change. */
+function Iterer({ crea, onClose }: { crea: GenCrea; onClose: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function go(variable: string) {
+    setBusy(variable);
+    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "iterer", id: crea.id, texte: variable, n: 3 }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { reponse?: string; error?: string; rendu?: string };
+    setBusy(null);
+    if (r.error) return void toast.error(r.error);
+    toast.success(r.reponse ?? "Variantes lancées");
+    if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
+    void genCreasStore.load();
+    onClose();
+  }
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-line p-1.5" role="group" aria-label="Que changer ?">
+      <span className="px-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">3 variantes, changer seulement</span>
+      {VARIABLES.map(([v, l]) => <button key={v} type="button" disabled={!!busy} onClick={() => void go(v)} className="flex h-7 items-center gap-1.5 rounded px-1.5 text-left text-[12px] hover:bg-muted disabled:opacity-50">{busy === v ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Shuffle className="size-3" aria-hidden />}{l}</button>)}
+    </div>
+  );
+}
+
 type Fidele = { video: string; duree: number; plans: { debut: number; duree: number; type: string; texte_original: string; texte: string }[] };
 
 /** Recréation fidèle : la pub d'origine à côté, plan par plan (son texte, le nôtre). Un clic sur un plan le sélectionne des deux côtés. */
