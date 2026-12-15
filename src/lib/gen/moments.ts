@@ -9,19 +9,20 @@ export type Candidat = Moment & { src: string; fil?: boolean };
 const FILES = "https://generativelanguage.googleapis.com";
 
 /** Met la vidéo chez Gemini (Files API, envoi en une fois) et attend qu'elle soit lisible. */
-export async function envoyer(key: string, bytes: Buffer, mime: string, nom: string) {
+export async function envoyer(key: string, data: Buffer | { flux: ReadableStream<Uint8Array>; taille: number }, mime: string, nom: string) {
+  const len = Buffer.isBuffer(data) ? data.length : data.taille;
   const start = await fetch(`${FILES}/upload/v1beta/files`, {
     method: "POST",
-    headers: { "x-goog-api-key": key, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.length), "X-Goog-Upload-Header-Content-Type": mime, "Content-Type": "application/json" },
+    headers: { "x-goog-api-key": key, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(len), "X-Goog-Upload-Header-Content-Type": mime, "Content-Type": "application/json" },
     body: JSON.stringify({ file: { display_name: nom.slice(0, 100) } }),
   });
   const url = start.headers.get("x-goog-upload-url");
   if (!url) throw new Error(`Envoi à Gemini refusé (${start.status}).`);
-  const up = await fetch(url, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.length) }, body: new Uint8Array(bytes) });
+  const up = await fetch(url, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(len) }, body: Buffer.isBuffer(data) ? new Uint8Array(data) : data.flux, ...(Buffer.isBuffer(data) ? {} : { duplex: "half" }) } as RequestInit);
   const j = (await up.json().catch(() => null)) as { file?: { name: string; uri: string; state?: string } } | null;
   if (!j?.file) throw new Error(`Envoi à Gemini échoué (${up.status}).`);
   let f = j.file;
-  for (let i = 0; i < 40 && f.state !== "ACTIVE"; i++) {
+  for (let i = 0; i < 60 && f.state !== "ACTIVE"; i++) {
     if (f.state === "FAILED") throw new Error("Gemini n'a pas pu lire la vidéo.");
     await new Promise((r) => setTimeout(r, 3000));
     f = (await fetch(`${FILES}/v1beta/${f.name}`, { headers: { "x-goog-api-key": key } }).then((r) => r.json())) as typeof f;
@@ -36,10 +37,20 @@ export async function analyserVideo(db: SupabaseClient, id: string): Promise<Mom
   if (!key) throw new Error("GEMINI_API_KEY manquante.");
   const { data: a } = await db.from("ads_assets").select("id, nom, fichier, meta").eq("id", id).single();
   if (!a) throw new Error("Vidéo introuvable.");
-  const { data: blob, error } = await db.storage.from("creas").download(a.fichier as string);
-  if (!blob) throw new Error(error?.message ?? "Téléchargement impossible.");
-  const mime = blob.type?.startsWith("video/") ? blob.type : "video/mp4";
-  const f = await envoyer(key, Buffer.from(await blob.arrayBuffer()), mime, String(a.nom ?? id));
+  // Une démo filmée pèse jusqu'à 400 Mo : on la passe en flux de Supabase à Gemini, sans la garder en mémoire.
+  // Le compteur d'essais évite qu'une vidéo qui fait planter la fonction bloque toute la file.
+  const meta = (a.meta as Record<string, unknown> | null) ?? {};
+  const essais = Number(meta.moments_essais ?? 0);
+  if (essais >= 2) { await db.from("ads_assets").update({ meta: { ...meta, moments_erreur: "Analyse impossible après deux essais." } }).eq("id", id); throw new Error("Analyse impossible après deux essais."); }
+  await db.from("ads_assets").update({ meta: { ...meta, moments_essais: essais + 1 } }).eq("id", id);
+  const { data: s, error } = await db.storage.from("creas").createSignedUrl(a.fichier as string, 3600);
+  if (!s) throw new Error(error?.message ?? "Lien de la vidéo impossible.");
+  const src = await fetch(s.signedUrl);
+  const taille = Number(src.headers.get("content-length"));
+  if (!src.ok || !src.body || !taille) throw new Error(`Téléchargement impossible (${src.status}).`);
+  const type = src.headers.get("content-type") ?? "";
+  const mime = type.startsWith("video/") ? type : "video/mp4";
+  const f = await envoyer(key, { flux: src.body, taille }, mime, String(a.nom ?? id));
   const res = await fetch(`${ENDPOINT}/${MODEL}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
