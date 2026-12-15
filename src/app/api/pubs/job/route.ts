@@ -140,6 +140,9 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ error: "Action inconnue." }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
+    const err = (e instanceof Error ? `${e.message} ${e.stack?.split("\n").slice(1, 3).join(" ") ?? ""}` : String(e)).slice(0, 500);
+    console.error("job", body.action, err);
+    await db.from("ads_jobs").update({ erreur: err, updated_at: new Date().toISOString() }).eq("id", job.id);
+    return NextResponse.json({ error: err }, { status: 502 });
   }
 }

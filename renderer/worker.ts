@@ -20,8 +20,9 @@ async function runJob(QG: string, JOB: string, TOKEN: string) {
   for (let i = 0; i < 200; i++) {
     // Une demande peut échouer (étape longue côté QG, réseau) : on réessaie deux fois avant d'abandonner.
     let next: Record<string, unknown> | null = null;
-    for (let essai = 0; essai < 3 && !next; essai++) next = await call({ action: "suivante" }).catch((e) => { console.error("suivante", e); return null; });
-    if (!next) break;
+    let derniere = "";
+    for (let essai = 0; essai < 3 && !next; essai++) next = await call({ action: "suivante" }).catch((e) => { derniere = e instanceof Error ? e.message : String(e); console.error("suivante", e); return null; });
+    if (!next) { await call({ action: "fini", erreur: `Préparation : ${derniere}` }).catch(() => {}); return; }
     if (next.fini) break;
     if (next.sauter) continue;
     const id = next.id as string;
