@@ -78,12 +78,16 @@ export function squelette(d: Decoupe, base: { style: string }[]): PlanMontage[] 
   const outro = base.findIndex((p) => p.style === "outro");
   const autres = base.map((p, i) => (p.style !== "demo" && p.style !== "outro" ? i : -1)).filter((i) => i >= 0);
   let a = 0, dm = 0;
+  // Un plan de la recette repris plusieurs fois continue sa vidéo là où il s'était arrêté, au lieu de rejouer le même passage.
+  const deja = new Map<number, number>();
   return d.plans.map((p) => {
     let b: number;
     if (p.type === "outro" && outro >= 0) b = outro;
     else if (p.type === "demo" && demos.length) b = demos[dm++ % demos.length];
     else b = autres.length ? autres[Math.min(a++, autres.length - 1)] : demos[0] ?? 0;
     // Plusieurs plans d'images de suite : on avance dans les plans de la recette, puis on reste sur le dernier.
-    return { base: b, duree: p.duree, ...(p.texte.trim() ? { texte: p.texte.trim(), y: p.y } : { texte: "" }) };
+    const debut = deja.get(b);
+    deja.set(b, (debut ?? 0) + p.duree);
+    return { base: b, duree: p.duree, ...(debut ? { debut: Math.round(debut * 100) / 100 } : {}), ...(p.texte.trim() ? { texte: p.texte.trim(), y: p.y } : { texte: "" }) };
   });
 }

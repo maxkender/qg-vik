@@ -357,6 +357,7 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     <div className="mx-auto w-full max-w-[330px]"><Apercu id={crea.id} brouillon={brouillon} onDonnees={charge} cible={cible} /><p className="mt-1 text-center text-[10.5px] text-muted-foreground">Aperçu en direct · la musique change au rendu</p></div>
     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto pr-1">
       {donnees && montage && <Timeline base={donnees.base} sources={donnees.sources} montage={montage} onChange={changeMontage} sel={Math.min(planSel, montage.length - 1)} onSel={setPlanSel} />}
+      {(crea.props as { fidele?: Fidele }).fidele && <Original f={(crea.props as { fidele: Fidele }).fidele} montage={montage ?? []} sel={planSel} onSel={setPlanSel} />}
       {crea.hook_texte !== null && <label className="flex flex-col gap-1"><span className={label}>Accroche</span><textarea value={accroche} onChange={(e) => setAccroche(e.target.value)} rows={2} className={cn(field, "h-auto py-1 text-[12px]")} /></label>}
       <div className="flex flex-col gap-1"><span className={label}>Musique</span>
         <select value={musique} onChange={(e) => setMusique(e.target.value)} aria-label="Musique" className={cn(field, "h-7 text-[12px]")}>
@@ -442,6 +443,38 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
 }
 
 /** Modifier une créa en une phrase : « mets du Satie », « texte plus gros », « remplace la 3e œuvre ». */
+type Fidele = { video: string; duree: number; plans: { debut: number; duree: number; type: string; texte_original: string; texte: string }[] };
+
+/** Recréation fidèle : la pub d'origine à côté, plan par plan (son texte, le nôtre). Un clic sur un plan le sélectionne des deux côtés. */
+function Original({ f, montage, sel, onSel }: { f: Fidele; montage: { texte?: string; duree?: number }[]; sel: number; onSel: (i: number) => void }) {
+  const [url, setUrl] = useState<string>();
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => { void supabaseBrowser().storage.from("creas").createSignedUrl(f.video, 3600).then(({ data }) => setUrl(data?.signedUrl)); }, [f.video]);
+  const choisir = (i: number) => { onSel(i); if (video.current) { video.current.currentTime = f.plans[i]?.debut ?? 0; void video.current.play().catch(() => {}); } };
+  return (
+    <details open className="rounded-lg border border-line p-2">
+      <summary className="cursor-pointer text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Original · {f.plans.length} plans · {f.duree.toFixed(1)} s</summary>
+      <div className="mt-2 grid grid-cols-[110px_minmax(0,1fr)] gap-2">
+        {url ? <video ref={video} src={url} controls playsInline className="aspect-[9/16] w-full rounded-md bg-black object-contain" /> : <div className="aspect-[9/16] rounded-md bg-muted" />}
+        <ol className="flex max-h-[200px] flex-col gap-1 overflow-y-auto text-[11.5px]">
+          {f.plans.map((p, i) => (
+            <li key={i}>
+              <button type="button" onClick={() => choisir(i)} className={cn("grid w-full grid-cols-[1.5rem_2.6rem_minmax(0,1fr)] gap-1 rounded px-1 py-0.5 text-left transition-colors duration-100", sel === i ? "bg-now/15" : "hover:bg-muted")}>
+                <span className="font-mono text-faint">{i + 1}</span>
+                <span className="font-mono text-muted-foreground">{p.duree.toFixed(1)}s</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-muted-foreground" title={p.texte_original}>{p.texte_original || <i>{p.type}</i>}</span>
+                  {montage[i]?.texte ? <span className="block truncate" title={montage[i].texte}>{montage[i].texte}</span> : null}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </details>
+  );
+}
+
 function Commande({ id }: { id: string }) {
   const [ordre, setOrdre] = useState("");
   const [busy, setBusy] = useState(false);
