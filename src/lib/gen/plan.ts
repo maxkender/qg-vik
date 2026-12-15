@@ -174,7 +174,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   const needsArt = recipe.plans.some((p) => p.fond === "oeuvre" || p.style === "homescreen" || (p.style === "montage" && p.fond !== "tableau"));
   const kinds = new Set(recipe.plans.flatMap((p) => Object.values(p.textes ?? {})));
   const { data: reactions } = recipe.plans.some((p) => p.fond === "reaction")
-    ? await db.from("ads_assets").select("id, meta").contains("tags", ["reaction"]).or(`app_slug.eq.${q.app},app_slug.is.null`)
+    ? await db.from("ads_assets").select("id, meta").contains("tags", [recipe.plans.find((p) => p.fond === "reaction")?.tag ?? "reaction"]).or(`app_slug.eq.${q.app},app_slug.is.null`)
     : { data: [] as { id: string; meta: unknown }[] };
   // Les photos de réaction encore « à valider » dans Photos ne servent pas.
   const reactionsOk = (reactions ?? []).filter((r) => (r.meta as { statut?: string } | null)?.statut !== "proposee");
