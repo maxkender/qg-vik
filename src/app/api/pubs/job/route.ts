@@ -11,6 +11,8 @@ export async function POST(request: NextRequest) {
   const db = adminDb();
   const job = await checkJob(db, body.job ?? "", body.token ?? "");
   if (!job) return NextResponse.json({ error: "Travail inconnu ou terminé." }, { status: 403 });
+  // Signe de vie à chaque appel : un travail muet depuis 12 min est repris par le serveur de montage.
+  await db.from("ads_jobs").update({ updated_at: new Date().toISOString() }).eq("id", job.id);
   const touch = (extra: Record<string, unknown> = {}) => db.from("ads_jobs").update({ statut: "en_cours", updated_at: new Date().toISOString(), ...extra }).eq("id", job.id);
   try {
     if (job.kind === "rendu") {

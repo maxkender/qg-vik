@@ -1,3 +1,4 @@
 reference/
 LANCER.md
-renderer
+renderer/node_modules
+renderer/out

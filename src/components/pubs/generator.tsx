@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import type { Reglage as RecipeReglage } from "@/lib/gen/recipe";
+import type { Brouillon } from "./apercu";
+
 import { ArrowUp, Check, ChevronDown, CornerDownLeft, Download, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
@@ -14,6 +18,8 @@ import { uploadGros } from "@/lib/supabase/upload-gros";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsAsset, AdsFormat, GenCrea, GenHook } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const Apercu = dynamic(() => import("./apercu").then((m) => m.Apercu), { ssr: false, loading: () => <div className="aspect-[9/16] w-full animate-pulse rounded-lg bg-muted" /> });
 
 const post = (body: object) => fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "réseau" }));
 const chip = (on: boolean) => cn("h-7 shrink-0 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
@@ -191,7 +197,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
 }
 
 type Art = { slug: string; titre: string; artiste?: string; image: string };
-type Reglage = { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" };
+type Reglage = RecipeReglage;
 const DEMOS = [["plein", "Écran plein"], ["main", "En main"], ["coupes", "Coupes"], ["zoom", "Zoom tableau"], ["filmee", "Filmée"]] as const;
 const STYLES_TEXTE = [["boite", "Boîte noire"], ["classique", "Blanc"], ["boite_blanche", "Boîte blanche"], ["contour", "Contour"]] as const;
 
@@ -208,6 +214,10 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const [outroSous, setOutroSous] = useState(props.outro ? props.outro.sous ?? "" : "");
   const [styleTexte, setStyleTexte] = useState<Reglage["style"]>(props.texte?.style);
   const [demo, setDemo] = useState<string | undefined>((crea.props as { demo?: string }).demo);
+  const [apparition, setApparition] = useState<Reglage["apparition"]>(props.texte?.apparition ?? "tout");
+  const [hautImage, setHautImage] = useState(props.texte?.image ?? 0.36);
+  const [rythme, setRythme] = useState(props.texte?.rythme ?? 2.2);
+  const [accent, setAccent] = useState(props.texte?.accent ?? "#FF9F1C");
   const me = useMe();
   const [envoi, setEnvoi] = useState(false);
   /** Importer un son pour cette créa : il rejoint les musiques communes. */
@@ -239,6 +249,14 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
   const [photos, setPhotos] = useState(oeuvres0.length ? [] : crea.tableaux);
   const thumbs = useSigned([...oeuvres0.map((o) => o.image), ...crea.tableaux.map((id) => fichiers.get(id) ?? null)]);
 
+  const estHistoire = plans.some((p) => p.style === "story");
+  const brouillon = useMemo<Brouillon>(() => ({
+    accroche: crea.hook_texte ? { avant: crea.hook_texte, apres: accroche } : undefined,
+    histoire: props.histoire ? { avant: props.histoire, apres: histoire } : undefined,
+    texte: { taille, ...(position ? { position } : {}), ...(styleTexte ? { style: styleTexte } : {}), ...(estHistoire ? { apparition, image: hautImage, rythme, accent } : {}) },
+    durees,
+    points,
+  }), [crea.hook_texte, accroche, props.histoire, histoire, taille, position, styleTexte, estHistoire, apparition, hautImage, rythme, accent, durees, points]);
   function move(k: number) { setOrdre((o) => { const n = [...o]; [n[k - 1], n[k]] = [n[k], n[k - 1]]; return n; }); }
   async function save() {
     const changes: Record<string, unknown> = {};
@@ -256,6 +274,14 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
     else if (outroOn && (props.outro === false || outroTexte !== (props.outro ? props.outro.texte ?? "" : "") || outroSous !== (props.outro ? props.outro.sous ?? "" : ""))) changes.outro = { texte: outroTexte, sous: outroSous };
     if (demo && demo !== (crea.props as { demo?: string }).demo) changes.demo = demo;
     if (styleTexte && styleTexte !== props.texte?.style) changes.texte = { ...((changes.texte as object | undefined) ?? {}), style: styleTexte };
+    if (estHistoire) {
+      const t: Reglage = {};
+      if (apparition !== (props.texte?.apparition ?? "tout")) t.apparition = apparition;
+      if (hautImage !== (props.texte?.image ?? 0.36)) t.image = hautImage;
+      if (rythme !== (props.texte?.rythme ?? 2.2)) t.rythme = rythme;
+      if (accent !== (props.texte?.accent ?? "#FF9F1C")) t.accent = accent;
+      if (Object.keys(t).length) changes.texte = { ...((changes.texte as object | undefined) ?? {}), ...t };
+    }
     if (!voixId && props.voix) changes.voix = null;
     else if (voixId && voixTexte.trim() && (voixId !== props.voix?.id || voixTexte.trim() !== props.voix?.texte)) changes.voix = { id: voixId, texte: voixTexte.trim() };
     if (photos.length && photos.join() !== crea.tableaux.join()) changes.tableaux = photos;
@@ -272,7 +298,10 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
 
   const label = "text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground";
   return (
-    <div className="mt-1 flex flex-col gap-2 rounded-lg border border-line bg-background/60 p-2">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onClick={onClose}>
+    <div className="grid max-h-full w-full max-w-[860px] grid-cols-1 gap-3 overflow-hidden rounded-xl border border-line bg-background p-3 shadow-xl sm:grid-cols-[minmax(0,330px)_1fr]" onClick={(e) => e.stopPropagation()}>
+    <div className="mx-auto w-full max-w-[330px]"><Apercu id={crea.id} brouillon={brouillon} /><p className="mt-1 text-center text-[10.5px] text-muted-foreground">Aperçu en direct · la musique et les œuvres changent au rendu</p></div>
+    <div className="flex min-h-0 flex-col gap-2 overflow-y-auto pr-1">
       {crea.hook_texte !== null && <label className="flex flex-col gap-1"><span className={label}>Accroche</span><textarea value={accroche} onChange={(e) => setAccroche(e.target.value)} rows={2} className={cn(field, "h-auto py-1 text-[12px]")} /></label>}
       <div className="flex flex-col gap-1"><span className={label}>Musique</span>
         <select value={musique} onChange={(e) => setMusique(e.target.value)} aria-label="Musique" className={cn(field, "h-7 text-[12px]")}>
@@ -299,6 +328,16 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
         <div className="flex gap-1">{(["haut", "centre", "bas"] as const).map((p) => <button key={p} type="button" className={chip(position === p)} onClick={() => setPosition(position === p ? undefined : p)}>{p}</button>)}</div>
         <div className="flex flex-wrap gap-1">{STYLES_TEXTE.map(([v, l]) => <button key={v} type="button" className={chip((styleTexte ?? "boite") === v)} onClick={() => setStyleTexte(v)}>{l}</button>)}</div>
       </div>
+      {estHistoire && (
+        <div className="flex flex-col gap-1"><span className={label}>Histoire · mise en page</span>
+          <div className="flex gap-1">{([["tout", "Texte d'un coup"], ["progressif", "Paragraphe par paragraphe"]] as const).map(([v, l]) => <button key={v} type="button" className={chip(apparition === v)} onClick={() => setApparition(v)}>{l}</button>)}</div>
+          <label className="flex items-center gap-2 text-[11px] text-muted-foreground">Images<input type="range" min={0.2} max={0.6} step={0.02} value={hautImage} onChange={(e) => setHautImage(Number(e.target.value))} className="flex-1 accent-foreground" /><span className="w-9 text-right font-mono">{Math.round(hautImage * 100)} %</span></label>
+          <label className="flex items-center gap-2 text-[11px] text-muted-foreground">Défilé<input type="range" min={0.8} max={5} step={0.2} value={rythme} onChange={(e) => setRythme(Number(e.target.value))} className="flex-1 accent-foreground" /><span className="w-9 text-right font-mono">{rythme.toFixed(1)} s</span></label>
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">Surlignage
+            {["#FF9F1C", "#FFD60A", "#FF5C5C", "#4CD964", "#5AC8FA", "#FFFFFF"].map((c) => <button key={c} type="button" onClick={() => setAccent(c)} aria-label={c} className={cn("size-5 rounded-full border", accent === c ? "border-foreground ring-2 ring-foreground/30" : "border-line")} style={{ background: c }} />)}
+          </div>
+        </div>
+      )}
       {props.histoire !== undefined && <label className="flex flex-col gap-1"><span className={label}>Histoire</span><textarea value={histoire} onChange={(e) => setHistoire(e.target.value)} rows={6} className={cn(field, "h-auto py-1 text-[12px]")} /><span className="text-[10.5px] text-muted-foreground">Un paragraphe par ligne · *mots* en orange</span></label>}
       {props.pseudo !== undefined && <label className="flex flex-col gap-1"><span className={label}>Pseudo</span><input value={pseudo} onChange={(e) => setPseudo(e.target.value)} className={cn(field, "h-7 text-[12px]")} /></label>}
       {plans.some((p) => p.style === "demo") && (
@@ -350,6 +389,8 @@ function Editor({ crea, format, assets, onClose }: { crea: GenCrea; format?: Ads
         <button type="button" disabled={busy} onClick={() => void save()} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}>{busy ? "Envoi…" : "Re-rendre"}</button>
         <button type="button" onClick={onClose} className={cn(btn, "h-7 px-2 text-[12px]")}>Annuler</button>
       </div>
+    </div>
+    </div>
     </div>
   );
 }

@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
     turbopackFileSystemCacheForBuild: false,
   },
   turbopack: {
+    // L'aperçu des créas joue les composants du moteur de rendu (renderer/) : une seule copie de React et de Remotion.
+    resolveAlias: { remotion: "./node_modules/remotion", react: "./node_modules/react", "react-dom": "./node_modules/react-dom", "lucide-react": "./node_modules/lucide-react" },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

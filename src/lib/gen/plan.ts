@@ -235,7 +235,7 @@ const sign = async (db: SupabaseClient, ids: string[]) => {
 };
 
 /** Les données de rendu d'une créa : sa recette remplie, avec des liens signés (6 h) vers les fichiers. */
-export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom: string; props: RenderProps }> {
+export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom: string; props: RenderProps; idx: number[] }> {
   const { data: c } = await db.from("gen_creas").select("*").eq("id", id).single();
   if (!c) throw new Error("Créa introuvable.");
   const { data: fmt } = await db.from("ads_formats").select("recette").eq("id", c.format_id).single();
@@ -328,6 +328,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
       textes: Object.fromEntries(Object.entries(p.textes ?? {}).map(([k, v]) => [k, fill[v] ?? ""])),
       ...(photos ? { oeuvres: photos } : p.style === "montage" ? { oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })) } : {}),
       ...(p.style === "demo" && (clip || filmee) ? { video: clip ?? filmee?.url ?? "", fil: clipFil, variante, debut: moment && !moment.src.startsWith("filmee:") ? moment.debut : variante === "zoom" ? 0.6 : MOMENTS[Math.floor(seed(c.id, 3) * MOMENTS.length)], points, ...(variante === "filmee" && filmee ? { filmee: filmee.url, filmee_debut: moment?.src.startsWith("filmee:") ? moment.debut : filmee.secondes ? Math.round(seed(c.id, 13) * Math.max(0, filmee.secondes - (durees[pi] ?? p.duree) - 1) * 10) / 10 : 0 } : {}) } : {}),
+      ...(p.style === "story" ? { oeuvres: oeuvres.slice(0, p.oeuvres ?? 6).map((o) => ({ image: o.image, titre: o.titre, sous_titre: "", texte: "" })) } : {}),
       ...(p.style === "lockscreen" && p.oeuvres ? { oeuvres: oeuvres.slice(0, p.oeuvres).map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(", "), texte: o.texte })) } : {}),
       ...(p.style === "homescreen" ? {
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
@@ -352,5 +353,5 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     const last = [...plans].reverse().find((p) => p.fond.type === "image");
     plans.push({ style: "outro", duree: Math.round(Math.max(2.6, lecture(texte)) * 10) / 10, anim: "aucune", fond: last?.fond ?? (oeuvres[0] ? { type: "image", url: oeuvres[0].image } : { type: "couleur", couleur: "#111" }), textes: { texte, sous: cp.outro?.sous ?? s0 }, app: { nom, icone: iconUrl?.signedUrl ?? null, widget: "" } });
   }
-  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, voix: voixUrl?.signedUrl ?? null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte } };
+  return { nom: c.nom, props: { langue: c.langue, date: lockDate(c.langue), heure: needsApp || recipe.plans.some((p) => p.style === "montage") ? "9:41" : "06:00", musique: c.musique ? urls.get(c.musique) ?? null : null, voix: voixUrl?.signedUrl ?? null, plans, texte: (c.props as { texte?: RenderProps["texte"] })?.texte }, idx: planIdx };
 }

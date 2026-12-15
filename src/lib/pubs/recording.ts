@@ -61,10 +61,12 @@ type Job = { id: string; kind: string; statut: string; token_hash: string; expir
 
 /** Le serveur de montage prend le plus ancien rendu en file : nouveau jeton à usage unique, valable 3 h. */
 export async function takeRenderJob(db: SupabaseClient) {
-  const { data: rows } = await db.from("ads_jobs").select("id").eq("kind", "rendu").eq("statut", "file").order("created_at").limit(1);
+  // Un travail sans nouvelles depuis 12 min (serveur de montage redémarré en route) est repris là où il en était.
+  const perdu = new Date(Date.now() - 12 * 60_000).toISOString();
+  const { data: rows } = await db.from("ads_jobs").select("id, statut").eq("kind", "rendu").or(`statut.eq.file,and(statut.in.(lance,en_cours),updated_at.lt.${perdu})`).order("created_at").limit(1);
   if (!rows?.length) return null;
   const token = randomBytes(24).toString("hex");
-  const { data } = await db.from("ads_jobs").update({ statut: "lance", token_hash: sha(token), expires_at: new Date(Date.now() + 3 * 3600_000).toISOString(), updated_at: new Date().toISOString() }).eq("id", rows[0].id).eq("statut", "file").select("id");
+  const { data } = await db.from("ads_jobs").update({ statut: "lance", token_hash: sha(token), expires_at: new Date(Date.now() + 3 * 3600_000).toISOString(), updated_at: new Date().toISOString() }).eq("id", rows[0].id).eq("statut", rows[0].statut as string).select("id");
   return data?.length ? { job: rows[0].id as string, token } : null;
 }
 

@@ -2,13 +2,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callGemini } from "@/lib/assistant/gemini";
 import { drawArtworks } from "@/lib/gen/plan";
-import type { Recipe } from "@/lib/gen/recipe";
+import type { Recipe, Reglage } from "@/lib/gen/recipe";
 
 type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
 export type Changes = {
   accroche?: string | null; musique?: string | null; demo?: "plein" | "main" | "coupes" | "zoom" | "filmee";
   remplacer_oeuvres?: number[]; retirer_oeuvres?: number[]; ordre_oeuvres?: number[];
-  durees?: Record<string, number>; texte?: { taille?: number; position?: "haut" | "centre" | "bas"; style?: "boite" | "classique" | "boite_blanche" | "contour" } | null;
+  durees?: Record<string, number>; texte?: Reglage | null;
   tableaux?: string[];
   histoire?: string; pseudo?: string; points?: string[]; outro?: { texte?: string; sous?: string } | false;
   voix?: { id?: string; texte?: string } | null; reponse?: string;
@@ -100,6 +100,10 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
     const t = { ...(props.texte ?? {}) };
     if (ch.texte.taille) t.taille = Math.min(1.6, Math.max(0.6, Number(ch.texte.taille)));
     if (ch.texte.position && ["haut", "centre", "bas"].includes(ch.texte.position)) t.position = ch.texte.position;
+    if (ch.texte.apparition === "tout" || ch.texte.apparition === "progressif") t.apparition = ch.texte.apparition;
+    if (ch.texte.image != null && Number.isFinite(Number(ch.texte.image))) t.image = Math.min(0.6, Math.max(0.2, Number(ch.texte.image)));
+    if (ch.texte.rythme != null && Number.isFinite(Number(ch.texte.rythme))) t.rythme = Math.min(6, Math.max(0.5, Number(ch.texte.rythme)));
+    if (typeof ch.texte.accent === "string" && /^#[0-9a-f]{6}$/i.test(ch.texte.accent)) t.accent = ch.texte.accent;
     next.texte = t;
   }
   // Textes de la créa, modifiés à la main.

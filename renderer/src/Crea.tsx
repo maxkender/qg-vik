@@ -26,7 +26,7 @@ function PlanView({ plan, props, first, start }: { plan: Plan; props: CreaProps;
       {plan.style === "homescreen" && <HomeScreen fond={plan.fond} frames={frames} heure={props.heure} langue={props.langue} oeuvres={plan.oeuvres ?? []} jours={plan.jours ?? []} app={plan.app ?? { nom: "", icone: null, widget: "" }} plaque={plan.plaque} />}
       {plan.style === "montage" && <Montage oeuvres={plan.oeuvres ?? []} frames={frames} start={start} beats={props.beats ?? []} texte={plan.textes.texte ?? ""} reglage={props.texte} look={plan.look} />}
       {plan.style === "demo" && plan.video && <Demo video={plan.video} fil={plan.fil} filmee={plan.filmee} filmeeDebut={plan.filmee_debut} variante={plan.variante} debut={plan.debut ?? 0} fond={plan.fond.type === "image" ? plan.fond.url : null} frames={frames} texte={plan.textes.texte ?? ""} points={plan.points ?? []} start={start} beats={props.beats ?? []} reglage={props.texte} />}
-      {plan.style === "story" && <Story fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} />}
+      {plan.style === "story" && <Story fond={plan.fond} oeuvres={plan.oeuvres} frames={frames} texte={plan.textes.texte ?? ""} reglage={props.texte} />}
       {plan.style === "tweet" && <Tweet fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} pseudo={plan.pseudo ?? plan.textes.pseudo ?? ""} icone={plan.icone ?? null} />}
       {plan.style === "reaction" && <Reaction fond={plan.fond} frames={frames} texte={plan.textes.texte ?? ""} bulle={plan.bulle} position={props.texte?.position ?? plan.position} reglage={props.texte} />}
       {plan.style === "outro" && <Outro fond={plan.fond} app={plan.app ?? { nom: "", icone: null }} texte={plan.textes.texte ?? ""} sous={plan.textes.sous ?? ""} />}
