@@ -7,11 +7,14 @@ export type Fond = { type: "image"; url: string } | { type: "video"; url: string
 export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo" | "story" | "tweet" | "reaction" | "outro";
 export type Anim = "zoom_lent" | "fondu" | "aucune";
 /** Une œuvre montrée dans un widget (écran d'accueil Artura). */
+export type Plaque = { url: string; w: number; h: number; widget: [number, number, number, number]; coupe: number; rayon: number };
 export type Oeuvre = { image: string; titre: string; sous_titre: string; texte: string };
 export type Plan = {
   style: Style; fond: Fond; duree: number; anim: Anim; textes: Record<string, string>;
   /** Écran d'accueil : les œuvres du widget, une par jour, le nom des jours, et l'app (nom, icône, titre du widget). */
   oeuvres?: Oeuvre[]; jours?: string[]; app?: { nom: string; icone: string | null; widget: string };
+  /** Écran d'accueil réel : une capture de vrai iPhone ; seul l'intérieur du widget change (rectangle en px de la capture). */
+  plaque?: Plaque;
   /** Démo : la vidéo de l'app (enregistrée sur le simulateur), et où commencer dedans (s). */
   video?: string; debut?: number;
   /** Démo : le fil de l'app filmé (tableaux qui défilent) et la mise en scène tirée pour cette créa. */ fil?: string | null; variante?: "plein" | "main" | "coupes" | "zoom" | "filmee";

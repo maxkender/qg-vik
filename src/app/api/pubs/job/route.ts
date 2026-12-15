@@ -33,6 +33,20 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ sauter: true });
           }
         }
+        // 0 bis. Sons repris des concurrents : l'IA reconnaît le morceau, puis on va chercher l'original libre de droits.
+        {
+          const { sonAIdentifier, identifierSon, remplacerParOriginal } = await import("@/lib/gen/morceau");
+          const son = await sonAIdentifier(db);
+          if (son) {
+            await identifierSon(db, son).then(() => remplacerParOriginal(db, son, job.created_by ?? "?")).then(async (o) => {
+              if (!o.ok) { const { data: a } = await db.from("ads_assets").select("meta").eq("id", son).single(); await db.from("ads_assets").update({ meta: { ...((a?.meta as object) ?? {}), original_raison: o.raison } }).eq("id", son); }
+            }, async (e) => {
+              const { data: a } = await db.from("ads_assets").select("meta").eq("id", son).single();
+              await db.from("ads_assets").update({ meta: { ...((a?.meta as object) ?? {}), morceau_erreur: msg(e) } }).eq("id", son);
+            });
+            return NextResponse.json({ sauter: true });
+          }
+        }
         // 1. Vidéos Veo (elles arrivent ensuite dans Photos, à valider).
         if (r.veo?.length && !r.veo_fait) {
           await save({ veo_fait: true });

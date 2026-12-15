@@ -2,7 +2,7 @@ import "server-only";
 import { choisirMoment, type Candidat, type Moment } from "@/lib/gen/moments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adSafe, appIcon, artworkTeaser, loadArtworks, loadWords, translateArtworks, type CatalogArtwork } from "@/lib/gen/sources";
-import type { Plan, Recipe, RenderProps } from "@/lib/gen/recipe";
+import type { Plan, Plaque, Recipe, RenderProps } from "@/lib/gen/recipe";
 
 const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 const shuffle = <T,>(list: T[]) => [...list].sort(() => Math.random() - 0.5);
@@ -105,6 +105,18 @@ const MOMENTS = [0.6, 1.9, 3.8, 5.8];
 /** Le temps qu'il faut pour lire un texte à l'écran (s) : ~3,3 mots par seconde, plus le temps de le repérer. */
 export const lecture = (t: string) => { const w = t.trim() ? t.trim().split(/\s+/).length : 0; return w ? Math.max(1.6, w / 3.3 + 0.8) : 0; };
 
+/** La capture d'écran d'accueil réelle d'une app (tag « plaque-accueil »), signée, avec le rectangle du widget. */
+async function plaqueAccueil(db: SupabaseClient, app: string, lg: string): Promise<Plaque | null> {
+  const { data } = await db.from("ads_assets").select("fichier, meta").eq("app_slug", app).contains("tags", ["plaque-accueil"]);
+  const rows = (data ?? []) as { fichier: string; meta: Omit<Plaque, "url"> & { langue?: string } }[];
+  const row = rows.find((r) => r.meta?.langue === lg) ?? rows[0];
+  if (!row?.meta?.widget) return null;
+  const { data: u } = await db.storage.from("creas").createSignedUrl(row.fichier, 6 * 3600);
+  if (!u?.signedUrl) return null;
+  const { w, h, widget, coupe, rayon } = row.meta;
+  return { url: u.signedUrl, w, h, widget, coupe, rayon };
+}
+
 const WIDGET: Record<string, string> = { fr: "ŒUVRE DU JOUR", en: "ARTWORK OF THE DAY", es: "OBRA DEL DÍA", de: "KUNSTWERK DES TAGES", it: "OPERA DEL GIORNO", pt: "OBRA DO DIA", nl: "KUNSTWERK VAN DE DAG" };
 const weekdays = (langue: string, count: number) => Array.from({ length: count }, (_, i) => {
   const s = new Intl.DateTimeFormat(langue.replace("_", "-"), { weekday: "long", timeZone: "Europe/Paris" }).format(new Date(Date.now() + i * 86_400_000));
@@ -146,7 +158,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    q.son ? db.from("ads_assets").select("id").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]) : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null),
+    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}"),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
@@ -179,7 +191,8 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
   // Les accroches tournent : chacune revient le moins possible.
   // Accroches écrites pour une demande précise (« Nouvelle créa ») : elles passent avant celles de la liste.
   const hookOrder = q.accroches?.length ? q.accroches.map((t, i) => ({ id: null, code: `b${i + 1}`, texte: t })) : shuffle(hooks ?? []);
-  const sonOrder = shuffle(sons ?? []);
+  // Un extrait de concurrent dont on a retrouvé l'original entier : on prend l'original.
+  const sonOrder = shuffle((sons ?? []).map((x) => { const o = (x as { meta?: { original_id?: string } }).meta?.original_id; return o ? { ...x, id: o } : x; }));
   const version = new Map<string, number>();
   for (const r of names ?? []) {
     const m = /^(.*)_v(\d+)$/.exec(r.nom as string);
@@ -237,6 +250,8 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   const { data: voixUrl } = voixPath ? await db.storage.from("creas").createSignedUrl(voixPath, 6 * 3600) : { data: null };
   const [icon, { data: appRow }] = needsApp || cp.outro !== false ? await Promise.all([appIcon(db, c.app_slug), db.from("apps").select("name").eq("slug", c.app_slug).maybeSingle()]) : [null, { data: null }];
   const { data: iconUrl } = icon ? await db.storage.from("creas").createSignedUrl(icon, 6 * 3600) : { data: null };
+  // Écran d'accueil réel : la capture d'un vrai iPhone de l'app (dans la langue de la créa si on l'a), widget repéré dedans.
+  const plaque = recipe.plans.some((p) => p.style === "homescreen") ? await plaqueAccueil(db, c.app_slug, lg) : null;
   const { data: artUrls } = oeuvres.length ? await db.storage.from("creas").createSignedUrls(oeuvres.map((o) => o.image), 6 * 3600) : { data: [] };
   for (const [i, o] of oeuvres.entries()) o.image = artUrls?.[i]?.signedUrl ?? o.image;
   const urls = await sign(db, [...c.tableaux, ...(c.musique ? [c.musique] : []), ...(capture ? [capture] : []), ...(cp.reaction ? [cp.reaction] : [])]);
@@ -318,6 +333,7 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
         oeuvres: oeuvres.map((o) => ({ image: o.image, titre: o.titre, sous_titre: [o.artiste, o.annee].filter(Boolean).join(" · "), texte: o.texte })),
         jours: weekdays(c.langue, Math.max(1, oeuvres.length)),
         app: { nom: appRow?.name ?? c.app_slug, icone: iconUrl?.signedUrl ?? null, widget: WIDGET[c.langue.slice(0, 2)] ?? WIDGET.en },
+        ...(plaque ? { plaque } : {}),
       } : {}),
     });
   }

@@ -9,7 +9,7 @@ export type Candidat = Moment & { src: string; fil?: boolean };
 const FILES = "https://generativelanguage.googleapis.com";
 
 /** Met la vidéo chez Gemini (Files API, envoi en une fois) et attend qu'elle soit lisible. */
-async function envoyer(key: string, bytes: Buffer, mime: string, nom: string) {
+export async function envoyer(key: string, bytes: Buffer, mime: string, nom: string) {
   const start = await fetch(`${FILES}/upload/v1beta/files`, {
     method: "POST",
     headers: { "x-goog-api-key": key, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.length), "X-Goog-Upload-Header-Content-Type": mime, "Content-Type": "application/json" },

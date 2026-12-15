@@ -1,6 +1,6 @@
 import { AbsoluteFill, Easing, Img, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { BookOpen, Calculator, Calendar, Camera, Clock, Cloud, Compass, Heart, Image as ImageIcon, Mail, Map as MapIcon, MessageCircle, Music, Phone, Podcast, Settings, ShoppingBag, StickyNote, Tv, Wallet, type LucideIcon } from "lucide-react";
-import type { Fond, Oeuvre } from "../../../src/lib/gen/recipe";
+import type { Fond, Oeuvre, Plaque } from "../../../src/lib/gen/recipe";
 import { FPS } from "../../../src/lib/gen/recipe";
 
 /**
@@ -63,7 +63,52 @@ function Widget({ o, label, w, h, k, zoom }: { o: Oeuvre; label: string; w: numb
   );
 }
 
-export function HomeScreen({ fond, frames, heure, langue, oeuvres, jours, app }: { fond: Fond; frames: number; heure: string; langue: string; oeuvres: Oeuvre[]; jours: string[]; app: { nom: string; icone: string | null; widget: string } }) {
+/**
+ * Écran d'accueil réel : la capture d'un vrai iPhone (icônes, barre d'état, fond d'écran tels quels), calée en haut.
+ * Seul l'intérieur du widget change : le tableau (fondu, léger zoom) et ses textes, dans la police du vrai widget.
+ */
+function HomeScreenReel({ plaque, frames, oeuvres, label }: { plaque: Plaque; frames: number; oeuvres: Oeuvre[]; label: string }) {
+  const frame = useCurrentFrame();
+  const { width } = useVideoConfig();
+  const s = width / plaque.w;
+  const [x0, y0, x1, y1] = plaque.widget;
+  const w = (x1 - x0) * s, hImg = (plaque.coupe - y0) * s, hTxt = (y1 - plaque.coupe) * s, r = plaque.rayon * s;
+  const per = Math.max(1, frames / Math.max(1, oeuvres.length));
+  const idx = Math.min(oeuvres.length - 1, Math.floor(frame / per));
+  const local = frame - idx * per;
+  const FONDU = 8;
+  const a = idx === 0 ? 1 : interpolate(local, [0, FONDU], [0, 1], { extrapolateRight: "clamp" });
+  const zoomOf = (l: number) => interpolate(l, [0, per + FONDU], [1.0, 1.06], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const layer = (o: Oeuvre, l: number, opacity: number, key: string) => (
+    <div key={key} style={{ position: "absolute", inset: 0, opacity }}>
+      <div style={{ position: "absolute", left: 0, top: 0, width: w, height: hImg, overflow: "hidden" }}>
+        <Img src={o.image} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoomOf(l)})` }} />
+      </div>
+      <div style={{ position: "absolute", left: 0, top: hImg, width: w, height: hTxt, background: "#fff", padding: `${37 * s}px ${37 * s}px 0`, boxSizing: "border-box", fontFamily: "Figtree, Inter, sans-serif", display: "flex", flexDirection: "column" }}>
+        <span style={{ color: BLUE, fontWeight: 700, fontSize: 23 * s, letterSpacing: 2.2 * s, lineHeight: 1.1 }}>{label}</span>
+        <span style={{ color: "#1d1d1f", fontWeight: 700, fontSize: 45 * s, lineHeight: 1.18, marginTop: 9 * s, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{o.titre}</span>
+        <span style={{ color: MUTED, fontSize: 28.5 * s, lineHeight: 1.25, marginTop: 6 * s, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{o.sous_titre}</span>
+        <span style={{ color: MUTED, fontSize: 28.5 * s, lineHeight: 1.27, marginTop: 12 * s, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.texte}</span>
+      </div>
+    </div>
+  );
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#000", overflow: "hidden" }}>
+      <Img src={plaque.url} style={{ position: "absolute", left: 0, top: 0, width, height: plaque.h * s }} />
+      <div style={{ position: "absolute", left: x0 * s, top: y0 * s, width: w, height: hImg + hTxt, borderRadius: r, overflow: "hidden", background: "#fff" }}>
+        {idx > 0 && oeuvres[idx - 1] && layer(oeuvres[idx - 1], local + per, 1, "prev")}
+        {oeuvres[idx] && layer(oeuvres[idx], local, a, "cur")}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+export function HomeScreen({ fond, frames, heure, langue, oeuvres, jours, app, plaque }: { fond: Fond; frames: number; heure: string; langue: string; oeuvres: Oeuvre[]; jours: string[]; app: { nom: string; icone: string | null; widget: string }; plaque?: Plaque }) {
+  if (plaque && oeuvres.length) return <HomeScreenReel plaque={plaque} frames={frames} oeuvres={oeuvres} label={app.widget} />;
+  return <HomeScreenDessine fond={fond} frames={frames} heure={heure} langue={langue} oeuvres={oeuvres} jours={jours} app={app} />;
+}
+
+function HomeScreenDessine({ fond, frames, heure, langue, oeuvres, jours, app }: { fond: Fond; frames: number; heure: string; langue: string; oeuvres: Oeuvre[]; jours: string[]; app: { nom: string; icone: string | null; widget: string } }) {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const k = width / 1080;

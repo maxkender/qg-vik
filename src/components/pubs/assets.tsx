@@ -128,6 +128,7 @@ export function Assets({ slug }: { slug: string }) {
                 </div>
                 <FormatSelect value={null} formats={formats.filter((f) => !(a.formats ?? []).includes(f.id))} onChange={(v) => v && void adsAssetsStore.update(a.id, { formats: [...(a.formats ?? []), v] })} className="w-full" />
                 <input key={a.tags.join(",")} defaultValue={a.tags.join(", ")} onBlur={(e) => setTags(a, e.target.value)} aria-label="Tags" placeholder="tags" className="bg-transparent text-[11.5px] text-muted-foreground outline-none" />
+                {a.type === "son" && <Morceau a={a} />}
                 <span className="font-mono text-[10.5px] text-faint">{size(a.taille)}</span>
               </div>
             </article>
@@ -135,5 +136,29 @@ export function Assets({ slug }: { slug: string }) {
         })}
       </div>
     </>
+  );
+}
+
+/** Le morceau reconnu par l'IA dans un son, et l'original libre de droits s'il a été retrouvé. */
+function Morceau({ a }: { a: AdsAsset }) {
+  const [busy, setBusy] = useState(false);
+  const meta = (a.meta ?? {}) as { morceau?: { reconnu: boolean; titre: string; compositeur: string; genre: string }; original_id?: string; original_raison?: string; morceau_erreur?: string; extrait_id?: string };
+  async function identifier() {
+    setBusy(true);
+    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "identifier_son", id: a.id }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { ok?: boolean; raison?: string; error?: string };
+    setBusy(false);
+    if (r.error) toast.error(r.error);
+    else if (r.ok) toast.success("Original trouvé et ajouté aux sons");
+    else if (r.raison) toast(r.raison);
+    void adsAssetsStore.load();
+  }
+  if (meta.extrait_id) return <span className="text-[11px] text-good">Original entier, libre de droits</span>;
+  const m = meta.morceau;
+  return (
+    <div className="flex flex-col gap-0.5 text-[11px]">
+      {m && <span className="truncate" title={m.genre}>{m.reconnu ? `${m.titre} · ${m.compositeur}` : `Non reconnu · ${m.genre}`}</span>}
+      {meta.original_id ? <span className="text-good">Remplacé par l&apos;original</span> : meta.original_raison ? <span className="text-muted-foreground">{meta.original_raison}</span> : null}
+      {!meta.original_id && <button type="button" disabled={busy} onClick={() => void identifier()} className="self-start text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">{busy ? "Écoute…" : m ? "Réécouter" : "Retrouver le morceau"}</button>}
+    </div>
   );
 }
