@@ -144,6 +144,18 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: true });
       }
       if (body.action === "erreur_crea" && body.id && (await reservee(body.id))) {
+        // Son sans piste audio : on l'écarte pour de bon et la créa repart avec une autre musique.
+        if (/does not contain any stream|Could not play audio|Invalid data found/i.test(body.erreur ?? "")) {
+          const { data: c } = await db.from("gen_creas").select("musique").eq("id", body.id).single();
+          const { data: son } = c?.musique ? await db.from("ads_assets").select("id, tags").eq("id", c.musique).single() : { data: null };
+          if (son) await db.from("ads_assets").update({ tags: [...new Set([...((son.tags as string[]) ?? []), "muet"])] }).eq("id", son.id);
+          const { data: autres } = await db.from("ads_assets").select("id").eq("type", "son").contains("tags", ["musique"]).not("tags", "cs", "{muet}").not("tags", "cs", "{extrait-remplace}").neq("id", c?.musique ?? "").limit(200);
+          const pick = autres?.length ? autres[Math.floor(Math.random() * autres.length)].id : null;
+          if (pick) {
+            await db.from("gen_creas").update({ musique: pick, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id);
+            return NextResponse.json({ ok: true });
+          }
+        }
         await db.from("gen_creas").update({ statut: "erreur", erreur: (body.erreur ?? "Rendu impossible").slice(0, 400) }).eq("id", body.id);
         return NextResponse.json({ ok: true });
       }

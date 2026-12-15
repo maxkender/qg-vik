@@ -39,7 +39,9 @@ async function localize(props: Record<string, unknown>) {
   let beats: number[] | null = null;
   let i = 0;
   for (const u of urls) {
-    const res = await fetch(u);
+    // Quelques essais : un fichier en cours de réécriture répond 400 un court instant.
+    let res = await fetch(u);
+    for (let essai = 0; !res.ok && essai < 3; essai++) { await new Promise((r) => setTimeout(r, 3000 * (essai + 1))); res = await fetch(u); }
     if (!res.ok) throw new Error(`Fichier introuvable (${res.status}) : ${u.split("?")[0]}`);
     const ext = path.extname(new URL(u).pathname) || "";
     const name = `f${i++}${ext}`;

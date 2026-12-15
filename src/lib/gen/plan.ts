@@ -44,6 +44,9 @@ export async function drawArtworks(db: SupabaseClient, app: string, langue: stri
   // Chaque œuvre est copiée dans le stockage du QG : le rendu ne dépend plus du stockage de l'app.
   const picks = (await Promise.all(ok.map(async (a) => {
     const path = `assets/${app}/oeuvres/${a.slug}.jpg`;
+    // Déjà copiée : on n'y touche pas (la réécrire pendant un rendu le fait échouer).
+    const { data: la } = await db.storage.from("creas").list(`assets/${app}/oeuvres`, { search: `${a.slug}.jpg` });
+    if (la?.some((f) => f.name === `${a.slug}.jpg`)) return { slug: a.slug, titre: tr.get(a.slug)?.titre ?? a.title, artiste: a.artist, annee: a.year, texte: tr.get(a.slug)?.texte ?? a.teaser, image: path };
     const res = await fetch(a.large, { cache: "no-store" }).catch(() => null);
     if (!res?.ok) return null;
     const { error } = await db.storage.from("creas").upload(path, Buffer.from(await res.arrayBuffer()), { contentType: res.headers.get("content-type") ?? "image/jpeg", upsert: true });
@@ -158,7 +161,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}"),
+    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}"),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
