@@ -157,6 +157,16 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ ok: true });
           }
         }
+        // Rendu trop lent (serveur chargé) : on réessaie deux fois avant de déclarer l'erreur.
+        if (/Timeout|delayRender/i.test(body.erreur ?? "")) {
+          const { data: c } = await db.from("gen_creas").select("props").eq("id", body.id).single();
+          const p = (c?.props ?? {}) as Record<string, unknown>;
+          const essais = Number(p._essais ?? 0);
+          if (essais < 2) {
+            await db.from("gen_creas").update({ props: { ...p, _essais: essais + 1 }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id);
+            return NextResponse.json({ ok: true });
+          }
+        }
         await db.from("gen_creas").update({ statut: "erreur", erreur: (body.erreur ?? "Rendu impossible").slice(0, 400) }).eq("id", body.id);
         return NextResponse.json({ ok: true });
       }

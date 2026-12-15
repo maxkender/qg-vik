@@ -105,8 +105,8 @@ const PAR_RENDU = Math.max(1, Math.floor(cpus().length / Math.max(1, Number(proc
 
 async function renderLocal(props: Record<string, unknown>, out: string, poster?: string) {
   const url = await serveUrl();
-  const composition = await selectComposition({ serveUrl: url, id: "Crea", inputProps: props, browserExecutable });
-  await renderMedia({ composition, serveUrl: url, codec: "h264", audioCodec: "aac", outputLocation: out, inputProps: props, browserExecutable, crf: 20, pixelFormat: "yuv420p", chromiumOptions: { gl: "angle" }, concurrency: PAR_RENDU });
+  const composition = await selectComposition({ serveUrl: url, id: "Crea", inputProps: props, browserExecutable, timeoutInMilliseconds: 180_000 });
+  await renderMedia({ composition, serveUrl: url, codec: "h264", audioCodec: "aac", outputLocation: out, inputProps: props, browserExecutable, crf: 20, pixelFormat: "yuv420p", chromiumOptions: { gl: "angle" }, concurrency: PAR_RENDU, timeoutInMilliseconds: 180_000, offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024 });
   if (poster) await renderStill({ composition, serveUrl: url, output: poster, inputProps: props, frame: Math.min(composition.durationInFrames - 1, Math.round(composition.durationInFrames * 0.55)), imageFormat: "jpeg", jpegQuality: 85, browserExecutable });
 }
 
