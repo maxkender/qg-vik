@@ -16,23 +16,35 @@ async function videoModels(key: string): Promise<string[]> {
   if (process.env.GEMINI_VIDEO_MODEL) return [process.env.GEMINI_VIDEO_MODEL];
   if (cached) return [cached];
   const names: string[] = [];
+  let total = 0;
   liste = "";
   let page = "";
   for (let i = 0; i < 5; i++) {
     const res = await fetch(`${ENDPOINT}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers: { "x-goog-api-key": key }, cache: "no-store" });
     const data = (await res.json().catch(() => ({}))) as { models?: { name: string; supportedGenerationMethods?: string[] }[]; nextPageToken?: string; error?: { message?: string } };
+    total += data.models?.length ?? 0;
     if (!res.ok) liste = `liste des modèles : ${res.status} ${(data.error?.message ?? "").slice(0, 120)}`;
     // Tout modèle vidéo que la clé voit (Veo ou son successeur), pas seulement les noms connus.
     names.push(...(data.models ?? []).filter((m) => /veo/i.test(m.name) || m.supportedGenerationMethods?.includes("predictLongRunning")).map((m) => m.name.replace(/^models\//, "")));
     if (!data.nextPageToken) break;
     page = data.nextPageToken;
   }
-  liste ||= `modèles vidéo vus par la clé : ${names.join(", ") || "aucun"}`;
+  liste ||= `modèles vidéo vus par la clé : ${names.join(", ") || "aucun"} (sur ${total} modèles)`;
   const byVersion = (x: string, y: string) => y.localeCompare(x, undefined, { numeric: true });
   const vus = [...names.filter((n) => /fast/.test(n)).sort(byVersion), ...names.filter((n) => !/fast/.test(n)).sort(byVersion)];
   return [...new Set([...vus, ...CONNUS])];
 }
-const key = () => { const k = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY); if (!k) throw new Error("GEMINI_API_KEY absente."); return k; };
+const brute = () => process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY || "";
+// Espaces, guillemets ou retour à la ligne collés avec la clé dans Vercel : on les enlève.
+const key = () => { const k = brute().trim().replace(/^["']|["']$/g, ""); if (!k) throw new Error("GEMINI_API_KEY absente."); return k; };
+/** Quelle clé est utilisée, sans jamais l'écrire : nom de la variable, propreté, et si c'est l'une des clés Tier 3 connues. */
+function quelleCle() {
+  const k = key();
+  const nomVar = process.env.GEMINI_API_KEY_2 ? "GEMINI_API_KEY_2" : "GEMINI_API_KEY";
+  const sale = brute() !== k ? " (espaces ou guillemets enlevés)" : "";
+  const tier3 = ["pI1A", "ZS5w", "V9Wg"].some((f) => k.endsWith(f)) ? "c'est une des 3 clés du projet Tier 3" : "ce n'est AUCUNE des 3 clés du projet Tier 3";
+  return `clé lue dans ${nomVar}${sale}, ${tier3}`;
+}
 
 /** Le cadrage ajouté au prompt : selfie filmé à la main pour les réactions, plan d'ambiance au téléphone sinon. */
 function cadrage(categorie: string) {
@@ -75,7 +87,7 @@ export async function startVideos(db: SupabaseClient, q: { categorie: string; pr
       models = models.slice(1);
     }
     // La vraie réponse de Google, modèle par modèle : facturation, modèle retiré, accès en liste d'attente…
-    if (!models.length) throw new Error(`Aucun modèle Veo n'accepte cette clé. ${liste}. Réponses de Google : ${vus.slice(0, 3).join(" | ")}`);
+    if (!models.length) throw new Error(`Aucun modèle Veo n'accepte cette clé. ${quelleCle()} ; ${liste}. Réponses de Google : ${vus.slice(0, 3).join(" | ")}`);
     cached = models[0];
     if (status < 200 || status >= 300 || !out.name) {
       if (status === 429) { if (ops.length) break; throw new Error("Quota Veo atteint, réessaie dans quelques minutes."); }
