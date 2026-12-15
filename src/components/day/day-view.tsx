@@ -13,6 +13,7 @@ import { MEMBERS } from "@/lib/members";
 import { useRows } from "@/lib/store";
 import type { Item } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { demander } from "@/lib/dialogue";
 
 const HOUR = 64; // hauteur d'une heure, en pixels
 const FROM = 6, TO = 24; // la journée affichée : 6 h → minuit
@@ -259,8 +260,9 @@ export function DayView() {
                 onClick={(e) => {
                   if (e.target !== e.currentTarget) return;
                   const at = clamp(Math.floor((((e.clientY - e.currentTarget.getBoundingClientRect().top) / HOUR) * 60) / 30) * 30 + FROM * 60, FROM * 60, TO * 60 - 30);
-                  const title = window.prompt(`Nouveau créneau à ${toTime(at)}`);
-                  if (title?.trim()) createItem({ title: title.trim(), bucket, at_time: toTime(at), duration_min: 30, owner: me.short, created_by: me.id });
+                  void demander(`Nouveau créneau à ${toTime(at)}`).then((title) => {
+                    if (title?.trim()) createItem({ title: title.trim(), bucket, at_time: toTime(at), duration_min: 30, owner: me.short, created_by: me.id });
+                  });
                 }}
                 className="relative cursor-cell border-l border-line"
                 style={{ backgroundImage: "linear-gradient(to bottom, var(--line) 1px, transparent 1px)", backgroundSize: `100% ${HOUR}px` }}

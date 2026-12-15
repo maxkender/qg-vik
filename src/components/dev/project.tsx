@@ -10,6 +10,7 @@ import type { DevAppSettings } from "@/lib/dev/types";
 import { useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const copy = (text: string, label = "Copié") => void navigator.clipboard.writeText(text).then(() => toast(label));
 
@@ -90,7 +91,7 @@ export function Project({ app, settings }: { app: AppRow; settings: DevAppSettin
         )}
         {spec && (
           <>
-            <Panel title="L'app" action={<button type="button" disabled={generating} onClick={() => { if (window.confirm("Régénérer la spec, la fiche et des icônes ?")) void regenerate(); }} className={linkBtn}><RefreshCw className="size-3" aria-hidden /> Régénérer</button>}>
+            <Panel title="L'app" action={<button type="button" disabled={generating} onClick={() => { void confirmer("Régénérer la spec, la fiche et des icônes ?").then((ok) => { if (ok) void regenerate(); }); }} className={linkBtn}><RefreshCw className="size-3" aria-hidden /> Régénérer</button>}>
               <p className="text-[15px] font-medium">{spec.promesse}</p>
               <p className="mt-2 text-[13px] text-muted-foreground">{spec.resume}</p>
               <p className="mt-2 text-[12.5px]"><span className="text-muted-foreground">Cible · </span>{spec.cible}</p>

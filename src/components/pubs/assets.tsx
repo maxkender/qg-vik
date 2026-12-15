@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Ban, Download, Pause, Play, Plus, Search, Star, Trash2, Upload, X } from "lucide-react";
+import { Ban, Download, GripVertical, Pause, Play, Plus, Search, Star, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -13,6 +13,7 @@ import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsAsset } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer, demander } from "@/lib/dialogue";
 
 const BUCKET = "creas";
 type Onglet = "son" | "video" | "image" | "demos";
@@ -42,6 +43,12 @@ const toggleTag = (a: AdsAsset, t: string, on?: boolean) => {
   void adsAssetsStore.update(a.id, { tags: want ? [...a.tags.filter((x) => x !== opp), t] : a.tags.filter((x) => x !== t) });
 };
 const categoriesOf = (a: AdsAsset) => a.tags.filter((t) => !TECH.has(t));
+const MIME = "application/x-qg-asset";
+/** Glisser un asset sur une catégorie (ou Favoris / À éviter) la lui ajoute. */
+const glisser = (a: AdsAsset) => ({
+  draggable: true,
+  onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData(MIME, a.id); e.dataTransfer.effectAllowed = "copy"; },
+});
 
 /** Les assets des pubs : sons, vidéos, images et démos de l'app, triés à la main. L'IA suit ce tri (catégories, favoris, à éviter). */
 export function Assets({ slug }: { slug: string }) {
@@ -59,6 +66,7 @@ export function Assets({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(0);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [nb, setNb] = useState(80);
+  const [cible, setCible] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const type = onglet === "demos" ? null : onglet;
 
@@ -78,7 +86,29 @@ export function Assets({ slug }: { slug: string }) {
   const scope = all.filter((a) => a.type === type && (portee === "tout" ? a.app_slug === slug || !a.app_slug : portee === "app" ? a.app_slug === slug : !a.app_slug));
   const count = (t: string) => scope.filter((a) => hasTag(a, t)).length;
   // Les catégories utilisées, les plus fréquentes d'abord ; la langue et le ratio ne sont pas des catégories.
-  const cats = [...new Set(scope.flatMap(categoriesOf))].filter((t) => !/^(\d+:\d+|[a-z]{2}(-[A-Z]{2})?)$/.test(t)).sort((x, y) => count(y) - count(x) || x.localeCompare(y, "fr"));
+  const cats = [...new Set([...scope.flatMap(categoriesOf), ...(type ? CATEGORIES[type] : [])])].filter((t) => !/^(\d+:\d+|[a-z]{2}(-[A-Z]{2})?)$/.test(t)).sort((x, y) => count(y) - count(x) || x.localeCompare(y, "fr"));
+  /** Un asset déposé sur une puce : il reçoit la catégorie (ou l'avis). */
+  function deposer(e: React.DragEvent, t: string | null) {
+    e.preventDefault();
+    setCible(null);
+    const a = all.find((x) => x.id === e.dataTransfer.getData(MIME));
+    if (!a) return;
+    const ajouter = (v: string) => {
+      v = v.trim().toLowerCase();
+      if (!v) return;
+      if (v === "favori" || v === "rejete") toggleTag(a, v, true);
+      else if (!a.tags.includes(v)) void adsAssetsStore.update(a.id, { tags: [...a.tags, v] });
+      toast(`« ${a.nom} » → ${v === "favori" ? "Favoris" : v === "rejete" ? "À éviter" : v}`);
+    };
+    if (t) ajouter(t);
+    else void demander("Nouvelle catégorie").then((v) => v && ajouter(v));
+  }
+  const zone = (t: string | null) => ({
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(MIME)) { e.preventDefault(); setCible(t ?? "__nouvelle"); } },
+    onDragLeave: () => setCible(null),
+    onDrop: (e: React.DragEvent) => deposer(e, t),
+  });
+  const survol = (t: string) => cible === t && "border-now bg-now/15 text-foreground ring-2 ring-now/40";
   const list = scope
     .filter((a) => (!cat || hasTag(a, cat)) && (!fmt || (a.formats ?? []).includes(fmt)))
     .filter((a) => (avis === "a-trier" ? !categoriesOf(a).length : avis ? hasTag(a, avis) : true))
@@ -120,7 +150,7 @@ export function Assets({ slug }: { slug: string }) {
   }
   async function remove(a: AdsAsset) {
     const u = usage.get(a.id)?.n ?? 0;
-    if (!confirm(`Supprimer « ${a.nom} » ?${u ? ` Il sert dans ${u} créa${u > 1 ? "s" : ""}.` : ""}`)) return;
+    if (!(await confirmer(`Supprimer « ${a.nom} » ?${u ? ` Il sert dans ${u} créa${u > 1 ? "s" : ""}.` : ""}`))) return;
     await supabaseBrowser().storage.from(BUCKET).remove([a.fichier]);
     void adsAssetsStore.remove(a.id);
   }
@@ -168,13 +198,15 @@ export function Assets({ slug }: { slug: string }) {
             <button type="button" onClick={() => input.current?.click()} disabled={busy > 0} className={btn}><Upload className="size-3.5" aria-hidden /> {busy ? `Envoi… ${busy}` : "Ajouter"}</button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-1 rounded-xl bg-background/85 px-1 py-1.5 backdrop-blur">
             <button type="button" className={chip(!avis)} onClick={() => setAvis("")}>Tous</button>
-            <button type="button" className={chip(avis === "favori")} onClick={() => setAvis(avis === "favori" ? "" : "favori")}><Star className="mr-1 inline size-3" aria-hidden />Favoris <span className="font-mono opacity-70">{count("favori")}</span></button>
-            <button type="button" className={chip(avis === "rejete")} onClick={() => setAvis(avis === "rejete" ? "" : "rejete")}><Ban className="mr-1 inline size-3" aria-hidden />À éviter <span className="font-mono opacity-70">{count("rejete")}</span></button>
+            <button type="button" {...zone("favori")} className={cn(chip(avis === "favori"), survol("favori"))} onClick={() => setAvis(avis === "favori" ? "" : "favori")}><Star className="mr-1 inline size-3" aria-hidden />Favoris <span className="font-mono opacity-70">{count("favori")}</span></button>
+            <button type="button" {...zone("rejete")} className={cn(chip(avis === "rejete"), survol("rejete"))} onClick={() => setAvis(avis === "rejete" ? "" : "rejete")}><Ban className="mr-1 inline size-3" aria-hidden />À éviter <span className="font-mono opacity-70">{count("rejete")}</span></button>
             <button type="button" className={chip(avis === "a-trier")} onClick={() => setAvis(avis === "a-trier" ? "" : "a-trier")}>À trier <span className="font-mono opacity-70">{scope.filter((a) => !categoriesOf(a).length).length}</span></button>
             <span className="mx-1 h-4 w-px bg-line" aria-hidden />
-            {cats.map((t) => <button key={t} type="button" className={chip(cat === t)} onClick={() => setCat(cat === t ? "" : t)}>{t} <span className="font-mono opacity-70">{count(t)}</span></button>)}
+            {cats.map((t) => <button key={t} type="button" {...zone(t)} className={cn(chip(cat === t), !count(t) && cat !== t && "opacity-60", survol(t))} onClick={() => setCat(cat === t ? "" : t)}>{t} <span className="font-mono opacity-70">{count(t)}</span></button>)}
+            <span {...zone(null)} className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-dashed border-line px-2 text-[12px] text-muted-foreground", survol("__nouvelle"))}><Plus className="size-3" aria-hidden />Nouvelle catégorie</span>
+            <span className="ml-auto hidden text-[11px] text-faint lg:inline">Glisse un élément sur une catégorie pour la lui ajouter</span>
           </div>
 
           <div className="flex items-center justify-between text-[12px] text-muted-foreground">
@@ -206,7 +238,7 @@ function Categories({ a, cats }: { a: AdsAsset; cats: string[] }) {
     <div className="flex flex-wrap items-center gap-1">
       {mine.map((t) => <button key={t} type="button" onClick={() => void adsAssetsStore.update(a.id, { tags: a.tags.filter((x) => x !== t) })} className="group/c inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium" title="Retirer">{t}<X className="size-2.5 opacity-0 group-hover/c:opacity-60" aria-hidden /></button>)}
       {ajout ? (
-        <select autoFocus defaultValue="" onBlur={() => setAjout(false)} onChange={(e) => { if (e.target.value === "__autre") { const v = prompt("Nouvelle catégorie"); if (v) add(v); else setAjout(false); } else add(e.target.value); }} aria-label="Ajouter une catégorie" className={cn(field, "h-6 text-[11px]")}>
+        <select autoFocus defaultValue="" onBlur={() => setAjout(false)} onChange={(e) => { if (e.target.value === "__autre") { void demander("Nouvelle catégorie").then((v) => (v ? add(v) : setAjout(false))); } else add(e.target.value); }} aria-label="Ajouter une catégorie" className={cn(field, "h-6 text-[11px]")}>
           <option value="" disabled>Catégorie…</option>
           {cats.filter((c) => !mine.includes(c)).map((c) => <option key={c} value={c}>{c}</option>)}
           <option value="__autre">Autre…</option>
@@ -230,7 +262,7 @@ function Avis({ a }: { a: AdsAsset }) {
 /** Une vidéo ou une image : aperçu, nom, catégories, formats, avis. */
 function Carte({ a, url, formats, cats, onRemove }: { a: AdsAsset; url?: string; formats: ReturnType<typeof useFormats>; cats: string[]; onRemove: () => void }) {
   return (
-    <article className={cn("group flex flex-col overflow-hidden rounded-2xl border border-line bg-card", hasTag(a, "rejete") && "opacity-55")}>
+    <article {...glisser(a)} className={cn("group flex cursor-grab flex-col overflow-hidden rounded-2xl border border-line bg-card active:cursor-grabbing", hasTag(a, "rejete") && "opacity-55")}>
       {a.type === "video" ? (
         url ? <video src={url} muted playsInline preload="metadata" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} className="aspect-[3/4] w-full bg-muted object-cover" /> : <div className="aspect-[3/4] bg-muted" />
       ) : (
@@ -289,7 +321,8 @@ function Sons({ list, urls, usage, cats, onRemove }: { list: AdsAsset[]; urls: R
         const u = usage.get(a.id);
         const on = joue === a.id;
         return (
-          <div key={a.id} className={cn("group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 sm:grid-cols-[auto_minmax(0,14rem)_minmax(0,1fr)_auto]", hasTag(a, "rejete") && "opacity-55")}>
+          <div key={a.id} {...glisser(a)} className={cn("group grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 sm:grid-cols-[auto_auto_minmax(0,14rem)_minmax(0,1fr)_auto]", hasTag(a, "rejete") && "opacity-55")}>
+            <GripVertical className="-mr-2 size-3.5 cursor-grab text-faint opacity-0 group-hover:opacity-100" aria-hidden />
             <button type="button" onClick={() => jouer(a)} disabled={!urls[a.id]} className={cn("flex size-8 shrink-0 items-center justify-center rounded-full border transition-colors duration-100", on ? "border-now bg-now text-white" : "border-line hover:border-foreground")} aria-label={on ? "Pause" : "Écouter"}>
               {on ? <Pause className="size-3.5" /> : <Play className="ml-0.5 size-3.5" />}
             </button>
@@ -298,8 +331,8 @@ function Sons({ list, urls, usage, cats, onRemove }: { list: AdsAsset[]; urls: R
               <Categories a={a} cats={cats} />
               <Morceau a={a} />
             </div>
-            <Onde peaks={m.onde} pos={on ? pos : 0} actif={on} onSeek={(x) => jouer(a, x)} className="col-span-3 sm:col-span-1" />
-            <div className="col-start-3 row-start-1 flex items-center gap-2 sm:col-start-4">
+            <Onde peaks={m.onde} pos={on ? pos : 0} actif={on} onSeek={(x) => jouer(a, x)} className="col-span-4 sm:col-span-1" />
+            <div className="col-start-4 row-start-1 flex items-center gap-2 sm:col-start-5">
               <span className="hidden w-24 flex-col items-end text-[11px] leading-tight text-muted-foreground sm:flex">
                 <span className="font-mono">{mmss(m.secondes)}</span>
                 <span>{u ? `${u.n} créa${u.n > 1 ? "s" : ""}${u.gardees ? ` · ${u.gardees} gardée${u.gardees > 1 ? "s" : ""}` : ""}` : "jamais utilisé"}</span>

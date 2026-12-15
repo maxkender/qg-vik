@@ -12,6 +12,7 @@ import { int } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import type { AdsFormat, AdsPlan } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const PAYS = ["FR", "US", "GB", "DE", "ES", "IT", "BR", "CA", "AU", "BE", "NL"];
 const OBJ: Record<AdsPlan["objectif"], string> = { installs: "Installations", essais: "Essais", achats: "Achats" };
@@ -161,7 +162,7 @@ function PlanCard({ plan, appName, open, onToggle, onCoach }: { plan: AdsPlan; a
               </select>
               {account && <a href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${account.account_id.replace(/^act_/, "")}`} target="_blank" rel="noreferrer" className={cn(btn, "h-8")}><ExternalLink className="size-3.5" aria-hidden /> Gestionnaire de pubs</a>}
               <button type="button" onClick={() => onCoach("Vérifie ce plan de campagne et dis-moi ce que tu changerais avant que je le lance.", plan)} className={cn(btn, "h-8")}><Sparkles className="size-3.5" aria-hidden /> Vérifier avec le coach</button>
-              <button type="button" onClick={() => { if (confirm("Supprimer ce plan ?")) void adsPlansStore.remove(plan.id); }} className="ml-auto text-muted-foreground hover:text-bad" aria-label="Supprimer"><Trash2 className="size-4" /></button>
+              <button type="button" onClick={() => { void confirmer("Supprimer ce plan ?").then((ok) => { if (ok) void adsPlansStore.remove(plan.id); }); }} className="ml-auto text-muted-foreground hover:text-bad" aria-label="Supprimer"><Trash2 className="size-4" /></button>
             </div>
           </div>
         </div>

@@ -11,6 +11,7 @@ import { appsStore, competitorsStore, devSettingsStore } from "@/lib/data";
 import type { Competitor } from "@/lib/dev/types";
 import { useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
 const compact = (n: number | null | undefined) => (n == null ? "–" : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(Math.round(n)));
@@ -150,7 +151,7 @@ export function CompetitorsView({ appSlug }: { appSlug?: string }) {
         <SourcesBar />
         {grid}
       </div>
-      {open && <Detail c={open} appName={apps.find((a) => a.slug === open.app_slug)?.name} busy={busy === open.id || open.statut === "analyse"} onClose={() => setOpenId(null)} onReanalyse={() => void reanalyse(open)} onDelete={() => { if (window.confirm(`Retirer ${open.name} ?`)) { void competitorsStore.remove(open.id); setOpenId(null); } }} />}
+      {open && <Detail c={open} appName={apps.find((a) => a.slug === open.app_slug)?.name} busy={busy === open.id || open.statut === "analyse"} onClose={() => setOpenId(null)} onReanalyse={() => void reanalyse(open)} onDelete={() => { void confirmer(`Retirer ${open.name} ?`).then((ok) => { if (ok) { void competitorsStore.remove(open.id); setOpenId(null); } }) }} />}
     </div>
   );
 }

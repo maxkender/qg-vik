@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import type { PlanMontage, Reglage as RecipeReglage } from "@/lib/gen/recipe";
 import type { Brouillon, Donnees } from "./apercu";
 import { Timeline, montageDeBase } from "./timeline";
 
-import { ArrowUp, Check, Languages, ChevronDown, CornerDownLeft, Download, Loader2, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ArrowUp, Check, Copy, Languages, Lightbulb, ChevronDown, CornerDownLeft, Download, Loader2, Pencil, Plus, RefreshCw, Shuffle, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { btn, btnMain, field } from "@/components/dev/ui";
 import { useMe } from "@/components/session-provider";
@@ -40,32 +41,21 @@ function useVoix() {
   return list;
 }
 
-/** Générateur de créas : tire au hasard tableaux × accroches × mots × musiques et fabrique des vidéos à valider. */
+/** Le générateur, en 3 blocs : 1. Créer (5 façons), 2. À valider, 3. Sources. Une créa gardée part dans l'onglet Créas. */
 export function Generator({ slug }: { slug: string }) {
+  const router = useRouter();
   const formats = useFormats().filter((f) => f.recette);
   const assets = useRows(adsAssetsStore);
   const hooks = useRows(genHooksStore).filter((h) => h.app_slug === slug);
   const creas = useRows(genCreasStore).filter((c) => c.app_slug === slug && c.statut !== "jetee").sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const [format, setFormat] = useState("");
+  const [mode, setMode] = useState<Mode>("nouveau");
   const [langue, setLangue] = useState("fr");
-  const [n, setN] = useState(5);
-  const cats = useRows(adsImageCatsStore).filter((c) => c.usage !== "ads").sort((a, b) => a.sort_order - b.sort_order);
-  const [fonds, setFonds] = useState("tableau");
-  const [sonCat, setSonCat] = useState("");
-  const [voix, setVoix] = useState("");
-  const voixList = useVoix();
   const [busy, setBusy] = useState<string | null>(null);
-  const [vue, setVue] = useState<"valider" | "gardees" | "toutes">("valider");
-  const [showHooks, setShowHooks] = useState(false);
-  const [lienSon, setLienSon] = useState<string | null>(null);
-  const fmt = format || formats[0]?.id || "";
-  const tableaux = assets.filter((a) => a.type === "image" && a.tags.includes("tableau")).length;
-  const musiques = assets.filter((a) => a.type === "son" && a.source).length;
-  const sonCats = [...new Set(assets.filter((a) => a.type === "son").flatMap((a) => a.tags).filter((t) => !["musique", "musopen"].includes(t)))].sort();
-  const langs = [...new Set(["fr", ...hooks.map((h) => h.langue)])];
-  const actives = hooks.filter((h) => h.langue === langue && h.actif).length;
-  // Une créa jetée disparaît de partout.
-  const shown = creas.filter((c) => c.statut !== "jetee" && (vue === "valider" ? c.statut === "rendu" || c.statut === "en_attente" || c.statut === "erreur" : vue === "gardees" ? c.statut === "gardee" : true));
+  const langs = [...new Set(["fr", "en", ...hooks.map((h) => h.langue)])];
+  const aValider = creas.filter((c) => c.statut === "rendu" || c.statut === "en_attente" || c.statut === "erreur");
+  const gardees = creas.filter((c) => c.statut === "gardee");
+  const enCours = creas.filter((c) => c.statut === "en_attente").length;
+  const voirCreas = () => router.replace(`/pubs?app=${slug}&onglet=creas`, { scroll: false });
 
   async function run(action: string, extra: object = {}, label?: string) {
     setBusy(action);
@@ -74,77 +64,202 @@ export function Generator({ slug }: { slug: string }) {
     if (res.error) { toast.error(res.error); return null; }
     if (res.rendu) toast.error(`Rendu pas lancé : ${res.rendu}`);
     if (label) toast(label.replace("{n}", String(res.ajoutes ?? (Array.isArray(res.creas) ? res.creas.length : res.creas) ?? 0)) + (res.refuses ? ` · ${res.refuses} écartés (nudité ou violence)` : ""));
+    if (action === "garder") toast.success("Gardée · rangée dans Créas", { action: { label: "Voir", onClick: voirCreas } });
     void adsAssetsStore.load();
     void genCreasStore.load();
     return res;
   }
 
   return (
-    <>
-      <Brief slug={slug} langue={langue} />
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card p-2.5">
-        <select value={fmt} onChange={(e) => { setFormat(e.target.value); if (e.target.value === "montage-nb") setFonds("genies-nb"); }} aria-label="Format" className={cn(field, "h-9")}>
-          {formats.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
-          {!formats.length && <option value="">Aucun format avec recette</option>}
-        </select>
-        <select value={langue} onChange={(e) => setLangue(e.target.value)} aria-label="Langue" className={cn(field, "h-9")}>
+    <div className="flex flex-col gap-6">
+      <Bloc n={1} titre="Créer" droite={
+        <select value={langue} onChange={(e) => setLangue(e.target.value)} aria-label="Langue" className={cn(field, "h-8 text-[12.5px]")}>
           {langs.map((l) => <option key={l} value={l}>{LANGUES[l] ?? l.toUpperCase()}</option>)}
         </select>
-        {(formats.find((f) => f.id === fmt)?.recette as { plans?: { fond?: string }[] } | undefined)?.plans?.some((p) => p.fond === "tableau") && (
-          <select value={fonds} onChange={(e) => setFonds(e.target.value)} aria-label="Fonds" className={cn(field, "h-9")}>
-            {cats.map((c) => <option key={c.id} value={c.id}>Fonds : {c.nom}</option>)}
-          </select>
-        )}
-        {sonCats.length > 1 && (
-          <select value={sonCat} onChange={(e) => setSonCat(e.target.value)} aria-label="Musique" className={cn(field, "h-9")}>
-            <option value="">Musique : toutes</option>
-            {sonCats.map((t) => <option key={t} value={t}>Musique : {t}</option>)}
-          </select>
-        )}
-        <select value={voix} onChange={(e) => setVoix(e.target.value)} disabled={!voixList?.length} aria-label="Voix-off" title={voixList && !voixList.length ? "Ajoute ELEVENLABS_API_KEY dans Vercel" : undefined} className={cn(field, "h-9")}>
-          <option value="">{voixList && !voixList.length ? "Voix-off : clé ElevenLabs absente" : "Sans voix-off"}</option>
-          {voixList?.map((v) => <option key={v.id} value={v.id}>Voix : {v.nom}{v.infos ? ` · ${v.infos}` : ""}</option>)}
-        </select>
-        <div className="flex gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
-        <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix }, "{n} créas en préparation")} className={btnMain}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : "Générer"}</button>
-        <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Tableaux <span className="font-mono">{tableaux}</span></button>
-        <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Musiques <span className="font-mono">{musiques}</span></button>
-        <button type="button" disabled={busy !== null} title="Prend les sons des pubs vidéo des concurrents, les met sur toutes les créas en cours et relance le rendu" onClick={() => void run("sons_concurrents", {}, "Sons des concurrents sur {n} créas")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "sons_concurrents" && "animate-spin")} aria-hidden /> {busy === "sons_concurrents" ? "Récupération des sons…" : "Sons des concurrents"}</button>
-        <button type="button" disabled={busy !== null} title="Cherche sur TikTok les sons les plus utilisés en ce moment dans notre niche et les ajoute aux musiques" onClick={() => void run("sons_tendance", { app: slug }, "{n} sons TikTok ajoutés")} className={cn(btn, "h-8 text-[12.5px]")}><RefreshCw className={cn("size-3.5", busy === "sons_tendance" && "animate-spin")} aria-hidden /> {busy === "sons_tendance" ? "Recherche sur TikTok…" : "Sons tendance TikTok"}</button>
-        {lienSon === null
-          ? <button type="button" onClick={() => setLienSon("")} title="Un son pris d'un lien TikTok ou Instagram" className={cn(btn, "h-8 text-[12.5px]")}><Plus className="size-3.5" aria-hidden /> Son TikTok / Insta</button>
-          : <form onSubmit={(e) => { e.preventDefault(); if (lienSon.trim()) void run("son_lien", { texte: lienSon.trim() }, "Son ajouté aux musiques").then((r) => r && setLienSon(null)); }} className="flex items-center gap-1">
-              <input autoFocus value={lienSon} onChange={(e) => setLienSon(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setLienSon(null)} placeholder="Lien TikTok ou Reel Instagram" aria-label="Lien du son" className={cn(field, "h-8 w-60 text-[12.5px]")} />
-              <button type="submit" disabled={busy !== null || !lienSon.trim()} className={cn(btnMain, "h-8 text-[12.5px]")}>{busy === "son_lien" ? "Récupération…" : "Ajouter"}</button>
-            </form>}
-        <button type="button" onClick={() => setShowHooks((v) => !v)} className={cn(btn, "h-8 text-[12.5px]")}>Accroches <span className="font-mono">{actives}</span><ChevronDown className={cn("size-3.5 transition-transform", showHooks && "rotate-180")} aria-hidden /></button>
-      </div>
+      }>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Façon de créer">
+          {MODES.map(([m, titre, sous, Icon]) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors duration-100", mode === m ? "border-foreground bg-foreground text-background" : "border-line hover:border-line-strong")}>
+              <Icon className={cn("size-4", mode === m ? "text-background" : "text-now")} aria-hidden />
+              <span className="text-[13px] font-semibold leading-tight">{titre}</span>
+              <span className={cn("text-[11.5px] leading-snug", mode === m ? "text-background/70" : "text-muted-foreground")}>{sous}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 rounded-xl border border-line bg-background/40 p-3">
+          {mode === "format" ? <Serie slug={slug} langue={langue} formats={formats} assets={assets} busy={busy} run={run} />
+            : mode === "iterer" ? <IterChoix gardees={gardees} onVoir={voirCreas} />
+            : <Brief key={mode} mode={mode} slug={slug} langue={langue} />}
+        </div>
+      </Bloc>
 
-      {showHooks && <Hooks slug={slug} langue={langue} all={hooks} />}
+      <Bloc n={2} titre="À valider" compte={aValider.length} droite={
+        <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+          {enCours > 0 && <><Loader2 className="size-3.5 animate-spin" aria-hidden /> {enCours} en montage <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button></>}
+          <button type="button" onClick={voirCreas} className={cn(btn, "h-7 px-2 text-[12px]")}>Gardées · <span className="font-mono">{gardees.length}</span> → Créas</button>
+        </span>
+      }>
+        {!aValider.length
+          ? <p className="rounded-xl border border-dashed border-line py-10 text-center text-[13px] text-muted-foreground">Rien à valider. Crée des vidéos au-dessus.</p>
+          : <Grid creas={aValider} formats={formats} assets={assets} onAction={(action, id, raison) => void run(action, { id, raison })} />}
+      </Bloc>
 
-      <div className="flex gap-1">
-        {([["valider", "À valider"], ["gardees", "Gardées"], ["toutes", "Toutes"]] as const).map(([k, l]) => <button key={k} type="button" className={chip(vue === k)} onClick={() => setVue(k)}>{l} <span className="font-mono opacity-60">{k === "valider" ? creas.filter((c) => c.statut !== "gardee").length : k === "gardees" ? creas.filter((c) => c.statut === "gardee").length : creas.length}</span></button>)}
-      </div>
-      {!shown.length && <p className="text-[13px] text-muted-foreground">Rien ici.</p>}
-      {creas.some((c) => c.statut === "en_attente") && (
-        <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-          {creas.filter((c) => c.statut === "en_attente").length} en attente · montage en cours, plusieurs à la fois
-          <button type="button" disabled={busy !== null} onClick={() => void run("rendre")} className={cn(btn, "h-7 px-2 text-[12px]")}><RefreshCw className="size-3" aria-hidden /> Relancer</button>
-        </p>
-      )}
-      <Grid creas={shown} formats={formats} assets={assets} onAction={(action, id, raison) => void run(action, { id, raison })} />
-    </>
+      <Sources slug={slug} langue={langue} hooks={hooks} assets={assets} busy={busy} run={run} />
+    </div>
   );
 }
 
-/** « Nouvelle créa » : on décrit ce qu'on veut, l'IA choisit le format, les images, la musique, la voix et écrit les accroches. */
-type Mode = "nouveau" | "exemple" | "fidele" | "iterer";
-const MODES: [Mode, string][] = [["nouveau", "Nouvelle"], ["exemple", "Nouvelle, avec un exemple"], ["fidele", "Recréation fidèle"], ["iterer", "Itérer une gagnante"]];
+/** Un bloc numéroté de la page. */
+function Bloc({ n, titre, compte, droite, children }: { n: number; titre: string; compte?: number; droite?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <header className="flex flex-wrap items-center gap-2.5">
+        <span className="grid size-6 place-items-center rounded-full bg-foreground font-mono text-[11px] font-semibold text-background">{n}</span>
+        <h2 className="text-[16px] font-semibold tracking-tight">{titre}</h2>
+        {compte != null && <span className="font-mono text-[13px] text-muted-foreground">{compte}</span>}
+        <span className="ml-auto">{droite}</span>
+      </header>
+      <div className="rounded-2xl border border-line bg-card p-3">{children}</div>
+    </section>
+  );
+}
 
-/** Les 4 façons de créer : de zéro, en s'inspirant d'une pub, en recopiant une pub plan par plan, ou en variant une créa qui marche. */
-function Brief({ slug, langue }: { slug: string; langue: string }) {
-  const [mode, setMode] = useState<Mode>("nouveau");
+type Run = (action: string, extra?: object, label?: string) => Promise<unknown>;
+
+/** Mode « Depuis un format » : une série tirée au hasard d'une recette (images × accroches × musiques). */
+function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; langue: string; formats: AdsFormat[]; assets: AdsAsset[]; busy: string | null; run: Run }) {
+  const [format, setFormat] = useState("");
+  const [n, setN] = useState(5);
+  const cats = useRows(adsImageCatsStore).filter((c) => c.usage !== "ads").sort((a, b) => a.sort_order - b.sort_order);
+  const [fonds, setFonds] = useState("tableau");
+  const [sonCat, setSonCat] = useState("");
+  const [voix, setVoix] = useState("");
+  const voixList = useVoix();
+  const fmt = format || formats[0]?.id || "";
+  const sonCats = [...new Set(assets.filter((a) => a.type === "son").flatMap((a) => a.tags).filter((t) => !["musique", "musopen", "favori", "rejete"].includes(t)))].sort();
+  const lab = "flex flex-col gap-1 text-[11px] font-medium text-muted-foreground";
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label className={lab}>Format
+        <select value={fmt} onChange={(e) => { setFormat(e.target.value); if (e.target.value === "montage-nb") setFonds("genies-nb"); }} className={cn(field, "h-9 text-foreground")}>
+          {formats.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
+          {!formats.length && <option value="">Aucun format avec recette</option>}
+        </select>
+      </label>
+      {(formats.find((f) => f.id === fmt)?.recette as { plans?: { fond?: string }[] } | undefined)?.plans?.some((p) => p.fond === "tableau") && (
+        <label className={lab}>Images
+          <select value={fonds} onChange={(e) => setFonds(e.target.value)} className={cn(field, "h-9 text-foreground")}>{cats.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}</select>
+        </label>
+      )}
+      <label className={lab}>Musique
+        <select value={sonCat} onChange={(e) => setSonCat(e.target.value)} className={cn(field, "h-9 text-foreground")}>
+          <option value="">Toutes (favoris d&apos;abord)</option>
+          {sonCats.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+      </label>
+      <label className={lab}>Voix-off
+        <select value={voix} onChange={(e) => setVoix(e.target.value)} disabled={!voixList?.length} title={voixList && !voixList.length ? "Ajoute ELEVENLABS_API_KEY dans Vercel" : undefined} className={cn(field, "h-9 text-foreground")}>
+          <option value="">{voixList && !voixList.length ? "Indisponible" : "Sans"}</option>
+          {voixList?.map((v) => <option key={v.id} value={v.id}>{v.nom}{v.infos ? ` · ${v.infos}` : ""}</option>)}
+        </select>
+      </label>
+      <div className={lab}>Combien
+        <div className="flex h-9 items-center gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
+      </div>
+      <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix }, "{n} créas en préparation")} className={cn(btnMain, "ml-auto h-9")}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? "Tirage…" : `Générer ${n} vidéos`}</button>
+    </div>
+  );
+}
+
+/** Mode « Itérer » : on choisit une créa gardée, puis ce qui change. */
+function IterChoix({ gardees, onVoir }: { gardees: GenCrea[]; onVoir: () => void }) {
+  const [id, setId] = useState("");
+  const c = gardees.find((x) => x.id === id) ?? gardees[0];
+  if (!gardees.length) return <p className="text-[13px] text-muted-foreground">Garde d&apos;abord une créa : elle apparaîtra ici.</p>;
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">Créa gagnante
+        <select value={c?.id ?? ""} onChange={(e) => setId(e.target.value)} className={cn(field, "h-9 text-foreground")}>
+          {gardees.map((g) => <option key={g.id} value={g.id}>{g.nom}{g.hook_texte ? ` · ${g.hook_texte.slice(0, 60)}` : ""}</option>)}
+        </select>
+      </label>
+      {c && <div className="w-64"><Iterer key={c.id} crea={c} onClose={() => undefined} /></div>}
+      <button type="button" onClick={onVoir} className="self-end text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Ou depuis l&apos;onglet Créas (bouton ⇄)</button>
+    </div>
+  );
+}
+
+/** Bloc 3, replié : ce qui alimente le générateur (images, musiques, sons, accroches). */
+function Sources({ slug, langue, hooks, assets, busy, run }: { slug: string; langue: string; hooks: GenHook[]; assets: AdsAsset[]; busy: string | null; run: Run }) {
+  const [open, setOpen] = useState(false);
+  const [lienSon, setLienSon] = useState<string | null>(null);
+  const tableaux = assets.filter((a) => a.type === "image" && a.tags.includes("tableau")).length;
+  const musiques = assets.filter((a) => a.type === "son" && a.source).length;
+  const actives = hooks.filter((h) => h.langue === langue && h.actif).length;
+  const b = cn(btn, "h-8 text-[12.5px]");
+  return (
+    <section className="flex flex-col gap-3">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex items-center gap-2.5 text-left">
+        <span className="grid size-6 place-items-center rounded-full border border-line font-mono text-[11px] font-semibold">3</span>
+        <h2 className="text-[16px] font-semibold tracking-tight">Sources</h2>
+        <span className="text-[12.5px] text-muted-foreground">images {tableaux} · musiques {musiques} · accroches {actives}</span>
+        <ChevronDown className={cn("ml-auto size-4 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-24 text-[12px] font-medium text-muted-foreground">Images</span>
+            <button type="button" disabled={busy !== null} onClick={() => void run("tableaux", {}, "{n} tableaux ajoutés")} className={b}><RefreshCw className={cn("size-3.5", busy === "tableaux" && "animate-spin")} aria-hidden /> Chercher des tableaux</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-24 text-[12px] font-medium text-muted-foreground">Musiques</span>
+            <button type="button" disabled={busy !== null} onClick={() => void run("musiques", {}, "{n} musiques ajoutées")} className={b}><RefreshCw className={cn("size-3.5", busy === "musiques" && "animate-spin")} aria-hidden /> Libres de droits</button>
+            <button type="button" disabled={busy !== null} title="Prend les sons des pubs vidéo des concurrents, les met sur les créas en cours et relance le rendu" onClick={() => void run("sons_concurrents", {}, "Sons des concurrents sur {n} créas")} className={b}><RefreshCw className={cn("size-3.5", busy === "sons_concurrents" && "animate-spin")} aria-hidden /> {busy === "sons_concurrents" ? "Récupération…" : "Sons des concurrents"}</button>
+            <button type="button" disabled={busy !== null} title="Les sons les plus utilisés en ce moment sur TikTok dans notre niche" onClick={() => void run("sons_tendance", { app: slug }, "{n} sons TikTok ajoutés")} className={b}><RefreshCw className={cn("size-3.5", busy === "sons_tendance" && "animate-spin")} aria-hidden /> {busy === "sons_tendance" ? "Recherche…" : "Tendance TikTok"}</button>
+            {lienSon === null
+              ? <button type="button" onClick={() => setLienSon("")} className={b}><Plus className="size-3.5" aria-hidden /> Depuis un lien TikTok / Insta</button>
+              : <form onSubmit={(e) => { e.preventDefault(); if (lienSon.trim()) void run("son_lien", { texte: lienSon.trim() }, "Son ajouté aux musiques").then((r) => r && setLienSon(null)); }} className="flex items-center gap-1">
+                  <input autoFocus value={lienSon} onChange={(e) => setLienSon(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setLienSon(null)} placeholder="Lien TikTok ou Reel Instagram" aria-label="Lien du son" className={cn(field, "h-8 w-60 text-[12.5px]")} />
+                  <button type="submit" disabled={busy !== null || !lienSon.trim()} className={cn(btnMain, "h-8 text-[12.5px]")}>{busy === "son_lien" ? "Récupération…" : "Ajouter"}</button>
+                </form>}
+            <a href={`/pubs?app=${slug}&onglet=assets`} className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Trier les sons dans Assets</a>
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-medium text-muted-foreground">Accroches · {LANGUES[langue] ?? langue}</span>
+            <Hooks slug={slug} langue={langue} all={hooks} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Les créas gardées du générateur, montrées dans l'onglet Créas. */
+export function CreasGardees({ slug }: { slug: string }) {
+  const formats = useFormats().filter((f) => f.recette);
+  const assets = useRows(adsAssetsStore);
+  const gardees = useRows(genCreasStore).filter((c) => c.app_slug === slug && c.statut === "gardee").sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (!gardees.length) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="flex items-baseline gap-2 text-[15px] font-semibold tracking-tight">Gardées du générateur <span className="font-mono text-[12.5px] font-normal text-muted-foreground">{gardees.length}</span></h2>
+      <Grid creas={gardees} formats={formats} assets={assets} onAction={(action, id, raison) => void post({ action, id, raison }).then((r: { error?: string }) => { if (r.error) toast.error(r.error); void genCreasStore.load(); })} />
+    </section>
+  );
+}
+
+/** Les façons de créer. */
+type Mode = "nouveau" | "format" | "exemple" | "fidele" | "iterer";
+const MODES: [Mode, string, string, typeof Sparkles][] = [
+  ["nouveau", "Décrire", "Tu écris l'idée, l'IA monte", Sparkles],
+  ["format", "Depuis un format", "Une série tirée d'une recette", Wand2],
+  ["exemple", "D'après une pub", "S'inspirer d'un concurrent", Lightbulb],
+  ["fidele", "Copie fidèle", "Même montage, nos textes", Copy],
+  ["iterer", "Itérer", "Varier une créa gardée", Shuffle],
+];
+
+/** Décrire, d'après une pub, copie fidèle. */
+function Brief({ mode, slug, langue }: { mode: "nouveau" | "exemple" | "fidele"; slug: string; langue: string }) {
   const [texte, setTexte] = useState("");
   const [veille, setVeille] = useState("");
   const [busy, setBusy] = useState(false);
@@ -167,33 +282,25 @@ function Brief({ slug, langue }: { slug: string; langue: string }) {
   }
   const ex = exemples.find((a) => a.id === veille);
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-card p-2.5">
-      <div className="flex flex-wrap gap-1" role="tablist">
-        {MODES.map(([m, l]) => <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors duration-100", mode === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>{l}</button>)}
-      </div>
-      {mode === "iterer" ? (
-        <p className="px-1 py-1.5 text-[12.5px] text-muted-foreground">Sur une créa ci-dessous, clique <Shuffle className="inline size-3" aria-label="Itérer" /> puis choisis ce qui change : l&apos;accroche, la musique ou le style du texte. Tout le reste reste identique.</p>
-      ) : (
-        <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="flex flex-col gap-2">
-          {mode !== "nouveau" && (
-            <div className="flex items-center gap-2">
-              <select value={veille} onChange={(e) => setVeille(e.target.value)} aria-label="Pub d'exemple" className={cn(field, "h-8 min-w-0 flex-1 text-[12.5px]")}>
-                <option value="">{mode === "fidele" ? "Pub vidéo à recopier…" : "Pub d'exemple…"}</option>
-                {exemples.map((a) => <option key={a.id} value={a.id}>{[a.page_name, (a.titre || a.texte || "").slice(0, 60), a.jours != null ? `${a.jours} j` : null].filter(Boolean).join(" · ")}</option>)}
-              </select>
-              {ex?.video_url && <a href={ex.video_url} target="_blank" rel="noreferrer" className={cn(btn, "h-8 text-[12px]")}>Voir</a>}
-            </div>
-          )}
-          <div className="flex items-start gap-2">
-            <Sparkles className="mt-2 size-4 shrink-0 text-now" aria-hidden />
-            <textarea value={texte} onChange={(e) => setTexte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); } }} rows={1} disabled={busy}
-              placeholder={mode === "nouveau" ? "« des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions »" : mode === "fidele" ? "Facultatif : ce qui doit changer en plus des textes et images" : "Ce qu'il faut garder de l'exemple, ce qui change"}
-              aria-label="Brief" className="min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none placeholder:text-faint field-sizing-content" />
-            <button type="submit" disabled={busy || (mode === "nouveau" ? !texte.trim() : !veille)} className={cn(btnMain, "h-8")}>{busy ? (mode === "fidele" ? "Découpage…" : "L'IA prépare…") : mode === "fidele" ? "Recopier" : "Créer"}</button>
-          </div>
-        </form>
+    <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="flex flex-col gap-2.5">
+      {mode !== "nouveau" && (
+        <label className="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">{mode === "fidele" ? "Pub vidéo à recopier" : "Pub d'exemple"}
+          <span className="flex items-center gap-2">
+            <select value={veille} onChange={(e) => setVeille(e.target.value)} className={cn(field, "h-9 min-w-0 flex-1 text-[12.5px] text-foreground")}>
+              <option value="">Choisir (les plus durables d&apos;abord)…</option>
+              {exemples.map((a) => <option key={a.id} value={a.id}>{[a.page_name, (a.titre || a.texte || "").slice(0, 60), a.jours != null ? `${a.jours} j` : null].filter(Boolean).join(" · ")}</option>)}
+            </select>
+            {ex?.video_url && <a href={ex.video_url} target="_blank" rel="noreferrer" className={cn(btn, "h-9 text-[12px]")}>Voir</a>}
+          </span>
+        </label>
       )}
-    </div>
+      <label className="flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">{mode === "nouveau" ? "Ton idée" : "Consigne (facultatif)"}
+        <textarea value={texte} onChange={(e) => setTexte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); } }} rows={2} disabled={busy}
+          placeholder={mode === "nouveau" ? "des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions" : mode === "fidele" ? "ce qui doit changer en plus des textes et des images" : "ce qu'il faut garder de l'exemple, ce qui change"}
+          className={cn(field, "min-h-16 resize-none py-2 text-[13.5px] text-foreground field-sizing-content")} />
+      </label>
+      <button type="submit" disabled={busy || (mode === "nouveau" ? !texte.trim() : !veille)} className={cn(btnMain, "h-9 self-end")}>{busy ? <><Loader2 className="size-3.5 animate-spin" aria-hidden /> {mode === "fidele" ? "Découpage de la pub…" : "L'IA prépare…"}</> : mode === "fidele" ? "Recopier cette pub" : "Créer"}</button>
+    </form>
   );
 }
 

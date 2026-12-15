@@ -12,6 +12,7 @@ import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsFormat } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const slugify = (v: string) => v.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
@@ -77,7 +78,7 @@ function FormatCard({ f }: { f: AdsFormat }) {
       <div className="flex items-center gap-2">
         <input defaultValue={f.nom} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== f.nom && void adsFormatsStore.update(f.id, { nom: e.target.value.trim() })} aria-label="Nom du format" className="min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
         <span className="font-mono text-[11px] text-muted-foreground">{used} pubs · {assets} assets</span>
-        <button type="button" onClick={() => { if (confirm(`Supprimer le format « ${f.nom} » ?`)) void adsFormatsStore.remove(f.id); }} className="text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad" aria-label="Supprimer le format"><Trash2 className="size-3.5" /></button>
+        <button type="button" onClick={() => { void confirmer(`Supprimer le format « ${f.nom} » ?`).then((ok) => { if (ok) void adsFormatsStore.remove(f.id); }); }} className="text-muted-foreground opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad" aria-label="Supprimer le format"><Trash2 className="size-3.5" /></button>
       </div>
       <textarea defaultValue={f.description ?? ""} onBlur={(e) => e.target.value !== (f.description ?? "") && void adsFormatsStore.update(f.id, { description: e.target.value || null })} rows={2} placeholder="À quoi on le reconnaît (pour l'IA)" aria-label="Description" className={cn(field, "h-auto resize-none py-1.5 text-[12.5px]")} />
       <div className="flex flex-wrap gap-1.5">

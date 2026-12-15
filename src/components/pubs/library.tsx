@@ -14,6 +14,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsInfo } from "@/lib/competitors-types";
 import type { AdsFormat, AdsVeille } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer, demander } from "@/lib/dialogue";
 
 type LibAd = {
   id: string; page_id: string; page_name: string; debut: string; fin: string | null; active: boolean; jours: number;
@@ -136,9 +137,9 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
     toast("Créa ajoutée dans Créas");
   }
   async function grabSound(s: AdsVeille) {
-    const nom = window.prompt("Nom du son", `Son · ${s.page_name ?? "pub"}`)?.trim();
+    const nom = (await demander("Nom du son", `Son · ${s.page_name ?? "pub"}`))?.trim();
     if (!nom) return;
-    const categorie = window.prompt("Catégorie de musique (ex. classique, tendance, calme)", "tendance")?.trim().toLowerCase();
+    const categorie = (await demander("Catégorie de musique (ex. classique, tendance, calme)", "tendance"))?.trim().toLowerCase();
     if (!categorie) return;
     const t = toast.loading("Récupération du son…");
     const r = await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "son", id: s.id, nom, categorie, app: slug || null }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }));
@@ -322,7 +323,7 @@ function Visionneuse({ ad, slug, formats, url, agir, setAgir, precedente, suivan
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (ad.notes ?? "") && onSet({ notes: notes || null })} rows={2} placeholder="Notes : ce qui marche dans cette pub (hook, rythme, musique…)" aria-label="Notes" className={cn(field, "h-auto py-1.5 text-[12.5px]")} />
           <div className="mt-auto flex gap-1.5 pt-1">
             {ad.media === "video" && ad.video_url && <button type="button" onClick={onSound} className={cn(btn, "h-8 px-2 text-[12px]")}><Music className="size-3.5" aria-hidden /> Garder le son</button>}
-            <button type="button" onClick={() => { if (window.confirm("Retirer cette pub de la bibliothèque ?")) onRemove(); }} className={cn(btn, "ml-auto h-8 px-2 text-[12px] hover:text-bad")}><Trash2 className="size-3.5" aria-hidden /> Retirer</button>
+            <button type="button" onClick={() => { void confirmer("Retirer cette pub de la bibliothèque ?").then((ok) => { if (ok) onRemove(); }); }} className={cn(btn, "ml-auto h-8 px-2 text-[12px] hover:text-bad")}><Trash2 className="size-3.5" aria-hidden /> Retirer</button>
           </div>
           <p className="text-[11px] text-faint">← → pour passer d&apos;une pub à l&apos;autre · Échap pour fermer</p>
         </div>

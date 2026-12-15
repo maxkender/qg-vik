@@ -12,6 +12,7 @@ import { DAYS, addDays, isoDate, isoWeek, monday } from "@/lib/dates";
 import { MEMBERS, type Who } from "@/lib/members";
 import { useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const SLOTS = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const TABS = [{ key: "semaine", label: "Semaine" }, { key: "bilan", label: "Bilan" }, { key: "categories", label: "Catégories" }] as const;
@@ -173,7 +174,7 @@ export function TimesheetView() {
                 <li key={c.name} className="flex items-center gap-3 py-2">
                   <input type="color" value={c.color} aria-label={`Couleur de ${c.name}`} onChange={(e) => void timeCategoriesStore.update(c.name, { color: e.target.value })} className="size-6 shrink-0 cursor-pointer rounded-md border border-line bg-transparent p-0" />
                   <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{c.name}</span>
-                  <button type="button" aria-label={`Supprimer ${c.name}`} onClick={() => window.confirm(`Supprimer la catégorie « ${c.name} » ? Les créneaux déjà notés la gardent.`) && void timeCategoriesStore.remove(c.name)} className="grid size-7 place-items-center rounded-md text-faint hover:text-bad"><Trash2 className="size-3.5" aria-hidden /></button>
+                  <button type="button" aria-label={`Supprimer ${c.name}`} onClick={() => void confirmer(`Supprimer la catégorie « ${c.name} » ? Les créneaux déjà notés la gardent.`).then((ok) => ok && void timeCategoriesStore.remove(c.name))} className="grid size-7 place-items-center rounded-md text-faint hover:text-bad"><Trash2 className="size-3.5" aria-hidden /></button>
                 </li>
               ))}
             </ul>

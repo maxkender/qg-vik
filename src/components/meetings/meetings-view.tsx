@@ -20,6 +20,7 @@ import { pageHref } from "@/lib/pages";
 import { newId, useRows } from "@/lib/store";
 import type { Item } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const TONE = { max: "bg-max-soft text-max", adrien: "bg-adrien-soft text-adrien", both: "bg-both-soft text-both" } as const;
 /** Quand a lieu la réunion : son jour, sinon le début de sa période. */
@@ -103,8 +104,8 @@ function Detail({ item }: { item: Item }) {
     void messagesStore.insert({ id: newId(), to_who: other, from_who: me.short, body: `Réunion « ${item.title} » · ${dateLine(item, today)}`, url: `${window.location.origin}/reunions?id=${item.id}`, read_at: null, created_by: me.id, created_at: new Date().toISOString() });
     toast(`${MEMBERS[other].nick} est invité`, { description: "Il le voit sur son profil, avec le lien de la réunion." });
   }
-  function remove() {
-    if (!window.confirm(`Supprimer la réunion « ${item.title} » ? Son compte rendu reste dans les pages.`)) return;
+  async function remove() {
+    if (!(await confirmer(`Supprimer la réunion « ${item.title} » ? Son compte rendu reste dans les pages.`))) return;
     points.forEach((p) => void itemsStore.remove(p.id));
     void itemsStore.remove(item.id);
     router.replace("/reunions");

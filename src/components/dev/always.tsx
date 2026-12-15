@@ -5,6 +5,7 @@ import { ListChecks, Plus, Trash2, X } from "lucide-react";
 import { devItemsStore } from "@/lib/data";
 import type { DevCheckItem } from "@/lib/dev/types";
 import { newId, useRows } from "@/lib/store";
+import { confirmer } from "@/lib/dialogue";
 
 /** « À toujours avoir » : les standards de toutes les apps Vik (CGU, demande de note…), modifiables ici. */
 export function AlwaysButton() {
@@ -59,7 +60,7 @@ function Row({ item }: { item: DevCheckItem }) {
         <input defaultValue={item.titre} aria-label="Point" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.titre) save({ titre: v }); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="w-full rounded-md bg-transparent px-1 py-0.5 text-[13.5px] outline-none focus:bg-glass" />
         <input defaultValue={item.aide ?? ""} placeholder="Précision (facultatif)" aria-label="Précision" onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== item.aide) save({ aide: v }); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="w-full rounded-md bg-transparent px-1 py-0.5 text-[12px] text-muted-foreground outline-none placeholder:text-faint focus:bg-glass" />
       </div>
-      <button type="button" aria-label={`Supprimer « ${item.titre} »`} onClick={() => window.confirm(`Supprimer « ${item.titre} » pour toutes les apps ?`) && void devItemsStore.remove(item.id)} className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:text-bad"><Trash2 className="size-3.5" aria-hidden /></button>
+      <button type="button" aria-label={`Supprimer « ${item.titre} »`} onClick={() => void confirmer(`Supprimer « ${item.titre} » pour toutes les apps ?`).then((ok) => ok && void devItemsStore.remove(item.id))} className="grid size-7 shrink-0 place-items-center rounded-md text-faint hover:text-bad"><Trash2 className="size-3.5" aria-hidden /></button>
     </li>
   );
 }

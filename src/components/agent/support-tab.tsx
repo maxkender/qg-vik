@@ -14,6 +14,7 @@ import { createItem, itemSaved } from "@/lib/items";
 import { newId, useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const DAY = 864e5;
 const field = "min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
@@ -107,7 +108,7 @@ function DraftBox({ draft }: { draft: ReplyDraft }) {
   const locked = Boolean(draft.envoyer_le && new Date(draft.envoyer_le).getTime() > now);
   const verb = draft.canal === "gmail" ? "Envoyer" : "Publier";
   async function send() {
-    if (!window.confirm(`${locked ? `J+14 prévu le ${dayMonth(draft.envoyer_le!)}. ` : ""}${draft.canal === "gmail" ? "Envoyer ce mail à l'utilisateur maintenant ?" : "Publier cette réponse sous l'avis maintenant ?"}`)) return;
+    if (!(await confirmer(`${locked ? `J+14 prévu le ${dayMonth(draft.envoyer_le!)}. ` : ""}${draft.canal === "gmail" ? "Envoyer ce mail à l'utilisateur maintenant ?" : "Publier cette réponse sous l'avis maintenant ?"}`))) return;
     setBusy(true);
     const res = await fetch("/api/agent/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_id: draft.id, texte: text }) }).then(async (r) => ({ ok: r.ok, body: (await r.json()) as { error?: string } })).catch(() => ({ ok: false, body: { error: "Envoi impossible." } }));
     setBusy(false);
@@ -160,7 +161,7 @@ function Faq({ app }: { app: AppRow }) {
               <textarea defaultValue={f.reponse} aria-label="Réponse" rows={2} onBlur={(e) => e.target.value.trim() && e.target.value !== f.reponse && void faqStore.update(f.id, { reponse: e.target.value.trim() })} className="mt-0.5 w-full resize-none bg-transparent text-[13px] text-muted-foreground outline-none" />
               {!f.app_slug && <span className="text-[11px] text-faint">toutes les apps</span>}
             </div>
-            <button type="button" aria-label={`Supprimer « ${f.question} »`} onClick={() => window.confirm("Supprimer cette question ?") && void faqStore.remove(f.id)} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/faq:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
+            <button type="button" aria-label={`Supprimer « ${f.question} »`} onClick={() => void confirmer("Supprimer cette question ?").then((ok) => ok && void faqStore.remove(f.id))} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/faq:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
           </li>
         ))}
       </ul>
@@ -197,7 +198,7 @@ export function SupportTab({ app }: { app: AppRow }) {
   const due = (canal: "mail" | "avis") => items.map((i) => draftOf.get(i.id)).filter((d): d is ReplyDraft => Boolean(d && ready(d, now) && (canal === "mail") === (d.canal === "gmail")));
   async function sendAll(canal: "mail" | "avis") {
     const list = due(canal);
-    if (!list.length || !window.confirm(canal === "mail" ? `Envoyer ${list.length} mail${list.length > 1 ? "s" : ""} aux utilisateurs ?` : `Publier ${list.length} réponse${list.length > 1 ? "s" : ""} sous les avis ?`)) return;
+    if (!list.length || !(await confirmer(canal === "mail" ? `Envoyer ${list.length} mail${list.length > 1 ? "s" : ""} aux utilisateurs ?` : `Publier ${list.length} réponse${list.length > 1 ? "s" : ""} sous les avis ?`))) return;
     setSending(true);
     const res = await fetch("/api/agent/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft_ids: list.map((d) => d.id) }) }).then((r) => r.json() as Promise<{ ok?: number; errors?: string[]; error?: string }>).catch(() => ({ error: "Envoi impossible." }) as { ok?: number; errors?: string[]; error?: string });
     setSending(false);

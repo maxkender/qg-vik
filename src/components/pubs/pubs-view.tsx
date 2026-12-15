@@ -10,7 +10,7 @@ import { Createurs } from "@/components/pubs/createurs";
 import { Campaigns } from "@/components/pubs/campaigns";
 import { Coach } from "@/components/pubs/coach";
 import { Formats } from "@/components/pubs/formats";
-import { Generator } from "@/components/pubs/generator";
+import { CreasGardees, Generator } from "@/components/pubs/generator";
 import { Photos } from "@/components/pubs/photos";
 import { Library } from "@/components/pubs/library";
 import { Pilotage } from "@/components/pubs/pilotage";
@@ -24,6 +24,7 @@ import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { AdsCrea, AdsDaily, AdsPlan, AdsTest } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
@@ -365,7 +366,7 @@ function Creas({ slug, days }: { slug: string; days: number }) {
     }
   }
   async function remove(c: AdsCrea) {
-    if (!window.confirm(`Supprimer « ${c.titre} » ?`)) return;
+    if (!(await confirmer(`Supprimer « ${c.titre} » ?`))) return;
     if (c.fichier) await supabaseBrowser().storage.from(BUCKET).remove([c.fichier]);
     await adsCreasStore.remove(c.id);
   }
@@ -382,6 +383,8 @@ function Creas({ slug, days }: { slug: string; days: number }) {
 
   return (
     <>
+      <CreasGardees slug={slug} />
+      <h2 className="mt-2 text-[15px] font-semibold tracking-tight">Idées et fichiers</h2>
       <div className="flex flex-wrap items-center gap-2">
         <form onSubmit={addIdea} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-glass px-3 focus-within:border-line-strong">
           <Plus className="size-4 shrink-0 text-faint" aria-hidden />

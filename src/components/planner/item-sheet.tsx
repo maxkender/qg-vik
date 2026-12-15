@@ -15,6 +15,7 @@ import { isLate } from "@/lib/dates";
 import { allTags, byOrder, createItem, toggleDone } from "@/lib/items";
 import { ago } from "@/lib/pages";
 import { useRows } from "@/lib/store";
+import { confirmer } from "@/lib/dialogue";
 
 /** Panneau d'une tâche : titre, description, urgence, personne, échéance, sous-objectifs, commentaires. */
 export function ItemSheet() {
@@ -99,8 +100,8 @@ export function ItemSheet() {
               <p className="text-[11.5px] text-faint">Créée {author ? `par ${author} ` : ""}{ago(item.created_at)}</p>
               <button
                 type="button"
-                onClick={() => {
-                  if (kids.length && !window.confirm(`Supprimer avec ses ${kids.length} sous-objectifs ?`)) return;
+                onClick={async () => {
+                  if (kids.length && !(await confirmer(`Supprimer avec ses ${kids.length} sous-objectifs ?`))) return;
                   setOpenItem(null);
                   void itemsStore.remove(item.id);
                   // Sans sous-objectif, un clic suffit : on peut annuler.

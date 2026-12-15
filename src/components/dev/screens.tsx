@@ -11,6 +11,7 @@ import { toBitmap } from "@/lib/heic";
 import { useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 /** Les tailles d'écran demandées par Apple pour l'iPhone. */
 const SIZES = [
@@ -115,7 +116,7 @@ export function Screens({ app }: { app: AppRow }) {
     return r;
   }
   async function sendAsc() {
-    if (!window.confirm(`Remplacer les captures ${locale} (6,9 et 6,5 pouces) sur App Store Connect par ces ${shots.length} captures ?`)) return;
+    if (!(await confirmer(`Remplacer les captures ${locale} (6,9 et 6,5 pouces) sur App Store Connect par ces ${shots.length} captures ?`))) return;
     try {
       for (const size of SIZES) {
         for (const [i, shot] of shots.entries()) {
@@ -131,7 +132,7 @@ export function Screens({ app }: { app: AppRow }) {
     }
   }
   async function sendPlay() {
-    if (!window.confirm(`Remplacer les captures téléphone ${locale} sur Google Play par ces ${shots.length} captures ?`)) return;
+    if (!(await confirmer(`Remplacer les captures téléphone ${locale} sur Google Play par ces ${shots.length} captures ?`))) return;
     let edit = "";
     try {
       setSending("Google Play : préparation");

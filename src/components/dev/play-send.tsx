@@ -9,6 +9,7 @@ import { devReleasesStore } from "@/lib/data";
 import type { DevRelease } from "@/lib/dev/types";
 import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 type Rel = { canal: string; nom: string | null; codes: string[]; statut: string; part: number | null };
 type State = { pkg: string; releases: Rel[] };
@@ -48,7 +49,7 @@ export function SendToPlay({ appName, slug, version, release }: { appName: strin
 
   async function publish() {
     if (!code) return;
-    if (!window.confirm(`Publier ${appName} v${version} (code ${code}) en production sur Google Play ?\n\nGoogle la passe en revue puis la met en ligne pour tout le monde.`)) return;
+    if (!(await confirmer(`Publier ${appName} v${version} (code ${code}) en production sur Google Play ?\n\nGoogle la passe en revue puis la met en ligne pour tout le monde.`))) return;
     setBusy(true);
     const r = await post({ action: "play_publier", app: slug, version, code, notes });
     setBusy(false);

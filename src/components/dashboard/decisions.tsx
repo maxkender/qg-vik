@@ -9,6 +9,7 @@ import { isoDate } from "@/lib/dates";
 import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 // ---------------------------------------------------------------- décisions
 const DOMAINS = ["OS", "Recrutement", "Paie", "Contenu", "Apps", "Admin"];
@@ -65,7 +66,7 @@ export function Decisions() {
                 type="button"
                 aria-label={`Supprimer la décision « ${d.title} »`}
                 onClick={() => {
-                  if (window.confirm("Supprimer cette décision ?")) void decisionsStore.remove(d.id);
+                  void confirmer("Supprimer cette décision ?").then((ok) => { if (ok) void decisionsStore.remove(d.id); });
                 }}
                 className="grid size-6 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover:opacity-100 hover:text-bad focus-visible:opacity-100 max-md:opacity-100"
               >

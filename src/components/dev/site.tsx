@@ -10,6 +10,7 @@ import type { DevAppSettings, SiteBlock } from "@/lib/dev/types";
 import { useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const SITE_SLUG: Record<string, string> = { unswap: "unswipe", nutria: "calyra" };
 
@@ -41,7 +42,7 @@ export function SitePages({ app, settings }: { app: AppRow; settings: DevAppSett
     toast("Pages rédigées", { description: "Relis-les, puis publie." });
   }
   async function publish() {
-    if (!window.confirm(`Ouvrir une pull request sur le site vikstudios.com avec les pages de ${app.name} ?\n\nRien n'est mis en ligne tant que la pull request n'est pas fusionnée.`)) return;
+    if (!(await confirmer(`Ouvrir une pull request sur le site vikstudios.com avec les pages de ${app.name} ?\n\nRien n'est mis en ligne tant que la pull request n'est pas fusionnée.`))) return;
     setBusy("pr");
     const res = await post<{ pr?: string }>({ action: "site_pr", app: app.slug });
     setBusy("");

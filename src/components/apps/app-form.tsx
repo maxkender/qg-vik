@@ -13,6 +13,7 @@ import type { Owner } from "@/lib/members";
 import { useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const field = "h-9 w-full min-w-0 rounded-lg border border-line bg-glass px-3 text-[13.5px] outline-none transition-colors duration-100 placeholder:text-faint focus:border-line-strong";
 const slugOf = (name: string) => name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -134,7 +135,7 @@ export function AppForm({ app, onClose, base = "/apps" }: { app?: AppRow; onClos
           {taken && <p className="col-span-2 text-[12.5px] text-bad">Ce slug existe déjà.</p>}
           <div className="col-span-2 mt-1 flex items-center justify-end gap-2">
             {app && (
-              <button type="button" onClick={() => { if (!window.confirm(`Archiver ${app.name} ? Elle disparaît de la grille, ses données restent.`)) return; void appsStore.update(app.slug, { active: false }); onClose(); router.push("/apps"); }} className="mr-auto h-9 rounded-lg px-2 text-[13px] text-muted-foreground hover:text-bad">Archiver</button>
+              <button type="button" onClick={async () => { if (!(await confirmer(`Archiver ${app.name} ? Elle disparaît de la grille, ses données restent.`))) return; void appsStore.update(app.slug, { active: false }); onClose(); router.push("/apps"); }} className="mr-auto h-9 rounded-lg px-2 text-[13px] text-muted-foreground hover:text-bad">Archiver</button>
             )}
             <button type="button" onClick={onClose} className="h-9 rounded-lg border border-line px-3.5 text-[13.5px] font-medium hover:border-line-strong">Annuler</button>
             <button type="submit" disabled={busy || taken || !name.trim()} className="h-9 rounded-lg bg-foreground px-3.5 text-[13.5px] font-semibold text-background disabled:opacity-40">{busy ? "Enregistrement…" : app ? "Enregistrer" : "Créer la fiche"}</button>

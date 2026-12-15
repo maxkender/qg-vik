@@ -13,6 +13,7 @@ import { containsSecret, SECRET_MESSAGE } from "@/lib/secrets";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { confirmer, demander } from "@/lib/dialogue";
 
 const TONE: Record<Owner, string> = { max: "bg-max-soft text-max", adrien: "bg-adrien-soft text-adrien", both: "bg-both-soft text-both" };
 const field = "h-8 rounded-lg border border-line bg-glass px-2 text-[12.5px] outline-none focus:border-line-strong";
@@ -63,8 +64,8 @@ export function TodayRoutines() {
     else void routineChecksStore.insert({ id: newId(), routine_id: id, date, checked_by: me.id, created_at: new Date().toISOString() });
   }
   /** Le lien direct d'une habitude : la page où elle se fait. Vide = on l'enlève. */
-  function setLink(id: string, name: string, current?: string | null) {
-    const typed = window.prompt(`Lien direct pour « ${name} » (laisse vide pour l'enlever)`, current ?? "https://");
+  async function setLink(id: string, name: string, current?: string | null) {
+    const typed = await demander(`Lien direct pour « ${name} » (laisse vide pour l'enlever)`, current ?? "https://");
     if (typed === null) return;
     const value = typed.trim();
     if (!value || value === "https://") return void routinesStore.update(id, { url: null });
@@ -127,7 +128,7 @@ export function TodayRoutines() {
               </button>
               <button
                 type="button"
-                onClick={() => window.confirm(`Retirer « ${r.title} » des habitudes ? Elle disparaîtra aussi de la semaine type.`) && void routinesStore.remove(r.id)}
+                onClick={() => void confirmer(`Retirer « ${r.title} » des habitudes ? Elle disparaîtra aussi de la semaine type.`).then((ok) => ok && void routinesStore.remove(r.id))}
                 aria-label={`Retirer l'habitude ${r.title}`}
                 title="Retirer cette habitude"
                 className="grid size-6 shrink-0 place-items-center rounded-md text-faint opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 max-md:opacity-100"

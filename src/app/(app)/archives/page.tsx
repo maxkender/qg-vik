@@ -12,6 +12,7 @@ import { useRows } from "@/lib/store";
 import { tagChipStyle, useTagColors } from "@/lib/tags";
 import type { Item } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const TONE = { max: "bg-max-soft text-max", adrien: "bg-adrien-soft text-adrien", both: "bg-both-soft text-both" } as const;
 
@@ -81,7 +82,7 @@ export default function ArchivesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => window.confirm(`Supprimer définitivement « ${i.title} » ?`) && void itemsStore.remove(i.id)}
+                      onClick={() => void confirmer(`Supprimer définitivement « ${i.title} » ?`).then((ok) => ok && void itemsStore.remove(i.id))}
                       title="Supprimer"
                       aria-label={`Supprimer : ${i.title}`}
                       className="grid size-8 shrink-0 place-items-center rounded-lg text-faint transition-colors duration-100 hover:bg-bad-soft hover:text-bad"

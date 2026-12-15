@@ -16,6 +16,7 @@ import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import type { AppRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 type Source = DevChange["source"];
 type Candidate = { source: Source; source_id: string; titre: string; detail: string | null; nombre: number; exemples: string[]; tag?: string; row?: DevChange };
@@ -358,7 +359,7 @@ function SendToApple({ app, settings, version, release, changes, builds }: { app
   async function send() {
     const b = matching.find((x) => x.id === build);
     if (!b) return;
-    if (!window.confirm(`Envoyer ${app.name} v${version} (build ${b.numero}) en review chez Apple ?\n\nLe QG crée ou reprend la version, pose les notes, attache le build et soumet.`)) return;
+    if (!(await confirmer(`Envoyer ${app.name} v${version} (build ${b.numero}) en review chez Apple ?\n\nLe QG crée ou reprend la version, pose les notes, attache le build et soumet.`))) return;
     setBusy("send");
     const res = await post<{ steps?: string[] }>({ action: "envoyer", app: slug, version, build, notes, changes });
     setBusy("");

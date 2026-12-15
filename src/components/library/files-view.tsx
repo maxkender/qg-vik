@@ -12,6 +12,7 @@ import { newId, useRows } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Asset } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { confirmer, demander } from "@/lib/dialogue";
 
 const BUCKET = "ressources";
 const PRESETS = ["Logos Vik Studios", "Apps", "Captures et visuels", "Divers"];
@@ -79,7 +80,7 @@ export default function ResourcesPage() {
     link.click();
   }
   async function remove(a: Asset) {
-    if (!window.confirm(`Supprimer « ${a.name} » ?`)) return;
+    if (!(await confirmer(`Supprimer « ${a.name} » ?`))) return;
     await supabaseBrowser().storage.from(BUCKET).remove([a.path]);
     void assetsStore.remove(a.id);
   }
@@ -100,7 +101,7 @@ export default function ResourcesPage() {
     >
       <ViewHeader title="Ressources">
         <LibraryTabs />
-        <select value={folder} onChange={(e) => (e.target.value === "+" ? setFolder(window.prompt("Nom du nouveau groupe ?")?.trim() || folder) : setFolder(e.target.value))} aria-label="Groupe où ranger les fichiers ajoutés" className="h-9 max-w-[220px] rounded-lg border border-line bg-glass px-2.5 text-[13px] outline-none focus:border-line-strong">
+        <select value={folder} onChange={(e) => (e.target.value === "+" ? void demander("Nom du nouveau groupe ?").then((v) => setFolder(v?.trim() || folder)) : setFolder(e.target.value))} aria-label="Groupe où ranger les fichiers ajoutés" className="h-9 max-w-[220px] rounded-lg border border-line bg-glass px-2.5 text-[13px] outline-none focus:border-line-strong">
           {[...new Set([...folders, folder])].map((f) => <option key={f} value={f}>Ranger dans : {f}</option>)}
           <option value="+">+ Nouveau groupe…</option>
         </select>

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Panel } from "@/components/dashboard/charts";
 import { btn, btnMain, post } from "@/components/dev/ui";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 type State = {
   nom: string; bundle: string | null; sku: string; langue: string; categorie: string | null; confidentialite: string;
@@ -53,7 +54,7 @@ export function StoresSetup({ slug }: { slug: string }) {
   const reload = () => { setBusy("load"); setTick((t) => t + 1); };
 
   async function run(action: "setup_bundle" | "setup_asc", label: string, confirm: string) {
-    if (!window.confirm(confirm)) return;
+    if (!(await confirmer(confirm))) return;
     setBusy(action === "setup_bundle" ? "bundle" : "asc");
     const r = await post<{ fait?: string[]; erreurs?: string[] }>({ action, app: slug });
     setBusy("");

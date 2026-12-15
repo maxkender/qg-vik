@@ -6,6 +6,7 @@ import { ViewStateProvider } from "@/components/app/view-state";
 import { PagesNav } from "@/components/pages/pages-nav";
 import { ItemSheet } from "@/components/planner/item-sheet";
 import { SessionProvider } from "@/components/session-provider";
+import { Dialogues } from "@/components/app/dialogues";
 
 function Loading() {
   return (
@@ -27,6 +28,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
               <SearchDialog />
               <ItemSheet />
               <AssistantBubble />
+              <Dialogues />
             </>
           }
         >

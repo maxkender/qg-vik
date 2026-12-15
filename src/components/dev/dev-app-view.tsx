@@ -24,6 +24,7 @@ import { ETAPES, LIMITS, LOCALES, type DevAppSettings, type DevCheckItem, type D
 import { shortDate } from "@/lib/format";
 import { newId, useRows } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { confirmer } from "@/lib/dialogue";
 
 const TABS = [["lancement", "Lancement"], ["version", "Versions"], ["validation", "Validation Apple"], ["stores", "Stores & site"], ["identite", "Identité"], ["avis", "Avis"], ["concurrents", "Concurrents"], ["reglages", "Réglages"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -141,7 +142,7 @@ function Checklist({ slug, settings }: { slug: string; settings: DevAppSettings 
                           </p>
                           {(auto?.detail || item.aide) && <p className={cn("num mt-0.5 truncate text-[11.5px]", auto?.ok === false ? "text-warn" : "text-muted-foreground")}>{auto?.detail ?? item.aide}</p>}
                         </div>
-                        <button type="button" aria-label={`Retirer « ${item.titre} » de la checklist de toutes les apps`} onClick={() => window.confirm("Retirer ce point de la checklist de toutes les apps ?") && void devItemsStore.remove(item.id)} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/check:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
+                        <button type="button" aria-label={`Retirer « ${item.titre} » de la checklist de toutes les apps`} onClick={() => void confirmer("Retirer ce point de la checklist de toutes les apps ?").then((ok) => ok && void devItemsStore.remove(item.id))} className="grid size-7 shrink-0 place-items-center rounded-md text-faint opacity-0 transition-opacity duration-100 group-hover/check:opacity-100 hover:text-bad focus-visible:opacity-100"><Trash2 className="size-3.5" aria-hidden /></button>
                       </li>
                     );
                   })}
@@ -247,7 +248,7 @@ function ListingCard({ listing, others }: { listing: DevListing; others: string[
   const [ask, setAsk] = useState("");
   const [working, setWorking] = useState<"" | "ia" | "trad">("");
   async function rewrite(consigne?: string) {
-    if (!consigne && !window.confirm(`Réécrire toute la fiche ${listing.locale} avec l'IA (à partir du code de l'app et de tes autres fiches) ?`)) return;
+    if (!consigne && !(await confirmer(`Réécrire toute la fiche ${listing.locale} avec l'IA (à partir du code de l'app et de tes autres fiches) ?`))) return;
     setWorking("ia");
     const r = await post({ action: "fiche_generer", app: listing.app_slug, locale: listing.locale, texte: consigne });
     setWorking("");
@@ -257,7 +258,7 @@ function ListingCard({ listing, others }: { listing: DevListing; others: string[
     toast(consigne ? "Fiche modifiée" : "Fiche réécrite", { description: "Relis, puis envoie quand c'est bon." });
   }
   async function translate() {
-    if (!window.confirm(`Adapter cette fiche ${listing.locale} dans les ${others.length} autres langues ? Leurs fiches actuelles dans le QG seront remplacées (rien n'est envoyé aux stores).`)) return;
+    if (!(await confirmer(`Adapter cette fiche ${listing.locale} dans les ${others.length} autres langues ? Leurs fiches actuelles dans le QG seront remplacées (rien n'est envoyé aux stores).`))) return;
     setWorking("trad");
     const r = await post<{ faites?: string[]; erreurs?: string[] }>({ action: "fiche_traduire", app: listing.app_slug, locale: listing.locale, locales: others });
     setWorking("");
@@ -267,7 +268,7 @@ function ListingCard({ listing, others }: { listing: DevListing; others: string[
   }
   async function send(store: "asc" | "play") {
     const label = store === "asc" ? "l'App Store" : "Google Play";
-    if (!window.confirm(`Envoyer la fiche ${listing.locale} sur ${label} ?\n\nElle remplace ce qui est sur ${label} pour cette langue.`)) return;
+    if (!(await confirmer(`Envoyer la fiche ${listing.locale} sur ${label} ?\n\nElle remplace ce qui est sur ${label} pour cette langue.`))) return;
     setSending(store);
     const r = await post<{ fait?: string[]; ignore?: string[]; langue?: string }>({ action: store === "asc" ? "fiche_asc" : "play_fiche", app: listing.app_slug, locale: listing.locale });
     setSending("");
