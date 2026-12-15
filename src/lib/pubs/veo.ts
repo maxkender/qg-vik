@@ -52,6 +52,7 @@ export async function startVideos(db: SupabaseClient, q: { categorie: string; pr
     let out: { name?: string; error?: { message?: string } } = {};
     let status = 0;
     let pg: string | undefined = "allow_all";
+    const vus: string[] = [];
     // Premier modèle qui répond : les suivants ne servent que si celui-ci n'existe pas pour cette clé.
     while (models.length) {
       const res = await fetch(`${ENDPOINT}/${models[0]}:predictLongRunning`, {
@@ -64,10 +65,12 @@ export async function startVideos(db: SupabaseClient, q: { categorie: string; pr
       // Certains modèles refusent « allow_all » : on réessaie le même modèle avec « allow_adult », puis sans réglage.
       if (!res.ok && /person/i.test(out.error?.message ?? "") && pg) { pg = pg === "allow_all" ? "allow_adult" : undefined; continue; }
       if (res.ok || ![400, 404].includes(res.status) || !/not found|not supported|unsupported/i.test(out.error?.message ?? "")) break;
+      vus.push(`${models[0]} : ${res.status} ${(out.error?.message ?? "").slice(0, 160)}`);
       pg = "allow_all";
       models = models.slice(1);
     }
-    if (!models.length) throw new Error("Aucun modèle Veo n'accepte cette clé Gemini (Veo demande un compte Google avec facturation).");
+    // La vraie réponse de Google, modèle par modèle : facturation, modèle retiré, accès en liste d'attente…
+    if (!models.length) throw new Error(`Aucun modèle Veo n'accepte cette clé. Réponses de Google : ${vus.slice(0, 3).join(" | ")}`);
     cached = models[0];
     if (status < 200 || status >= 300 || !out.name) {
       if (status === 429) { if (ops.length) break; throw new Error("Quota Veo atteint, réessaie dans quelques minutes."); }
