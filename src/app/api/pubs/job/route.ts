@@ -17,6 +17,7 @@ export async function POST(request: NextRequest) {
   try {
     if (job.kind === "rendu") {
       const reservee = async (id: string) => (await db.from("gen_creas").select("rendu_job").eq("id", id).maybeSingle()).data?.rendu_job === job.id;
+      await (await import("@/lib/pubs/veo-file")).veoEnFile(db).catch(() => null);
       if (body.action === "suivante") {
         // Le serveur de montage tourne plusieurs boucles en parallèle : la première prépare puis monte, les autres (aide) ne font que monter.
         const aide = (body as { aide?: boolean }).aide === true;
