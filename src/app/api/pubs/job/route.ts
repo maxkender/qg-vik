@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
           const { data: autres } = await db.from("ads_assets").select("id").eq("type", "son").contains("tags", ["musique"]).not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}").not("tags", "cs", "{extrait-remplace}").neq("id", c?.musique ?? "").limit(200);
           const pick = autres?.length ? autres[Math.floor(Math.random() * autres.length)].id : null;
           if (pick) {
-            await db.from("gen_creas").update({ musique: pick, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id);
+            await db.from("gen_creas").update({ musique: pick, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id).neq("statut", "jetee");
             return NextResponse.json({ ok: true });
           }
         }
@@ -163,11 +163,11 @@ export async function POST(request: NextRequest) {
           const p = (c?.props ?? {}) as Record<string, unknown>;
           const essais = Number(p._essais ?? 0);
           if (essais < 2) {
-            await db.from("gen_creas").update({ props: { ...p, _essais: essais + 1 }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id);
+            await db.from("gen_creas").update({ props: { ...p, _essais: essais + 1 }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", body.id).neq("statut", "jetee");
             return NextResponse.json({ ok: true });
           }
         }
-        await db.from("gen_creas").update({ statut: "erreur", erreur: (body.erreur ?? "Rendu impossible").slice(0, 400) }).eq("id", body.id);
+        await db.from("gen_creas").update({ statut: "erreur", erreur: (body.erreur ?? "Rendu impossible").slice(0, 400) }).eq("id", body.id).neq("statut", "jetee");
         return NextResponse.json({ ok: true });
       }
       if (body.action === "fini") {
