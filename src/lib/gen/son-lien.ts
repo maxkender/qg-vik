@@ -58,3 +58,45 @@ export async function sonDepuisLien(db: SupabaseClient, q: { lien: string; nom?:
   if (e2) throw new Error(e2.message);
   return { son: row, ajoutes: 1 };
 }
+
+/** Hashtags de la niche par app : les vidéos qui y marchent donnent les sons du moment. */
+const NICHE: Record<string, string[]> = {
+  artura: ["arthistory", "histoiredelart", "arttok", "museum", "paintings", "doomscrolling", "culturegenerale"],
+};
+
+/**
+ * Sons TikTok du moment dans notre niche : on lit les vidéos récentes des hashtags (Apify, lecture seule),
+ * on classe les sons par nombre de vidéos puis par vues, et on importe les meilleurs pas encore dans Assets.
+ */
+export async function sonsTendance(db: SupabaseClient, q: { app?: string; n?: number; who: string }) {
+  const tags = NICHE[q.app ?? "artura"] ?? NICHE.artura;
+  const items = await actor("clockworks~tiktok-scraper", { hashtags: tags, resultsPerPage: 25, shouldDownloadVideos: false, shouldDownloadCovers: false, shouldDownloadSubtitles: false });
+  type S = { id: string; nom: string; src: string; videos: number; vues: number };
+  const par = new Map<string, S>();
+  for (const it of items) {
+    const m = o(it.musicMeta);
+    const id = String(m.musicId ?? "");
+    const src = url(m.playUrl);
+    if (!id || !src) continue;
+    const s = par.get(id) ?? { id, nom: [m.musicName, m.musicAuthor].filter((x) => typeof x === "string" && x).join(" · ").slice(0, 80) || "Son TikTok", src, videos: 0, vues: 0 };
+    s.videos++; s.vues += Number(it.playCount ?? 0) || 0;
+    par.set(id, s);
+  }
+  const { data: deja } = await db.from("ads_assets").select("source").eq("type", "son").like("source", "tiktok:music:%");
+  const vus = new Set((deja ?? []).map((d) => d.source as string));
+  const top = [...par.values()].filter((s) => !vus.has(`tiktok:music:${s.id}`)).sort((a, b) => b.videos - a.videos || b.vues - a.vues).slice(0, Math.min(20, q.n ?? 12));
+  let ajoutes = 0;
+  for (const s of top) {
+    const res = await fetch(s.src, { cache: "no-store" }).catch(() => null);
+    if (!res?.ok) continue;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 20_000 || buf.length > 30 * 1024 * 1024) continue;
+    const id = crypto.randomUUID();
+    const path = `assets/commun/sons/${id}.mp3`;
+    const { error } = await db.storage.from("creas").upload(path, buf, { contentType: "audio/mpeg" });
+    if (error) continue;
+    await db.from("ads_assets").insert({ id, app_slug: null, type: "son", nom: s.nom, fichier: path, taille: buf.length, tags: ["musique", "tendance", "tiktok"], formats: [], source: `tiktok:music:${s.id}`, licence: "À vérifier (son TikTok)", meta: { plateforme: "tiktok", videos: s.videos, vues: s.vues, hashtags: tags }, created_by: q.who });
+    ajoutes++;
+  }
+  return { n: ajoutes, trouves: par.size };
+}

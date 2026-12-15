@@ -44,6 +44,7 @@ export async function POST(request: NextRequest) {
       const out = await (await import("@/lib/gen/brief")).recreate(db, { veille: body.veille, app: body.app, who, langue: body.langue, consigne: body.texte?.trim().slice(0, 400) });
       return NextResponse.json({ ...out, rendu: await render() });
     }
+    if (body.action === "sons_tendance") return NextResponse.json(await (await import("@/lib/gen/son-lien")).sonsTendance(db, { app: typeof body.app === "string" ? body.app : undefined, who }));
     if (body.action === "son_lien" && typeof body.texte === "string") return NextResponse.json(await (await import("@/lib/gen/son-lien")).sonDepuisLien(db, { lien: body.texte, who }));
     if (body.action === "identifier_son" && body.id) {
       const m = await import("@/lib/gen/morceau");

@@ -72,6 +72,13 @@ export async function POST(request: NextRequest) {
           await save(out);
           return NextResponse.json({ sauter: true });
         }
+        // 3 bis. Sons TikTok du moment dans la niche de l'app.
+        if ((r as { tendance?: string }).tendance && !(r as { tendance_fait?: boolean }).tendance_fait) {
+          await save({ tendance_fait: true });
+          const out = await (await import("@/lib/gen/son-lien")).sonsTendance(db, { app: (r as { tendance?: string }).tendance, who: job.created_by ?? "?" }).then((o) => ({ tendance_bilan: o }), (e) => ({ tendance_erreur: msg(e) }));
+          await save(out);
+          return NextResponse.json({ sauter: true });
+        }
         // 4. Nouvelles créas (comme « Générer » dans l'app), un lot par demande, après les sons pour garder leur musique.
         const k = r.prepares ?? 0;
         if (r.preparer && k < r.preparer.length) {
