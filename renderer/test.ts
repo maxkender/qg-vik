@@ -56,6 +56,14 @@ const CAS: Record<string, RenderProps> = {
   ] },
   montage_nb: { ...base, plans: [{ style: "montage", fond: { type: "couleur", couleur: "#000" }, duree: 6, anim: "aucune", textes: { texte: "Des génies en noir et blanc" }, oeuvres, look: "nb" }, outro] },
   histoire: { ...base, texte: { apparition: "progressif" }, plans: [{ style: "story", fond: { type: "couleur", couleur: "#f5efe6" }, duree: 7, anim: "aucune", textes: { texte: "Cette toile mesure 2 mètres de haut.\n\nSeurat y a passé deux ans." }, oeuvres }, outro] },
+  transitions: { ...base, plans: [
+    { style: "centered_text", fond: { type: "image", url: u("tableau1.jpg") }, duree: 1.5, anim: "aucune", textes: { texte: "Swipe" } },
+    { style: "centered_text", fond: { type: "image", url: u("tableau2.jpg") }, duree: 1.2, anim: "aucune", textes: { texte: "Zoom" }, transition: "swipe_haut" },
+    { style: "centered_text", fond: { type: "image", url: u("tableau1.jpg") }, duree: 1.2, anim: "aucune", textes: { texte: "Whip" }, transition: "zoom" },
+    { style: "centered_text", fond: { type: "image", url: u("tableau2.jpg") }, duree: 1.2, anim: "aucune", textes: { texte: "Flash" }, transition: "whip" },
+    { style: "centered_text", fond: { type: "image", url: u("tableau1.jpg") }, duree: 1.2, anim: "aucune", textes: { texte: "Swipe ←" }, transition: "flash" },
+    { ...outro, transition: "swipe_gauche" },
+  ] },
   tweet: { ...base, plans: [{ style: "tweet", fond: { type: "image", url: u("tableau1.jpg") }, duree: 4, anim: "zoom_lent", textes: { texte: "j'ai appris plus sur l'art en un mois avec cette app qu'en 5 ans de lycée" }, pseudo: "@marie" }, outro] },
   lockscreen: { ...base, plans: [
     { style: "centered_text", fond: { type: "image", url: u("tableau2.jpg") }, duree: 2.5, anim: "zoom_lent", textes: { texte: "POV : ton écran t'apprend un mot par jour" } },

@@ -67,7 +67,7 @@ Réponds en JSON avec seulement les champs à changer :
  "histoire": nouveau texte d'histoire (paragraphes séparés par \n, mots clés entre *astérisques*), "pseudo": nouveau pseudo du tweet,
  "points": [3 phrases courtes de la démo], "outro": {"texte": phrase de fin, "sous": petit bouton} ou false pour l'enlever,
  "voix": {"texte": nouveau texte de voix-off} (seulement si la créa a déjà une voix-off), ou null pour l'enlever,
- "montage": seulement si la commande touche à l'ordre ou au nombre de plans (ajouter une démo IRL ou un screen recording, enlever, déplacer, couper un plan) : la liste COMPLÈTE des plans dans l'ordre, chacun {"base": index d'un plan de base (-1 pour une démo ajoutée), "duree": secondes, "texte": texte du plan, "source": une source de videos_demo pour une démo, "debut": seconde de départ dans la vidéo source} ; garde l'outro à la fin,
+ "montage": seulement si la commande touche à l'ordre ou au nombre de plans (ajouter une démo IRL ou un screen recording, enlever, déplacer, couper un plan) : la liste COMPLÈTE des plans dans l'ordre, chacun {"base": index d'un plan de base (-1 pour une démo ajoutée), "duree": secondes, "texte": texte du plan, "source": une source de videos_demo pour une démo, "debut": seconde de départ dans la vidéo source, "transition": UNIQUEMENT si la commande demande une transition sur ce plan : coupe, fondu, swipe_haut, swipe_gauche, zoom, whip ou flash ; sinon garde la transition actuelle du plan, n'en ajoute jamais d'office} ; garde l'outro à la fin,
  "reponse": "ce que tu as changé, en français, une phrase courte"}
 Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } });
@@ -137,6 +137,7 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
       ...(num(x.y, 0, 1) != null ? { y: num(x.y, 0, 1) } : {}),
       ...(num(x.taille, 0.5, 2) != null ? { taille: num(x.taille, 0.5, 2) } : {}),
       ...(typeof x.texte === "string" ? { texte: x.texte.slice(0, 1600) } : {}),
+      ...(typeof x.transition === "string" && ["fondu", "coupe", "swipe_haut", "swipe_gauche", "zoom", "whip", "flash"].includes(x.transition) ? { transition: x.transition } : {}),
     })).filter((x) => Number.isFinite(x.base));
     if (m.length) next.montage = m;
   }

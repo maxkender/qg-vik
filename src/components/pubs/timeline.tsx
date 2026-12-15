@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { ArrowLeft, ArrowRight, Copy, Plus, Scissors, Trash2 } from "lucide-react";
-import type { Plan, PlanMontage, SourceDemo } from "@/lib/gen/recipe";
+import { TRANSITIONS, type Plan, type PlanMontage, type SourceDemo } from "@/lib/gen/recipe";
 import { field } from "@/components/dev/ui";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +64,7 @@ export function Timeline({ base, sources, montage, onChange, sel, onSel }: { bas
         {rows.map((x, i) => (
           <div key={i} role="button" tabIndex={0} onClick={() => onSel(i)} onKeyDown={(e) => e.key === "Enter" && onSel(i)} style={{ flexGrow: x.duree, flexBasis: 0 }}
             className={cn("relative flex min-w-[34px] cursor-pointer flex-col justify-center overflow-hidden rounded px-1.5 text-left transition-colors duration-100", i === sel ? "bg-foreground text-background" : x.style === "demo" ? "bg-orange-500/15 hover:bg-orange-500/25" : "bg-muted hover:bg-muted/70")}>
+            {i > 0 && montage[i].transition && montage[i].transition !== "fondu" && <span className="absolute top-0.5 left-0.5 rounded-sm bg-orange-500 px-0.5 text-[8px] font-bold leading-tight text-white" title={`Transition : ${montage[i].transition}`}>{TRANSITIONS.find(([k]) => k === montage[i].transition)?.[1]}</span>}
             <span className="truncate text-[10.5px] font-semibold">{x.nom}</span>
             <span className="font-mono text-[10px] opacity-70">{x.duree.toFixed(1)}s</span>
             <span onPointerDown={(e) => tirer(i, e)} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize hover:bg-orange-500/60" aria-label="Raccourcir ou allonger" />
@@ -92,6 +93,7 @@ export function Timeline({ base, sources, montage, onChange, sel, onSel }: { bas
               {sources.map((s) => <button key={s.id} type="button" className={chip(m.source === s.id)} onClick={() => set(sel, { source: s.id, debut: 0 })}>{s.nom}</button>)}
             </div>
           )}
+          {sel > 0 && <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">Transition {TRANSITIONS.map(([k, l]) => <button key={k} type="button" className={chip((m.transition ?? "fondu") === k)} onClick={() => set(sel, { transition: k === "fondu" ? undefined : k })}>{l}</button>)}</div>}
           {r.style !== "outro" && <textarea value={r.texte} onChange={(e) => set(sel, { texte: e.target.value })} rows={r.style === "story" ? 5 : 2} placeholder={r.style === "demo" ? "Une phrase par passage (une par ligne)" : "Texte de ce plan"} className={cn(field, "h-auto py-1 text-[12px]")} />}
           <label className="flex items-center gap-2 text-[11px] text-muted-foreground">Hauteur du texte<input type="range" min={0} max={1} step={0.01} value={m.y ?? 0} onChange={(e) => set(sel, { y: Number(e.target.value) })} className="flex-1 accent-foreground" /><button type="button" className={chip(m.y == null)} onClick={() => set(sel, { y: undefined })}>auto</button></label>
           <label className="flex items-center gap-2 text-[11px] text-muted-foreground">Taille du texte<input type="range" min={0.5} max={2} step={0.05} value={m.taille ?? 1} onChange={(e) => set(sel, { taille: Number(e.target.value) })} className="flex-1 accent-foreground" /><span className="w-10 text-right font-mono">×{(m.taille ?? 1).toFixed(2)}</span></label>

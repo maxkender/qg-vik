@@ -6,6 +6,9 @@ export const FPS = 30;
 export type Fond = { type: "image"; url: string } | { type: "video"; url: string } | { type: "couleur"; couleur: string };
 export type Style = "centered_text" | "lockscreen" | "image" | "homescreen" | "montage" | "demo" | "story" | "tweet" | "reaction" | "outro";
 export type Anim = "zoom_lent" | "fondu" | "aucune";
+/** Entrée d'un plan, façon Deepstash : swipe vers le haut ou le côté, zoom punch, whip (filé), flash blanc, fondu, coupe franche. */
+export type Transition = "fondu" | "coupe" | "swipe_haut" | "swipe_gauche" | "zoom" | "whip" | "flash";
+export const TRANSITIONS: [Transition, string][] = [["coupe", "Coupe"], ["fondu", "Fondu"], ["swipe_haut", "Swipe ↑"], ["swipe_gauche", "Swipe ←"], ["zoom", "Zoom"], ["whip", "Whip"], ["flash", "Flash"]];
 /** Une œuvre montrée dans un widget (écran d'accueil Artura). */
 export type Plaque = { url: string; w: number; h: number; widget: [number, number, number, number]; coupe: number; rayon: number };
 export type Oeuvre = { image: string; titre: string; sous_titre: string; texte: string };
@@ -25,12 +28,13 @@ export type Plan = {
   /** Démo : les petites phrases qui montrent l'intérêt de l'app, une par passage. */ points?: string[];
   /** Réglages du montage, plan par plan : vitesse des vidéos, hauteur du texte (0 = haut, 1 = bas), taille du texte. */
   vitesse?: number; texte_y?: number; texte_taille?: number;
+  /** Comment ce plan arrive après le précédent (fondu par défaut). */ transition?: Transition;
   /** Démo « écran » : plusieurs passages de l'enregistrement (s), montés à la suite en coupes franches. */ sequences?: number[];
 };
 /** Une vidéo qu'on peut mettre dans un plan démo depuis l'éditeur : un enregistrement d'écran ou une démo filmée IRL. */
 export type SourceDemo = { id: string; kind: "ecran" | "irl"; nom: string; url: string; secondes: number | null };
 /** Le montage choisi à la main : la suite des plans, chacun repris d'un plan de base (index), avec ses réglages. */
-export type PlanMontage = { base: number; source?: string; duree?: number; debut?: number; vitesse?: number; texte?: string; y?: number; taille?: number };
+export type PlanMontage = { base: number; source?: string; duree?: number; debut?: number; vitesse?: number; texte?: string; y?: number; taille?: number; transition?: Transition };
 
 /** Applique le montage aux plans de base (même calcul dans l'aperçu du QG et au rendu final). */
 export function appliquerMontage(plans: Plan[], montage: PlanMontage[] | undefined, sources: SourceDemo[] = []): Plan[] {
@@ -52,6 +56,7 @@ export function appliquerMontage(plans: Plan[], montage: PlanMontage[] | undefin
     if (m.duree != null) p.duree = Math.max(0.3, Math.min(60, m.duree));
     if (m.vitesse != null) p.vitesse = Math.max(0.25, Math.min(4, m.vitesse));
     if (m.y != null) p.texte_y = Math.max(0, Math.min(1, m.y));
+    if (m.transition) p.transition = m.transition;
     if (m.taille != null) p.texte_taille = Math.max(0.5, Math.min(2, m.taille));
     if (m.texte != null) {
       if (p.style === "demo") p.points = m.texte.split("\n").map((x) => x.trim()).filter(Boolean);
