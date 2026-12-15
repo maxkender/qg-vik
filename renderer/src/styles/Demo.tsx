@@ -44,7 +44,7 @@ export function Demo({ video, sequences, fil, filmee, filmeeDebut = 0, variante 
   const li = nSeg > 1 ? seg : Math.floor((f / frames) * lines.length);
   const line = lines.length ? lines[Math.min(lines.length - 1, li)] : "";
   const lineStart = nSeg > 1 ? cuts[seg] : Math.floor((li * frames) / Math.max(1, lines.length));
-  const appear = interpolate(f - lineStart, [1, 6], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const appear = interpolate(f - lineStart, [0, 2], [0.6, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const bg = fond ? <Img src={fond} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: `blur(${40 * k}px) brightness(0.65)`, transform: "scale(1.15)" }} /> : null;
   const len = (i: number) => cuts[i + 1] - cuts[i];
   const src = fil ?? video, from0 = fil ? 0.3 : debut;

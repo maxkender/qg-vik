@@ -10,7 +10,7 @@ export function Reaction({ fond, debut = 0, frames, texte, bulle, position, regl
   const { width } = useVideoConfig();
   const k = width / 1080;
   const scale = interpolate(f, [0, frames], [1.0, 1.09]);
-  const appear = interpolate(f, [2, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const appear = 1; // le texte est là dès la première image
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <AbsoluteFill style={{ transform: `scale(${scale})` }}>

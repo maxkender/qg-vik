@@ -45,7 +45,7 @@ export function Outro({ fond, oeuvres = [], frames, app, texte, sous }: { fond: 
         </AbsoluteFill>
       )}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.85) 70%)" }} />
-      {texte && <SafeText k={k} position="haut" opacity={appear}><InstaText texte={texte} size={textSize(texte, k)} variante="boite" /></SafeText>}
+      {texte && <SafeText k={k} position="haut"><InstaText texte={texte} size={textSize(texte, k)} variante="boite" /></SafeText>}
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 26 * k, paddingTop: 140 * k }}>
         {app.icone
           ? <Img src={app.icone} style={{ width: icon, height: icon, borderRadius: icon * 0.225, boxShadow: `0 ${24 * k}px ${70 * k}px rgba(0,0,0,0.6), 0 0 0 ${2 * k}px rgba(255,255,255,0.15)`, transform: `scale(${pop}) rotate(${(1 - pop) * -12}deg)` }} />

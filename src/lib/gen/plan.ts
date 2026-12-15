@@ -179,7 +179,7 @@ export async function prepare(db: SupabaseClient, q: { app: string; format: stri
     db.from("gen_hooks").select("id, code, texte").eq("app_slug", q.app).eq("langue", q.langue).eq("actif", true),
     db.from("gen_creas").select("mot, props").eq("app_slug", q.app).eq("langue", q.langue).neq("statut", "jetee"),
     db.from("ads_assets").select("id, meta").eq("type", "image").contains("tags", [q.fonds || "tableau"]),
-    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}"),
+    q.son ? db.from("ads_assets").select("id, meta").eq("type", "son").eq("id", q.son) : q.musique ? db.from("ads_assets").select("id").eq("type", "son").contains("tags", [q.musique]).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}") : db.from("ads_assets").select("id").eq("type", "son").not("source", "is", null).not("tags", "cs", "{extrait-remplace}").not("tags", "cs", "{muet}").not("tags", "cs", "{japonais}").not("tags", "cs", "{rejete}").not("tags", "cs", "{a-valider}"),
     db.from("ads_assets").select("id").eq("app_slug", q.app).eq("type", "image").contains("tags", ["capture"]),
     db.from("gen_creas").select("nom").like("nom", `${code(q.app)}_${q.format}_%`),
   ]);
@@ -307,7 +307,9 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
   if (recipe.plans.some((p) => p.style === "demo")) {
     // Seulement les démos filmées dans la langue de la créa (l'IA lit la langue de l'app à l'écran).
     const { data: fvAll } = await db.from("ads_assets").select("id, fichier, meta").eq("app_slug", c.app_slug).eq("type", "video").contains("tags", ["demo-filmee"]).order("created_at");
-    const fv = (fvAll ?? []).filter((v) => (v.meta as { langue?: string } | null)?.langue?.slice(0, 2) === c.langue.slice(0, 2));
+    // Les démos filmées dans la langue de la créa d'abord ; s'il n'y en a pas, les autres (la musique couvre le son).
+    const fvLg = (fvAll ?? []).filter((v) => (v.meta as { langue?: string } | null)?.langue?.slice(0, 2) === c.langue.slice(0, 2));
+    const fv = fvLg.length ? fvLg : fvAll ?? [];
     recSources.push(...fv.map((v, i) => ({ id: `filmee:${v.id}`, fichier: v.fichier as string, kind: "irl" as const, nom: `IRL · ${i + 1}`, secondes: (v.meta as { secondes?: number } | null)?.secondes ?? null, moments: ((v.meta as { moments?: Moment[] } | null)?.moments ?? []) })));
     // Écran ou IRL : à peu près 4 créas sur 10 prennent la démo filmée IRL (toujours s'il n'y a pas d'enregistrement d'écran).
     const cm0 = (c.props as { moment?: { src: string } } | null)?.moment;
@@ -392,7 +394,15 @@ export async function renderProps(db: SupabaseClient, id: string): Promise<{ nom
     const [t0, s0] = OUTRO[c.app_slug]?.[lg] ?? OUTRO[c.app_slug]?.en ?? (OUTRO_ANY[lg] ?? OUTRO_ANY.en).map((x) => x.replace("{app}", nom)) as [string, string];
     const texte = cp.outro?.texte || t0;
     const last = [...plans].reverse().find((p) => p.fond.type === "image");
-    plans.push({ style: "outro", oeuvres: oeuvres.slice(0, 9).map((o) => ({ image: o.image, titre: o.titre, sous_titre: "", texte: "" })), duree: Math.round(Math.max(3.4, lecture(texte)) * 10) / 10, anim: "aucune", fond: last?.fond ?? (oeuvres[0] ? { type: "image", url: oeuvres[0].image } : { type: "couleur", couleur: "#111" }), textes: { texte, sous: cp.outro?.sous ?? s0 }, app: { nom, icone: iconUrl?.signedUrl ?? null, widget: "" } });
+    // Sans œuvre dans la créa (réaction, doomscroll), on prend 9 tableaux du dépôt pour le fond animé de la fin.
+    let fondFin = oeuvres.slice(0, 9).map((o) => o.image);
+    if (fondFin.length < 6) {
+      const { data: liste } = await db.storage.from("creas").list(`assets/${c.app_slug}/oeuvres`, { limit: 200 });
+      const noms = (liste ?? []).filter((x) => x.name.endsWith(".jpg")).sort((a, b) => seed(c.id + a.name, 5) - seed(c.id + b.name, 5)).slice(0, 9);
+      const { data: su } = noms.length ? await db.storage.from("creas").createSignedUrls(noms.map((x) => `assets/${c.app_slug}/oeuvres/${x.name}`), 6 * 3600) : { data: [] };
+      fondFin = [...fondFin, ...(su ?? []).map((x) => x.signedUrl).filter((x): x is string => Boolean(x))].slice(0, 9);
+    }
+    plans.push({ style: "outro", oeuvres: fondFin.map((image) => ({ image, titre: "", sous_titre: "", texte: "" })), duree: Math.round(Math.max(3.4, lecture(texte)) * 10) / 10, anim: "aucune", fond: last?.fond ?? (oeuvres[0] ? { type: "image", url: oeuvres[0].image } : { type: "couleur", couleur: "#111" }), textes: { texte, sous: cp.outro?.sous ?? s0 }, app: { nom, icone: iconUrl?.signedUrl ?? null, widget: "" } });
   }
   // Sources proposées dans l'éditeur (liens signés) et montage fait à la main.
   const { data: srcUrls } = recSources.length ? await db.storage.from("creas").createSignedUrls(recSources.map((r) => r.fichier), 6 * 3600) : { data: [] };

@@ -53,7 +53,7 @@ export function Montage({ oeuvres, frames, start, beats, texte, reglage, look }:
   const from = Math.round(cs[idx] * FPS);
   const len = Math.round(((cs[idx + 1] ?? duree) - cs[idx]) * FPS);
   const shot = shots[idx];
-  const appear = interpolate(f, [2, 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const appear = 1;
   return (
     <AbsoluteFill>
       {shot?.o && <OffsetFrame from={from}><ShotView shot={shot} frames={len} i={idx} prev={shots[idx - 1]} nb={nb} /></OffsetFrame>}

@@ -95,7 +95,7 @@ export async function sonsTendance(db: SupabaseClient, q: { app?: string; n?: nu
     const path = `assets/commun/sons/${id}.mp3`;
     const { error } = await db.storage.from("creas").upload(path, buf, { contentType: "audio/mpeg" });
     if (error) continue;
-    await db.from("ads_assets").insert({ id, app_slug: null, type: "son", nom: s.nom, fichier: path, taille: buf.length, tags: ["musique", "tendance", "tiktok", ...(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(s.nom) ? ["japonais"] : [])], formats: [], source: `tiktok:music:${s.id}`, licence: "À vérifier (son TikTok)", meta: { plateforme: "tiktok", videos: s.videos, vues: s.vues, hashtags: tags }, created_by: q.who });
+    await db.from("ads_assets").insert({ id, app_slug: null, type: "son", nom: s.nom, fichier: path, taille: buf.length, tags: ["musique", "tendance", "tiktok", "a-valider", ...(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(s.nom) ? ["japonais"] : [])], formats: [], source: `tiktok:music:${s.id}`, licence: "À vérifier (son TikTok)", meta: { plateforme: "tiktok", videos: s.videos, vues: s.vues, hashtags: tags }, created_by: q.who });
     ajoutes++;
   }
   return { n: ajoutes, trouves: par.size };

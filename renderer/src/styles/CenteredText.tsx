@@ -8,7 +8,7 @@ export function CenteredText({ fond, anim, frames, texte, reglage }: { fond: Fon
   const frame = useCurrentFrame();
   const { width } = useVideoConfig();
   const k = width / 1080;
-  const appear = interpolate(frame, [2, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const appear = 1;
   return (
     <AbsoluteFill>
       <Background fond={fond} anim={anim} frames={frames} />
