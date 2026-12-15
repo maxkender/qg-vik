@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callGemini } from "@/lib/assistant/gemini";
-import { drawArtworks } from "@/lib/gen/plan";
+import { drawArtworks, renderProps } from "@/lib/gen/plan";
 import type { PlanMontage, Recipe, Reglage } from "@/lib/gen/recipe";
 
 type Art = { slug: string; titre: string; artiste: string; annee: string; texte: string; image: string };
@@ -19,6 +19,9 @@ export type Changes = {
  * Modifie une créa sur commande, en langage naturel (« mets du Satie », « texte plus gros », « remplace la 3e œuvre »).
  * Gemini traduit la commande en changements précis ; la créa repasse « en attente » pour être rendue de nouveau.
  */
+/** Date posée sur une créa à rendre en priorité : la file prend d'abord les plus anciennes (fenêtre de 7 jours). */
+export const PRIORITE = () => new Date(Date.now() - 6.5 * 86_400_000).toISOString();
+
 export async function commander(db: SupabaseClient, q: { id: string; ordre: string }) {
   const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
@@ -40,8 +43,16 @@ export async function commander(db: SupabaseClient, q: { id: string; ordre: stri
     histoire: props.histoire ?? null, pseudo: props.pseudo ?? null, points: props.points ?? null, outro: props.outro ?? "par défaut",
     voix_off: (props.voix as { texte?: string } | undefined)?.texte ?? null,
   };
+  // Les plans de base et les vidéos de démo disponibles, pour réorganiser le montage (ajouter une démo IRL, couper un plan…).
+  const rp = await renderProps(db, c.id).catch(() => null);
+  const montageEtat = rp ? {
+    plans_de_base: rp.base.map((p, i) => ({ base: i, style: p.style, duree: p.duree })),
+    montage_actuel: rp.montage ?? rp.base.map((_, i) => ({ base: i })),
+    videos_demo: rp.sources.map((x) => ({ source: x.id, type: x.kind === "irl" ? "démo IRL filmée" : "screen recording", nom: x.nom, secondes: x.secondes })),
+  } : null;
   const prompt = `Tu modifies une pub vidéo générée, selon la commande d'un membre de l'équipe.
 État actuel : ${JSON.stringify(etat)}
+${montageEtat ? `Montage (timeline) : ${JSON.stringify(montageEtat)}` : ""}
 Musiques disponibles (id → nom) : ${JSON.stringify((sons ?? []).map((s) => [s.id, s.nom]))}
 Commande : « ${q.ordre} »
 Réponds en JSON avec seulement les champs à changer :
@@ -56,6 +67,7 @@ Réponds en JSON avec seulement les champs à changer :
  "histoire": nouveau texte d'histoire (paragraphes séparés par \n, mots clés entre *astérisques*), "pseudo": nouveau pseudo du tweet,
  "points": [3 phrases courtes de la démo], "outro": {"texte": phrase de fin, "sous": petit bouton} ou false pour l'enlever,
  "voix": {"texte": nouveau texte de voix-off} (seulement si la créa a déjà une voix-off), ou null pour l'enlever,
+ "montage": seulement si la commande touche à l'ordre ou au nombre de plans (ajouter une démo IRL ou un screen recording, enlever, déplacer, couper un plan) : la liste COMPLÈTE des plans dans l'ordre, chacun {"base": index d'un plan de base (-1 pour une démo ajoutée), "duree": secondes, "texte": texte du plan, "source": une source de videos_demo pour une démo, "debut": seconde de départ dans la vidéo source} ; garde l'outro à la fin,
  "reponse": "ce que tu as changé, en français, une phrase courte"}
 Si la commande est impossible, ne renvoie que "reponse" avec l'explication.`;
   const res = await callGemini(key, "generateContent", { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } });
@@ -144,7 +156,7 @@ async function applyChanges(db: SupabaseClient, c: Record<string, unknown> & { i
   const changed = Object.keys(patch).length > 0 || JSON.stringify(next) !== JSON.stringify(props);
   if (!changed) return { reponse: ch.reponse || "Rien à changer.", change: false };
   const hist = [...((props.commandes as string[] | undefined) ?? []), label].slice(-20);
-  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: new Date().toISOString() }).eq("id", c.id);
+  await db.from("gen_creas").update({ ...patch, props: { ...next, commandes: hist }, statut: "en_attente", erreur: null, rendu_job: null, rendu_claim: null, updated_at: PRIORITE() }).eq("id", c.id);
   return { reponse: ch.reponse || "C'est fait.", change: true };
 }
 

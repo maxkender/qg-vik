@@ -246,14 +246,15 @@ function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; 
   const apps = useRows(appsStore).filter((a) => a.active).sort((a, b) => a.sort_order - b.sort_order);
   const [app, setApp] = useState(slug || apps[0]?.slug || "");
   const [consigne, setConsigne] = useState("");
+  const [langue, setLangue] = useState("fr");
   const [busy, setBusy] = useState(false);
   async function go() {
     if (!app) return;
     setBusy(true);
-    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recreer", veille: ad.id, app, texte: consigne }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
+    const r = (await fetch("/api/pubs/gen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recreer", veille: ad.id, app, langue, texte: consigne }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }))) as { error?: string; reponse?: string; creas?: unknown[]; rendu?: string | null };
     setBusy(false);
     if (r.error) return void toast.error(r.error);
-    toast.success(`${r.reponse ?? "C'est parti."} · ${r.creas?.length ?? 0} créas dans le Générateur`);
+    toast.success(`${r.reponse ?? "C'est parti."} · dans le Générateur, rendue en priorité`);
     if (r.rendu) toast.error(`Rendu pas lancé : ${r.rendu}`);
     void genCreasStore.load(); void adsVeilleStore.load();
     onDone();
@@ -263,7 +264,10 @@ function Recreer({ ad, slug, onDone, onManual }: { ad: AdsVeille; slug: string; 
       <select value={app} onChange={(e) => setApp(e.target.value)} aria-label="App" className={cn(field, "h-7 text-[12px]")}>
         {apps.map((a) => <option key={a.slug} value={a.slug}>Pour {a.name}</option>)}
       </select>
-      <input value={consigne} onChange={(e) => setConsigne(e.target.value)} placeholder="Consigne (facultatif)" aria-label="Consigne" className={cn(field, "h-7 text-[12px]")} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
+      <select value={langue} onChange={(e) => setLangue(e.target.value)} aria-label="Langue" className={cn(field, "h-7 text-[12px]")}>
+        {["fr", "en", "es", "de", "it", "pt", "nl"].map((l) => <option key={l} value={l}>En {(LANGUES[l] ?? l).toLowerCase()}</option>)}
+      </select>
+      <textarea value={consigne} onChange={(e) => setConsigne(e.target.value)} rows={3} placeholder="Changements (facultatif) : accroche, plans, démo IRL après l'accroche, juste du screen recording, musique, durées…" aria-label="Changements" className={cn(field, "h-auto py-1 text-[12px]")} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void go(); }} />
       <div className="flex gap-1">
         <button type="button" disabled={busy || !app} onClick={() => void go()} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}>{busy ? "L'IA prépare…" : "Générer"}</button>
         <button type="button" onClick={onManual} className={cn(btn, "h-7 px-2 text-[12px]")} title="Juste l'ajouter dans Créas, à faire à la main">À la main</button>

@@ -13,7 +13,7 @@ type Choix = {
  * « Nouvelle créa » : une demande en langage naturel (« pour Artura, des génies en noir et blanc, musique épique, 5 créas »)
  * devient un tirage précis : format, langue, fonds, musique, voix-off, accroches et style du texte.
  */
-export async function brief(db: SupabaseClient, q: { app: string; texte: string; who: string; langue?: string; image?: { mimeType: string; data: string }; force?: { format?: string; son?: string } }) {
+export async function brief(db: SupabaseClient, q: { app: string; texte: string; who: string; langue?: string; image?: { mimeType: string; data: string }; force?: { format?: string; son?: string; n?: number; langue?: string } }) {
   const key = (process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY);
   if (!key) throw new Error("GEMINI_API_KEY absente.");
   const [{ data: formats }, { data: cats }, { data: sons }] = await Promise.all([
@@ -53,7 +53,7 @@ N'invente aucun id : prends-les dans le catalogue.`;
   const voixId = voix.some((v) => v.id === c.voix) ? c.voix : undefined;
   const accroches = (c.accroches ?? []).filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().slice(0, 160)).slice(0, 5);
   const texte = c.texte && typeof c.texte === "object" ? c.texte : undefined;
-  const r = await prepare(db, { app: q.app, format, langue: c.langue || q.langue || "fr", n: Math.max(1, Math.min(20, Number(c.n) || 5)), who: q.who, fonds, musique, son, voix: voixId, accroches: accroches.length ? accroches : undefined, texte });
+  const r = await prepare(db, { app: q.app, format, langue: q.force?.langue || c.langue || q.langue || "fr", n: q.force?.n ?? Math.max(1, Math.min(20, Number(c.n) || 5)), who: q.who, fonds, musique, son, voix: voixId, accroches: accroches.length ? accroches : undefined, texte });
   return { ...r, reponse: c.reponse ?? "C'est parti." };
 }
 
@@ -91,11 +91,18 @@ export async function recreate(db: SupabaseClient, q: { veille: string; app: str
     }
   }
   const texte = `Recrée FIDÈLEMENT cette pub du concurrent « ${ad.page_name ?? "?"} » pour notre app ${q.app} : même mécanique, même structure de phrase dans l'accroche, même ton, même rythme, même type d'images. Seuls changent les images et ce qui est propre à ${q.app}.
-Écris 5 accroches qui reprennent exactement la structure de l'accroche visible sur l'image (ex. « Pov : j'ai remarqué qu'une amie avait … sur son écran de verrouillage » devient pour une app de tableaux « Pov : j'ai remarqué qu'une amie avait un chef-d'œuvre différent sur son écran de verrouillage »), dans la langue demandée.
+Écris 1 seule accroche qui reprend exactement la structure de l'accroche visible sur l'image (ex. « Pov : j'ai remarqué qu'une amie avait … sur son écran de verrouillage » devient pour une app de tableaux « Pov : j'ai remarqué qu'une amie avait un chef-d'œuvre différent sur son écran de verrouillage »), dans la langue demandée.
 ${format ? `Le format est imposé : ${format}.` : ad.format_id ? `Format identifié pour cette pub : ${ad.format_id}.` : ""}
 Texte de la pub : « ${[ad.titre, ad.texte].filter(Boolean).join(" — ").slice(0, 700)} »
 ${image ? "L'image jointe est la première image de la pub (l'accroche y est écrite)." : ""}${q.consigne ? `\nConsigne en plus : ${q.consigne}` : ""}`;
-  const out = await brief(db, { app: q.app, texte, who: q.who, langue: q.langue ?? "fr", image, force: { format, son } });
+  // Une seule créa par pub recréée, dans la langue choisie, rendue avant le reste de la file.
+  const out = await brief(db, { app: q.app, texte, who: q.who, langue: q.langue ?? "fr", image, force: { format, son, n: 1, langue: q.langue } });
+  const { PRIORITE, commander } = await import("@/lib/gen/edit");
+  const ids = out.creas.map((x) => x.id);
+  if (ids.length) await db.from("gen_creas").update({ updated_at: PRIORITE() }).in("id", ids);
+  // Les changements demandés (plans, démo, durées, texte, musique…) appliqués tout de suite à la créa.
+  let changes: string | null = null;
+  if (q.consigne && ids[0]) changes = await commander(db, { id: ids[0], ordre: q.consigne }).then((r) => (r as { reponse?: string }).reponse ?? null, () => null);
   await db.from("ads_veille").update({ statut: "recree", updated_at: new Date().toISOString() }).eq("id", ad.id);
-  return out;
+  return { ...out, reponse: [out.reponse, changes].filter(Boolean).join(" ") };
 }
