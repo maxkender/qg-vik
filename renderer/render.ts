@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { cpus, tmpdir } from "node:os";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 
 export const browserExecutable = process.env.CHROME_PATH || undefined;
 // Une seule mise en paquet, partagée par les rendus qui démarrent en même temps.
@@ -107,11 +107,36 @@ export async function renderCrea(remote: Record<string, unknown>, out: string, p
 /** Onglets Chrome par rendu : les cœurs de la machine partagés entre les rendus qui tournent en même temps. */
 const PAR_RENDU = Math.max(1, Math.floor(cpus().length / Math.max(1, Number(process.env.RENDER_CONCURRENCY) || 1)));
 
+/**
+ * Un seul Chrome pour tous les rendus (des onglets par rendu) : en ouvrir trois par créa, à plusieurs créas
+ * en même temps, saturait la machine (« Timed out … trying to connect to the browser »).
+ */
+const chromiumOptions = { gl: "angle" as const };
+let navigateur: ReturnType<typeof openBrowser> | null = null;
+const chrome = () => (navigateur ??= openBrowser("chrome", { browserExecutable, chromiumOptions }).catch((e) => { navigateur = null; throw e; }));
+async function relancerChrome() {
+  const b = navigateur;
+  navigateur = null;
+  await b?.then((x) => x.close({ silent: true })).catch(() => {});
+}
+
 async function renderLocal(props: Record<string, unknown>, out: string, poster?: string) {
+  try {
+    await renderOnce(props, out, poster);
+  } catch (e) {
+    // Chrome planté ou injoignable : on en relance un neuf et on réessaie une fois.
+    if (!/browser|Target closed|Session closed|Protocol error|crashed/i.test(String(e))) throw e;
+    await relancerChrome();
+    await renderOnce(props, out, poster);
+  }
+}
+
+async function renderOnce(props: Record<string, unknown>, out: string, poster?: string) {
   const url = await serveUrl();
-  const composition = await selectComposition({ serveUrl: url, id: "Crea", inputProps: props, browserExecutable, timeoutInMilliseconds: 180_000 });
-  await renderMedia({ composition, serveUrl: url, codec: "h264", audioCodec: "aac", outputLocation: out, inputProps: props, browserExecutable, crf: 20, pixelFormat: "yuv420p", chromiumOptions: { gl: "angle" }, concurrency: PAR_RENDU, timeoutInMilliseconds: 180_000, offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024 });
-  if (poster) await renderStill({ composition, serveUrl: url, output: poster, inputProps: props, frame: Math.min(composition.durationInFrames - 1, Math.round(composition.durationInFrames * 0.55)), imageFormat: "jpeg", jpegQuality: 85, browserExecutable });
+  const puppeteerInstance = await chrome();
+  const composition = await selectComposition({ serveUrl: url, id: "Crea", inputProps: props, puppeteerInstance, browserExecutable, chromiumOptions, timeoutInMilliseconds: 180_000 });
+  await renderMedia({ composition, serveUrl: url, codec: "h264", audioCodec: "aac", outputLocation: out, inputProps: props, puppeteerInstance, browserExecutable, crf: 20, pixelFormat: "yuv420p", chromiumOptions, concurrency: PAR_RENDU, timeoutInMilliseconds: 180_000, offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024 });
+  if (poster) await renderStill({ composition, serveUrl: url, output: poster, inputProps: props, puppeteerInstance, frame: Math.min(composition.durationInFrames - 1, Math.round(composition.durationInFrames * 0.55)), imageFormat: "jpeg", jpegQuality: 85, browserExecutable, chromiumOptions });
 }
 
 if (process.argv[1]?.endsWith("render.ts") && process.argv[2]) {
