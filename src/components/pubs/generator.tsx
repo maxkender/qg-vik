@@ -172,7 +172,6 @@ function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; lan
       <div className={lab}>Combien
         <div className="flex h-9 items-center gap-1">{[5, 10, 20].map((v) => <button key={v} type="button" className={chip(n === v)} onClick={() => setN(v)}>{v}</button>)}</div>
       </div>
-      <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix, texte: prompt.trim() || undefined }, "{n} créas en préparation")} className={cn(btnMain, "ml-auto h-9")}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? (prompt.trim() ? "L'IA écrit…" : "Tirage…") : `Générer ${n} vidéos`}</button>
     </div>
       <label className={lab}>
         <span className="flex items-center gap-2">Prompt <span className="font-normal text-faint">accroches et textes écrits pour ce prompt · vide = accroches de la liste</span>
@@ -181,6 +180,7 @@ function Serie({ slug, langue, formats, assets, busy, run }: { slug: string; lan
         </span>
         <textarea value={prompt} onChange={(e) => setPrompts((p) => ({ ...p, [fmt]: e.target.value }))} rows={2} placeholder="ex. réaction choquée d'une fille qui découvre l'histoire d'un tableau, accroche en « POV : »" className={cn(field, "min-h-14 resize-y py-2 text-[13px] text-foreground field-sizing-content")} />
       </label>
+      <button type="button" disabled={!fmt || busy !== null} onClick={() => void run("preparer", { app: slug, format: fmt, langue, n, fonds, musique: sonCat, voix, texte: prompt.trim() || undefined }, "{n} créas en préparation")} className={cn(btnMain, "h-10 self-end px-5 text-[14px]")}><Wand2 className="size-3.5" aria-hidden /> {busy === "preparer" ? (prompt.trim() ? "L'IA écrit…" : "Tirage…") : `Générer · ${n} vidéos`}</button>
     </div>
   );
 }
@@ -235,7 +235,7 @@ function IterChoix({ gardees, onVoir }: { gardees: GenCrea[]; onVoir: () => void
         <label className="flex min-w-[240px] flex-1 flex-col gap-1 text-[11px] font-medium text-muted-foreground">Consigne (facultatif)
           <input value={consigne} onChange={(e) => setConsigne(e.target.value)} placeholder={variable === "accroche" ? "ex. plus choc, en « POV : »" : variable === "musique" ? "ex. plus calme, piano" : "ex. texte blanc plus gros"} className={cn(field, "h-9 text-[13px] text-foreground")} />
         </label>
-        <button type="button" disabled={busy || !c} onClick={() => void go()} className={cn(btnMain, "h-9")}>{busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Shuffle className="size-3.5" aria-hidden />} Faire 3 variantes</button>
+        <button type="button" disabled={busy || !c} onClick={() => void go()} className={cn(btnMain, "h-10 self-end px-5 text-[14px]")}>{busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Wand2 className="size-3.5" aria-hidden />} Générer · 3 variantes</button>
       </div>
     </div>
   );
@@ -351,7 +351,7 @@ function Brief({ mode, slug, langue }: { mode: "nouveau" | "exemple" | "fidele";
           placeholder={mode === "nouveau" ? "des génies en noir et blanc qui défilent, musique épique, accroche sur TikTok, 5 versions" : mode === "fidele" ? "ce qui doit changer en plus des textes et des images" : "ce qu'il faut garder de l'exemple, ce qui change"}
           className={cn(field, "min-h-16 resize-none py-2 text-[13.5px] text-foreground field-sizing-content")} />
       </label>
-      <button type="submit" disabled={busy || (mode === "nouveau" ? !texte.trim() : !veille)} className={cn(btnMain, "h-9 self-end")}>{busy ? <><Loader2 className="size-3.5 animate-spin" aria-hidden /> {mode === "fidele" ? "Découpage de la pub…" : "L'IA prépare…"}</> : mode === "fidele" ? "Recopier cette pub" : "Créer"}</button>
+      <button type="submit" disabled={busy || (mode === "nouveau" ? !texte.trim() : !veille)} className={cn(btnMain, "h-10 self-end px-5 text-[14px]")}>{busy ? <><Loader2 className="size-3.5 animate-spin" aria-hidden /> {mode === "fidele" ? "Découpage de la pub…" : "L'IA prépare…"}</> : <><Wand2 className="size-3.5" aria-hidden /> Générer</>}</button>
     </form>
   );
 }
@@ -387,7 +387,7 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
   const [trad, setTrad] = useState<string | null>(null);
   const urls = useSigned(creas.slice(0, 60).flatMap((c) => [c.fichier, c.apercu]));
   return (
-    <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+    <div className="grid grid-cols-3 items-start gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
       {creas.slice(0, 60).map((c) => {
         const src = c.fichier ? urls[c.fichier] : undefined;
         return (
@@ -413,13 +413,13 @@ function Grid({ creas, formats, assets, onAction }: { creas: GenCrea[]; formats:
               {c.statut !== "en_attente" && c.fichier && <Controle crea={c} />}
               {c.statut !== "jetee" && <Commande id={c.id} />}
               {edit === c.id && <Editor crea={c} format={formats.find((f) => f.id === c.format_id)} assets={assets} onClose={() => setEdit(null)} />}
-              <div className="mt-1 flex gap-1">
-                {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 flex-1 px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
-                <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
-                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setIter(iter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", iter === c.id && "border-foreground")} aria-label="Itérer" title="Itérer : 3 variantes où une seule chose change"><Shuffle className="size-3" /></button>}
-                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setTrad(trad === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px]", trad === c.id && "border-foreground")} aria-label="Traduire" title="Traduire : même montage dans d'autres langues"><Languages className="size-3" /></button>}
-                {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 px-2 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
-                <button type="button" onClick={() => setJeter(jeter === c.id ? null : c.id)} className={cn(btn, "h-7 px-2 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto", jeter === c.id && "border-bad text-bad")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
+              <div className="mt-1 flex flex-wrap gap-0.5">
+                {c.statut === "rendu" && <button type="button" onClick={() => onAction("garder", c.id)} className={cn(btnMain, "h-7 w-full px-2 text-[12px]")}><Check className="size-3" aria-hidden /> Garder</button>}
+                <button type="button" onClick={() => setEdit(edit === c.id ? null : c.id)} className={cn(btn, "h-7 min-w-0 flex-1 justify-center px-0 text-[12px]", edit === c.id && "border-foreground")} aria-label="Modifier à la main" title="Modifier à la main"><Pencil className="size-3" /></button>
+                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setIter(iter === c.id ? null : c.id)} className={cn(btn, "h-7 min-w-0 flex-1 justify-center px-0 text-[12px]", iter === c.id && "border-foreground")} aria-label="Itérer" title="Itérer : 3 variantes où une seule chose change"><Shuffle className="size-3" /></button>}
+                {(c.statut === "rendu" || c.statut === "gardee") && <button type="button" onClick={() => setTrad(trad === c.id ? null : c.id)} className={cn(btn, "h-7 min-w-0 flex-1 justify-center px-0 text-[12px]", trad === c.id && "border-foreground")} aria-label="Traduire" title="Traduire : même montage dans d'autres langues"><Languages className="size-3" /></button>}
+                {src && <a href={src} download={`${c.nom}.mp4`} className={cn(btn, "h-7 min-w-0 flex-1 justify-center px-0 text-[12px]")} aria-label="Télécharger"><Download className="size-3" /></a>}
+                <button type="button" onClick={() => setJeter(jeter === c.id ? null : c.id)} className={cn(btn, "h-7 min-w-0 flex-1 justify-center px-0 text-[12px] hover:text-bad", c.statut !== "rendu" && "ml-auto", jeter === c.id && "border-bad text-bad")} aria-label="Je n'en veux pas" title="Je n'en veux pas : la vidéo disparaît"><Trash2 className="size-3" /></button>
               </div>
               {iter === c.id && <Iterer crea={c} onClose={() => setIter(null)} />}
               {trad === c.id && <Traduire crea={c} onClose={() => setTrad(null)} />}
