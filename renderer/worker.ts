@@ -17,6 +17,10 @@ async function runJob(QG: string, JOB: string, TOKEN: string) {
     return out;
   };
   // RENDER_CONCURRENCY boucles en parallèle (3 par défaut) : la première prépare puis monte, les autres montent dès que les sons sont prêts.
+  // Signe de vie toutes les 30 s (même pendant une longue étape) ; à l'arrêt, les créas en cours sont rendues à la file.
+  const enCours = new Set<string>();
+  const ping = setInterval(() => { call({ action: "ping", ids: [...enCours] }).catch(() => {}); }, 30_000);
+  arreter = async () => { clearInterval(ping); await call({ action: "liberer", ids: [...enCours] }).catch(() => {}); };
   const N = Math.min(8, Math.max(1, Number(process.env.RENDER_CONCURRENCY) || 3));
   let n = 0;
   let echec = "";
@@ -33,6 +37,7 @@ async function runJob(QG: string, JOB: string, TOKEN: string) {
       if (next.attendre) { await new Promise((r) => setTimeout(r, 10_000)); continue; }
       if (next.sauter) continue;
       const id = next.id as string;
+      enCours.add(id);
       try {
         const t = Date.now();
         await renderCrea(next.props as Record<string, unknown>, out, img);
@@ -45,14 +50,20 @@ async function runJob(QG: string, JOB: string, TOKEN: string) {
       } catch (e) {
         console.error(next.nom, e);
         await call({ action: "erreur_crea", id, erreur: e instanceof Error ? e.message : String(e) }).catch(() => {});
+      } finally {
+        enCours.delete(id);
       }
     }
   };
-  await Promise.all(Array.from({ length: N }, (_, k) => boucle(k)));
+  await Promise.all(Array.from({ length: N }, (_, k) => boucle(k))).finally(() => { clearInterval(ping); arreter = null; });
   if (echec) { await call({ action: "fini", erreur: echec }).catch(() => {}); return; }
   await call({ action: "fini" }).catch((e) => console.error("fini", e));
   console.log(`${n} créas rendues`);
 }
+
+/** Arrêt demandé (Railway redémarre le serveur) : on rend le travail en cours avant de partir. */
+let arreter: (() => Promise<void>) | null = null;
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.once(sig, () => { console.log(`${sig} : créas en cours rendues à la file`); void (arreter?.() ?? Promise.resolve()).finally(() => process.exit(0)); });
 
 const put = async (url: string, file: string, type: string) => {
   const res = await fetch(url, { method: "PUT", headers: { "Content-Type": type }, body: readFileSync(file), signal: AbortSignal.timeout(300_000) });

@@ -7,17 +7,29 @@ export const maxDuration = 300;
 
 /** Appelée par le Mac de GitHub, avec le jeton à usage unique de son travail (pas de session). */
 export async function POST(request: NextRequest) {
-  const body = (await request.json().catch(() => ({}))) as { job?: string; token?: string; action?: string; langue?: string; n?: number; clips?: { langue: string; n: number; secondes?: number }[]; erreur?: string; id?: string; fichier?: string; apercu?: string };
+  const body = (await request.json().catch(() => ({}))) as { job?: string; token?: string; action?: string; langue?: string; n?: number; clips?: { langue: string; n: number; secondes?: number }[]; erreur?: string; id?: string; fichier?: string; apercu?: string; ids?: string[] };
   const db = adminDb();
   const job = await checkJob(db, body.job ?? "", body.token ?? "");
   if (!job) return NextResponse.json({ error: "Travail inconnu ou terminé." }, { status: 403 });
-  // Signe de vie à chaque appel : un travail muet depuis 12 min est repris par le serveur de montage.
+  // Signe de vie à chaque appel : un travail muet depuis 2 min est repris par le serveur de montage.
   await db.from("ads_jobs").update({ updated_at: new Date().toISOString() }).eq("id", job.id);
   const touch = (extra: Record<string, unknown> = {}) => db.from("ads_jobs").update({ statut: "en_cours", updated_at: new Date().toISOString(), ...extra }).eq("id", job.id);
   try {
     if (job.kind === "rendu") {
       const reservee = async (id: string) => (await db.from("gen_creas").select("rendu_job").eq("id", id).maybeSingle()).data?.rendu_job === job.id;
       await (await import("@/lib/pubs/veo-file")).veoEnFile(db).catch(() => null);
+      const ids = (body.ids ?? []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 16);
+      // Signe de vie du serveur de montage (toutes les 30 s) : ses créas en cours restent à lui.
+      if (body.action === "ping") {
+        if (ids.length) await db.from("gen_creas").update({ rendu_claim: new Date().toISOString() }).in("id", ids).eq("rendu_job", job.id).eq("statut", "en_attente");
+        return NextResponse.json({ ok: true });
+      }
+      // Le serveur s'arrête (redémarrage) : il rend ses créas et le travail, repris tout de suite par le suivant.
+      if (body.action === "liberer") {
+        if (ids.length) await db.from("gen_creas").update({ rendu_job: null, rendu_claim: null }).in("id", ids).eq("rendu_job", job.id);
+        await db.from("ads_jobs").update({ statut: "file", updated_at: new Date(0).toISOString() }).eq("id", job.id);
+        return NextResponse.json({ ok: true });
+      }
       if (body.action === "suivante") {
         // Le serveur de montage tourne plusieurs boucles en parallèle : la première prépare puis monte, les autres (aide) ne font que monter.
         const aide = (body as { aide?: boolean }).aide === true;
@@ -106,11 +118,11 @@ export async function POST(request: NextRequest) {
           const { count } = await db.from("ads_video_ops").select("name", { count: "exact", head: true });
           if (count) await (await import("@/lib/pubs/veo")).followVideos(db, { who: job.created_by ?? "?" }).catch(() => null);
         }
-        // La plus ancienne créa en attente de la semaine, réservée pour cette boucle (une réservation de plus de 15 min est périmée).
+        // La plus ancienne créa en attente de la semaine, réservée pour cette boucle (sans signe de vie depuis 2 min, la réservation est périmée).
         const { data: rows } = await db.from("gen_creas").select("id, nom, rendu_job, rendu_claim").eq("statut", "en_attente").gt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("updated_at").limit(50);
         let next: { id: string; nom: string } | null = null;
         for (const row of rows ?? []) {
-          if (row.rendu_job && row.rendu_claim && Date.parse(row.rendu_claim as string) > Date.now() - 15 * 60_000) continue;
+          if (row.rendu_job && row.rendu_claim && Date.parse(row.rendu_claim as string) > Date.now() - 2 * 60_000) continue;
           let q = db.from("gen_creas").update({ rendu_job: job.id, rendu_claim: new Date().toISOString() }).eq("id", row.id).eq("statut", "en_attente");
           q = row.rendu_claim ? q.eq("rendu_claim", row.rendu_claim as string) : q.is("rendu_claim", null);
           const { data: pris } = await q.select("id, nom");

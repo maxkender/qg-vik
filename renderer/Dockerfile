@@ -13,4 +13,4 @@ RUN npm ci --no-audit --no-fund
 RUN node --input-type=module -e "import { ensureBrowser } from '@remotion/renderer'; await ensureBrowser();"
 COPY src/lib/gen/recipe.ts /app/src/lib/gen/recipe.ts
 COPY renderer/ ./
-CMD ["npx", "tsx", "worker.ts"]
+CMD ["node", "--import", "tsx", "worker.ts"]
