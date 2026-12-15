@@ -45,3 +45,4 @@ next-env.d.ts
 /renderer/node_modules
 /renderer/out
 out/
+out-tests/
