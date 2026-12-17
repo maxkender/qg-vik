@@ -17,7 +17,31 @@ import { confirmer } from "@/lib/dialogue";
 const SLOTS = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const TABS = [{ key: "semaine", label: "Semaine" }, { key: "bilan", label: "Bilan" }, { key: "categories", label: "Catégories" }] as const;
 const hours = (slots: number) => `${(slots / 2).toLocaleString("fr-FR")} h`;
-const cellInput = "h-full w-full min-w-0 bg-transparent px-2 text-[12.5px] outline-none placeholder:text-faint focus:bg-background focus:shadow-[inset_0_0_0_1.5px_var(--foreground)]";
+const cellInput = "block w-full min-w-0 resize-none overflow-hidden bg-transparent px-2 py-[5px] text-[12.5px] leading-[17px] break-words whitespace-pre-wrap outline-none placeholder:text-faint focus:bg-background focus:shadow-[inset_0_0_0_1.5px_var(--foreground)]";
+
+/** Une case de texte qui passe à la ligne et grandit avec son contenu : tout le texte reste visible. Entrée valide, Maj+Entrée va à la ligne. */
+function Cell({ value, readOnly, placeholder, label, onSave }: { value: string; readOnly: boolean; placeholder?: string; label: string; onSave: (v: string | null) => void }) {
+  const fit = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+  };
+  return (
+    <textarea
+      ref={fit}
+      rows={1}
+      defaultValue={value}
+      readOnly={readOnly}
+      placeholder={placeholder}
+      aria-label={label}
+      title={value || placeholder || undefined}
+      onInput={(e) => fit(e.currentTarget)}
+      onBlur={(e) => { if (e.target.value.trim() !== value) onSave(e.target.value.trim() || null); }}
+      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+      className={cellInput}
+    />
+  );
+}
 
 export function TimesheetView() {
   const me = useMe();
@@ -111,7 +135,7 @@ export function TimesheetView() {
             </thead>
             <tbody>
               {SLOTS.map((slot) => (
-                <tr key={slot} className="h-7">
+                <tr key={slot} className="h-7 align-top">
                   <th className={cn("num sticky left-0 z-10 border-b border-line bg-background px-2 text-right text-[11px] font-medium", slot.endsWith("00") ? "text-muted-foreground" : "text-faint")}>{slot}</th>
                   {days.map((d) => {
                     const r = mine.get(`${d}|${slot}`);
@@ -119,8 +143,8 @@ export function TimesheetView() {
                     const color = colorOf(r?.category ?? null);
                     const base = cn("border-b border-line p-0", live && "bg-now/[0.07]");
                     return [
-                      <td key={d + "p"} className={cn(base, "border-l-2 bg-muted/40")}><input key={r?.plan ?? ""} defaultValue={r?.plan ?? ""} readOnly={!editable} placeholder={planned.get(`${d}|${slot}`) ?? ""} aria-label={`À faire, ${d} ${slot}`} onBlur={(e) => save(d, slot, { plan: e.target.value.trim() || null })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className={cellInput} /></td>,
-                      <td key={d + "d"} className={cn(base, "border-l")}><input key={r?.done ?? ""} defaultValue={r?.done ?? ""} readOnly={!editable} aria-label={`Fait, ${d} ${slot}`} onBlur={(e) => save(d, slot, { done: e.target.value.trim() || null })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className={cellInput} /></td>,
+                      <td key={d + "p"} className={cn(base, "border-l-2 bg-muted/40")}><Cell key={r?.plan ?? ""} value={r?.plan ?? ""} readOnly={!editable} placeholder={planned.get(`${d}|${slot}`) ?? ""} label={`À faire, ${d} ${slot}`} onSave={(v) => save(d, slot, { plan: v })} /></td>,
+                      <td key={d + "d"} className={cn(base, "border-l")}><Cell key={r?.done ?? ""} value={r?.done ?? ""} readOnly={!editable} label={`Fait, ${d} ${slot}`} onSave={(v) => save(d, slot, { done: v })} /></td>,
                       <td key={d + "c"} className={cn(base, "border-l")} style={color ? { background: `color-mix(in oklab, ${color} 16%, transparent)` } : undefined}>
                         <select value={r?.category ?? ""} disabled={!editable} aria-label={`Catégorie, ${d} ${slot}`} onChange={(e) => save(d, slot, { category: e.target.value || null })} className="h-full w-full cursor-pointer appearance-none bg-transparent px-2 text-[12px] font-medium outline-none disabled:cursor-default" style={color ? { color } : undefined}>
                           <option value="" />

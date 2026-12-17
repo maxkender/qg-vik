@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection,
   useDroppable, useSensor, useSensors,
@@ -8,7 +8,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronsRightLeft, GripVertical, Hourglass } from "lucide-react";
+import { ChevronDown, ChevronsRightLeft, GripVertical, Hourglass } from "lucide-react";
 import { AddLine, ItemCard } from "@/components/planner/item-card";
 import { orderBetween } from "@/lib/items";
 import type { Item } from "@/lib/types";
@@ -221,7 +221,9 @@ function Column({
   const { setNodeRef } = useDroppable({ id: COL + col.id });
   const late = col.lateCount ?? 0;
   const openCount = col.divider ? col.divider.index : col.items.filter((i) => !i.done).length;
-  const ids = col.items.map((i) => i.id);
+  const [folded, setFolded] = useFolded(col.divider ? col.id : null);
+  const shown = col.divider && folded ? col.items.slice(0, col.divider.index) : col.items;
+  const ids = shown.map((i) => i.id);
   if (col.divider) ids.splice(col.divider.index, 0, DIV + col.id);
 
   return (
@@ -256,12 +258,12 @@ function Column({
       </header>
       <div ref={setNodeRef} className={cn("flex flex-1 flex-col gap-px px-2", fit ? "min-h-[72px] pb-4 md:min-h-[140px] md:overflow-y-auto md:pb-10" : "min-h-[140px] overflow-y-auto pb-10")}>
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          {col.items.map((item, i) => (
+          {shown.map((item, i) => (
             <div key={item.id} className="contents">
               {col.divider && i === col.divider.index && (
                 <>
                   {col.onAdd && <AddLine onAdd={col.onAdd} id={col.addId} />}
-                  <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} />
+                  <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} folded={folded} onFold={() => setFolded(!folded)} />
                 </>
               )}
               {late > 0 && i === 0 && (
@@ -283,10 +285,10 @@ function Column({
               />
             </div>
           ))}
-          {col.divider && col.divider.index >= col.items.length && (
+          {col.divider && col.divider.index >= shown.length && (
             <>
               {col.onAdd && <AddLine onAdd={col.onAdd} id={col.addId} />}
-              <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={0} />
+              <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} folded={folded} onFold={() => setFolded(!folded)} />
             </>
           )}
         </SortableContext>
@@ -297,7 +299,27 @@ function Column({
 }
 
 /** La ligne « Plus tard » : elle se glisse comme une tâche, et tout ce qui est dessous est remis à plus tard. */
-function Divider({ id, col, label, count }: { id: string; col: string; label: string; count: number }) {
+/** Se souvient, par colonne, si les tâches « Plus tard » sont repliées (dans ce navigateur). */
+const foldSubs = new Set<() => void>();
+function readFold(key: string | null) {
+  if (!key) return false;
+  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+}
+function useFolded(col: string | null): [boolean, (v: boolean) => void] {
+  const key = col ? `qg:plus-tard:${col}` : null;
+  const folded = useSyncExternalStore(
+    (cb) => { foldSubs.add(cb); return () => { foldSubs.delete(cb); }; },
+    () => readFold(key),
+    () => false,
+  );
+  const set = (v: boolean) => {
+    try { if (key) localStorage.setItem(key, v ? "1" : "0"); } catch {}
+    foldSubs.forEach((cb) => cb());
+  };
+  return [folded, set];
+}
+
+function Divider({ id, col, label, count, folded, onFold }: { id: string; col: string; label: string; count: number; folded: boolean; onFold: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <div
@@ -312,6 +334,18 @@ function Divider({ id, col, label, count }: { id: string; col: string; label: st
       aria-label={`${label} : ${count} tâche${count > 1 ? "s" : ""} en dessous`}
       title="Glisse cette ligne, ou une tâche de part et d'autre"
     >
+      <button
+        type="button"
+        onClick={onFold}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        aria-expanded={!folded}
+        aria-label={folded ? `Afficher les tâches ${label.toLowerCase()}` : `Masquer les tâches ${label.toLowerCase()}`}
+        title={folded ? "Afficher" : "Masquer"}
+        className="-ml-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors duration-100 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-none"
+      >
+        <ChevronDown className={cn("size-3.5 transition-transform duration-100 motion-reduce:transition-none", folded && "-rotate-90")} aria-hidden />
+      </button>
       <Hourglass className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <span className="text-[12.5px] font-semibold whitespace-nowrap">{label}</span>
       <span className="num text-[12px] text-muted-foreground">{count}</span>
