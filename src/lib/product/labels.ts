@@ -2,11 +2,42 @@ import type { Product } from "@/lib/product/types";
 
 /**
  * Titres et réponses en français, par app. Une question absente garde sa clé brute ;
- * `hide` retire les questions en double, `order` suit celui des écrans de l'onboarding.
+ * `steps` et `paywalls` nomment les écrans et les offres ; `hide` retire les questions en double, `order` suit celui des écrans de l'onboarding.
  */
-type AppLabels = { hide?: string[]; order?: string[]; titles: Record<string, string>; values?: Record<string, Record<string, string>> };
+type AppLabels = { steps?: Record<string, string>; paywalls?: Record<string, string>; hide?: string[]; order?: string[]; titles: Record<string, string>; values?: Record<string, Record<string, string>> };
 
 const LABELS: Record<string, AppLabels> = {
+  spinoza: {
+    steps: {
+      welcome: "Accueil", language: "Langue", parole_avant_secrets: "Présentation", secrets: "Secrets", pocket: "Dans la poche",
+      why: "Pourquoi la philo", texts: "Grands textes", quotations: "Citations", parole_avant_question_age: "J'ai quelques questions",
+      question_age: "Âge", question_genre: "Genre", question_source: "Source", name: "Prénom", question_niveau: "Niveau",
+      question_frequence: "Fréquence", question_questions: "Grandes questions", question_profil: "Profil", help: "Aide", notebook: "Carnet",
+      question_themes: "Thèmes", question_envie: "Envie", question_lecture: "Lecture", parole_avant_test: "Avant le test", test: "Test des idées",
+      result: "Résultat du test", lessonTalk: "Avant la leçon", lesson: "Leçon", parole_avant_dilemma: "Avant le dilemme", dilemma: "Dilemme",
+      parole_avant_streak: "Avant le programme", streak: "Série de jours", question_aide: "Aide pour continuer", widget: "Widget",
+      madeBy: "Qui a fait l'app", loading: "Chargement", program: "Programme", growth: "Progression", account: "Compte", thanks: "Merci",
+      ready: "Prêt", offer: "Offre", splash: "Écran de fin",
+    },
+    paywalls: {
+      onboarding: "Fin de l'onboarding", onboarding_remise: "Remise de l'onboarding", remise_24h: "Remise de 24 h", premium: "Bouton Premium",
+      limite_reading: "Limite de leçons", limite_game: "Limite de jeux", limite_card: "Limite de cartes",
+    },
+    hide: ["nombre_idees_connues"],
+    order: ["age", "genre", "source", "niveau", "frequence", "questions", "profil", "themes", "envie", "lecture", "idees_connues", "aide"],
+    titles: {
+      age: "Âge", genre: "Genre", source: "Comment l'app a été découverte", niveau: "Niveau en philosophie", frequence: "Se pose de grandes questions",
+      questions: "Questions qu'ils se posent", profil: "Ce qui leur ressemble", themes: "Thèmes choisis", envie: "Pourquoi la philosophie",
+      lecture: "Lit de la philosophie", idees_connues: "Idées déjà connues", aide: "Ce qui les aiderait à continuer",
+    },
+    values: {
+      idees_connues: {
+        cogito: "Je pense, donc je suis", caverne: "L'allégorie de la caverne", stoicisme: "Le stoïcisme", contrat: "Le contrat social",
+        absurde: "L'absurde", imperatif: "L'impératif catégorique", utilitarisme: "L'utilitarisme", alienation: "L'aliénation",
+        conatus: "Le conatus", panoptique: "Le panoptique", epoche: "L'épochè", wuwei: "Le wu wei",
+      },
+    },
+  },
   calyra: {
     // `goal` simplifie `goal_focus` en trois valeurs pour le calcul des calories (healthy → maintain, muscle → gain).
     hide: ["goal"],
@@ -40,5 +71,7 @@ export function applyLabels(p: Product): Product {
     .filter((q) => !l.hide?.includes(q.key))
     .map((q) => ({ ...q, title: l.titles[q.key] ?? q.title, options: q.options.map((o) => ({ ...o, value: label(l, q.key, o.value) })) }))
     .sort((a, b) => rank(a.key) - rank(b.key));
-  return { ...p, questions };
+  const onboarding = p.onboarding && { ...p.onboarding, steps: p.onboarding.steps.map((s) => ({ ...s, key: l.steps?.[s.key] ?? s.key })) };
+  const paywall = p.paywall && { ...p.paywall, rows: p.paywall.rows.map((r) => ({ ...r, id: l.paywalls?.[r.id] ?? r.id })) };
+  return { ...p, onboarding, paywall, questions };
 }

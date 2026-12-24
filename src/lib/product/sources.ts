@@ -33,6 +33,7 @@ export const SOURCES: Record<string, Source> = {
     skip: ["swipe_liked", "swipe_passed"],
   },
   artura: { kind: "events" },
+  spinoza: { kind: "events" },
   calyra: { kind: "daily" },
   bovary: { kind: "daily" },
 };

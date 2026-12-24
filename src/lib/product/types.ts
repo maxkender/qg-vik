@@ -13,6 +13,7 @@ export const PRODUCT_APPS: Record<string, { name: string; logo?: string }> = {
   artura: { name: "Artura" },
   bovary: { name: "Bovary", logo: "/app-icons/bovary.png" },
   calyra: { name: "Calyra", logo: "/app-icons/calyra.png" },
+  spinoza: { name: "Spinoza", logo: "/app-icons/spinoza.png" },
 };
 
 export const RETENTION_DAYS = [1, 3, 7, 14, 30] as const;
