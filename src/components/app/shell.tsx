@@ -10,7 +10,7 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { NewTaskForm } from "@/components/planner/task-form";
 import { logout, useMe } from "@/components/session-provider";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { itemsStore, messagesStore, appTodosStore } from "@/lib/data";
+import { itemsStore, messagesStore, appTodosStore, siteMessagesStore } from "@/lib/data";
 import { DAYS_SHORT, MONTHS_SHORT, isoWeek } from "@/lib/dates";
 import { useControl } from "@/components/control/use-control";
 import { attention } from "@/lib/control/read";
@@ -87,6 +87,7 @@ function Rail({ pathname, pagesNav }: { pathname: string; pagesNav?: ReactNode }
   const { sees } = useView();
   const me = useMe();
   const unread = useRows(messagesStore).filter((m) => m.to_who === me.short && !m.read_at).length;
+  const siteUnread = useRows(siteMessagesStore).filter((m) => !m.read_at).length;
   const urgent = items.filter((i) => !i.parent_id && !i.done && i.prio === "urgent" && sees(i.owner)).length;
   const control = useControl().data;
   const [mountedAt] = useState(() => Date.now());
@@ -127,7 +128,7 @@ function Rail({ pathname, pagesNav }: { pathname: string; pagesNav?: ReactNode }
       </div>
 
       <nav aria-label="Sections" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2">
-        {NAV_SECTIONS.map((sec) => <NavGroup key={sec.label} label={sec.label} items={sec.items} pathname={pathname} badge={{ "/": urgent, "/apps": supportUrgent, "/control": controlCount, "/profils": unread }} />)}
+        {NAV_SECTIONS.map((sec) => <NavGroup key={sec.label} label={sec.label} items={sec.items} pathname={pathname} badge={{ "/": urgent, "/apps": supportUrgent, "/control": controlCount, "/profils": unread, "/candidatures": siteUnread }} />)}
         {pagesNav}
       </nav>
 

@@ -6,7 +6,7 @@ import type { VendorRule } from "@/lib/postes";
 import { TableStore } from "@/lib/store";
 import type {
   AccessRow, AdsAccount, AdsAd, AdsCrea, AdsDaily, AdsAsset, AdsConcurrent, AdsFormat, GenCrea, GenHook, AdsPlan, AdsSetup, AdsTest, AdsVeille, AdsJob, AppRow, Asset, CommentRow, DocLog, DocRow, CountryVerdict, ExpenseFlag, MetaSpend, OsDaily, QontoBalance, QontoTx, RcCountryWeekly, RcDaily, SyncRun, Decision, Expense, ExpenseCheck, ExpenseRule, Item, Legal,
-  ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor, AdsImageCat } from "@/lib/types";
+  ItemLink, LinkRow, MessageRow, MetricsSnapshot, PageRow, ProcessRow, Profile, ReadRow, Routine, RoutineCheck, TagColor, AdsImageCat, SiteMessage } from "@/lib/types";
 
 // Une instance par table, partagée par toute l'app.
 export const itemsStore = new TableStore<Item>("items", "id");
@@ -25,6 +25,8 @@ export const expensesStore = new TableStore<Expense>("expenses", "id");
 export const expenseRulesStore = new TableStore<ExpenseRule>("expense_rules", "id");
 export const profilesStore = new TableStore<Profile>("profiles", "id");
 export const messagesStore = new TableStore<MessageRow>("messages", "id");
+// Les candidatures et messages déposés sur vikstudios.com.
+export const siteMessagesStore = new TableStore<SiteMessage>("site_messages", "id");
 export const itemLinksStore = new TableStore<ItemLink>("item_links", "id");
 export const tagColorsStore = new TableStore<TagColor>("tag_colors", "name");
 export const assetsStore = new TableStore<Asset>("assets", "id");

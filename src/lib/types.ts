@@ -297,6 +297,12 @@ export type MessageRow = {
   read_at: string | null; created_by: string | null; created_at: string;
 };
 
+/** Une candidature ou un message reçu sur vikstudios.com. */
+export type SiteMessage = {
+  id: string; created_at: string; kind: "career" | "work"; locale: "en" | "fr"; subject: string; name: string; email: string;
+  link: string | null; message: string; status: "new" | "contact" | "yes" | "no"; note: string | null; read_at: string | null;
+};
+
 /** Une page ou un lien rattaché à une tâche. */
 export type ItemLink = { id: string; item_id: string; page_id: string | null; url: string | null; task_id?: string | null; title: string | null; created_by: string | null; created_at: string };
 

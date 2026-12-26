@@ -1,6 +1,6 @@
 import {
   Activity, Calendar, Crosshair, Hammer, CalendarCheck, CalendarClock, Filter, Gauge, HeartPulse, LayoutGrid, Megaphone, Timer,
-  Images, CalendarDays, CalendarRange, ChartColumn, Columns3, ListTodo, Milestone, Receipt, Users,
+  Images, Inbox, CalendarDays, CalendarRange, ChartColumn, Columns3, ListTodo, Milestone, Receipt, Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -53,7 +53,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/ressources", label: "Ressources", icon: Images },
     ],
   },
-  { label: "Équipe", items: [{ href: "/profils", label: "Profils", icon: Users }] },
+  { label: "Équipe", items: [{ href: "/candidatures", label: "Candidatures", icon: Inbox }, { href: "/profils", label: "Profils", icon: Users }] },
 ];
 
 export const NAV_ALL: NavItem[] = NAV_SECTIONS.flatMap((s) => s.items.flatMap((i) => ("children" in i ? i.children : [i])));
