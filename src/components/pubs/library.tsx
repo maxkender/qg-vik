@@ -34,7 +34,7 @@ const langOf = (a: LibAd) => guessLang(`${a.titre ?? ""} ${a.texte}`, a.langues)
 const isMeta = (id: string) => /^\d+$/.test(id);
 const post = (body: object) => fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ error: "réseau" }));
 
-function Logo({ page_id, logo, size = 20 }: { page_id: string; logo?: string | null; size?: number }) {
+export function Logo({ page_id, logo, size = 20 }: { page_id: string; logo?: string | null; size?: number }) {
   const src = logoOf(page_id, logo);
   if (!src) return <span className="shrink-0 rounded-full bg-muted" style={{ width: size, height: size }} />;
   // eslint-disable-next-line @next/next/no-img-element -- logo de page Facebook externe
@@ -68,6 +68,39 @@ export function Library({ slug }: { slug: string }) {
       {vue === "pubs" ? <Pubs slug={slug} saved={saved} /> : <Recherche slug={slug} saved={saved} />}
     </>
   );
+}
+
+/** Crée la créa à faire dans l'onglet Créas, avec la pub d'origine en modèle. */
+export async function recreerMain(s: AdsVeille, o: { slug: string; formats: AdsFormat[]; who: string }) {
+  const { slug, formats } = o;
+  const id = newId();
+  let fichier: string | null = null;
+  if (s.fichier) {
+    const to = `${slug}/${id}-modele.${s.fichier.split(".").pop() ?? "jpg"}`;
+    const { error } = await supabaseBrowser().storage.from("creas").copy(s.fichier, to);
+    if (!error) fichier = to;
+  }
+  const now = new Date().toISOString();
+  const f = formats.find((x) => x.id === s.format_id);
+  await adsCreasStore.insert({ id, app_slug: slug, titre: `D'après ${s.page_name ?? "une pub"}`, fichier, type: s.media === "video" && s.source === "manuel" ? "video" : "image", accroche: s.titre, angle: null, format: null, style: f?.nom ?? null, statut: "idee", ad_id: null, notes: [s.notes, isMeta(s.id) ? `Modèle : https://www.facebook.com/ads/library/?id=${s.id}` : null].filter(Boolean).join("\n") || null, sort_order: 0, created_by: o.who, created_at: now, updated_at: now });
+  void adsVeilleStore.update(s.id, { statut: "recree", updated_at: now });
+  toast("Créa ajoutée dans Créas");
+}
+/** Garde le son d'une pub vidéo dans les sons. */
+export async function garderSon(s: AdsVeille, slug: string) {
+  const nom = (await demander("Nom du son", `Son · ${s.page_name ?? "pub"}`))?.trim();
+  if (!nom) return;
+  const categorie = (await demander("Catégorie de musique (ex. classique, tendance, calme)", "tendance"))?.trim().toLowerCase();
+  if (!categorie) return;
+  const t = toast.loading("Récupération du son…");
+  const r = await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "son", id: s.id, nom, categorie, app: slug || null }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }));
+  toast.dismiss(t);
+  if (r.error) toast.error(r.error); else toast.success(`« ${nom} » ajouté aux sons (${categorie})`);
+}
+/** Retire une pub de la bibliothèque (et son visuel copié). */
+export async function retirerPub(s: AdsVeille) {
+  if (s.fichier) await supabaseBrowser().storage.from("creas").remove([s.fichier]);
+  void adsVeilleStore.remove(s.id);
 }
 
 // ------------------------------------------------------------------ bibliothèque gardée
@@ -121,35 +154,9 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
       setBusy((n) => n - 1);
     }
   }
-  /** Crée la créa à faire dans l'onglet Créas, avec la pub d'origine en modèle. */
-  async function recreate(s: AdsVeille) {
-    const id = newId();
-    let fichier: string | null = null;
-    if (s.fichier) {
-      const to = `${slug}/${id}-modele.${s.fichier.split(".").pop() ?? "jpg"}`;
-      const { error } = await supabaseBrowser().storage.from("creas").copy(s.fichier, to);
-      if (!error) fichier = to;
-    }
-    const now = new Date().toISOString();
-    const f = formats.find((x) => x.id === s.format_id);
-    await adsCreasStore.insert({ id, app_slug: slug, titre: `D'après ${s.page_name ?? "une pub"}`, fichier, type: s.media === "video" && s.source === "manuel" ? "video" : "image", accroche: s.titre, angle: null, format: null, style: f?.nom ?? null, statut: "idee", ad_id: null, notes: [s.notes, isMeta(s.id) ? `Modèle : https://www.facebook.com/ads/library/?id=${s.id}` : null].filter(Boolean).join("\n") || null, sort_order: 0, created_by: me.short, created_at: now, updated_at: now });
-    set(s, { statut: "recree" });
-    toast("Créa ajoutée dans Créas");
-  }
-  async function grabSound(s: AdsVeille) {
-    const nom = (await demander("Nom du son", `Son · ${s.page_name ?? "pub"}`))?.trim();
-    if (!nom) return;
-    const categorie = (await demander("Catégorie de musique (ex. classique, tendance, calme)", "tendance"))?.trim().toLowerCase();
-    if (!categorie) return;
-    const t = toast.loading("Récupération du son…");
-    const r = await fetch("/api/pubs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "son", id: s.id, nom, categorie, app: slug || null }) }).then((x) => x.json()).catch(() => ({ error: "Réseau" }));
-    toast.dismiss(t);
-    if (r.error) toast.error(r.error); else toast.success(`« ${nom} » ajouté aux sons (${categorie})`);
-  }
-  async function remove(s: AdsVeille) {
-    if (s.fichier) await supabaseBrowser().storage.from("creas").remove([s.fichier]);
-    void adsVeilleStore.remove(s.id);
-  }
+  const recreate = (s: AdsVeille) => recreerMain(s, { slug, formats, who: me.short });
+  const grabSound = (s: AdsVeille) => garderSon(s, slug);
+  const remove = retirerPub;
 
   const statiques = formats.filter((f) => f.type === "statique");
   const videos = formats.filter((f) => f.type === "video");
@@ -262,10 +269,10 @@ function Pubs({ slug, saved }: { slug: string; saved: AdsVeille[] }) {
   );
 }
 
-type Agir = "fidele" | "exemple" | null;
+export type Agir = "fidele" | "exemple" | null;
 
 /** Une pub en grand : vidéo, tous ses textes, et ce qu'on peut en faire. ← → pour passer à la voisine, Échap pour fermer. */
-function Visionneuse({ ad, slug, formats, url, agir, setAgir, precedente, suivante, onClose, onSet, onSound, onManual, onRemove }: {
+export function Visionneuse({ ad, slug, formats, url, agir, setAgir, precedente, suivante, onClose, onSet, onSound, onManual, onRemove }: {
   ad: AdsVeille; slug: string; formats: AdsFormat[]; url?: string; agir: Agir; setAgir: (a: Agir) => void; precedente?: () => void; suivante?: () => void; onClose: () => void;
   onSet: (patch: Partial<AdsVeille>) => void; onSound: () => void; onManual: () => void; onRemove: () => void;
 }) {

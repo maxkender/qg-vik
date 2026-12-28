@@ -326,6 +326,13 @@ export type AdsVeille = {
   statut: "nouveau" | "a_recreer" | "inspiration" | "recree"; app_slug: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
   logo?: string | null; format_id?: string | null; media?: "image" | "video" | null; langue?: string | null; source?: string;
 };
+/** Une créa concurrente suivie par le radar (couverture UE relevée toutes les 4 h). */
+export type AdsRadar = {
+  cle: string; page_id: string; page_name: string | null; app_slugs: string[]; ad_id: string; ids: string[]; texte: string | null; titre: string | null;
+  debut: string | null; active: boolean; variantes: number; portee: number | null; gain_4h: number | null; gain_24h: number | null; rythme: number | null;
+  score: number; decolle_at: string | null; statut: "suivi" | "decolle" | "vu" | "ignore" | "recree"; veille_id: string | null; vu_at: string | null; first_seen: string; releve_at: string;
+};
+export type AdsRadarRun = { id: string; at: string; par: string; pages: number; creas: number; decollages: number; erreur: string | null };
 export type AdsFormat = { id: string; type: "statique" | "video"; nom: string; description: string | null; exemples: string[]; recette?: unknown; sort_order: number; created_by: string | null; created_at: string };
 export type AdsPlan = {
   id: string; app_slug: string; nom: string; objectif: "installs" | "essais" | "achats"; phase: "test" | "scale"; pays: string[]; budget_jour: number | null;

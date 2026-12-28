@@ -3,6 +3,7 @@
   "crons": [
     { "path": "/api/cron/sync", "schedule": "0 4 * * *" },
     { "path": "/api/cron/sync", "schedule": "0 5 * * *" },
-    { "path": "/api/cron/agent", "schedule": "17 * * * *" }
+    { "path": "/api/cron/agent", "schedule": "17 * * * *" },
+    { "path": "/api/cron/radar", "schedule": "41 */4 * * *" }
   ]
 }

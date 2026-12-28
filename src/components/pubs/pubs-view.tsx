@@ -12,6 +12,7 @@ import { Coach } from "@/components/pubs/coach";
 import { Formats } from "@/components/pubs/formats";
 import { CreasGardees, Generator } from "@/components/pubs/generator";
 import { Photos } from "@/components/pubs/photos";
+import { Radar } from "@/components/pubs/radar";
 import { Library } from "@/components/pubs/library";
 import { Pilotage } from "@/components/pubs/pilotage";
 import { AppLogo } from "@/components/apps/shared";
@@ -30,7 +31,7 @@ const BUCKET = "creas";
 const LANGUES: Record<string, string> = { en: "Anglais", fr: "Français", es: "Espagnol", de: "Allemand", it: "Italien", pt: "Portugais", nl: "Néerlandais", pl: "Polonais", tr: "Turc", ja: "Japonais", ko: "Coréen" };
 const chip = (on: boolean) => cn("h-7 rounded-md border px-2 text-[12px] font-medium transition-colors duration-100", on ? "border-foreground bg-foreground text-background" : "border-line text-muted-foreground hover:text-foreground");
 const PERIODS = [7, 14, 30, 90] as const;
-const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["generateur", "Générateur"], ["formats", "Formats"], ["photos", "Photos"], ["assets", "Assets"], ["createurs", "Créateurs"], ["tests", "Tests"]] as const;
+const TABS = [["pilotage", "Pilotage"], ["campagnes", "Campagnes"], ["resultats", "Résultats"], ["creas", "Créas"], ["bibliotheque", "Bibliothèque"], ["radar", "Radar"], ["generateur", "Générateur"], ["formats", "Formats"], ["photos", "Photos"], ["assets", "Assets"], ["createurs", "Créateurs"], ["tests", "Tests"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 type Sum = { spend: number; impressions: number; clicks: number; installs: number; essais: number; achats: number; revenus: number };
@@ -126,6 +127,7 @@ export function PubsView() {
         {slug && tab === "creas" && <Creas slug={slug} days={days} />}
         {slug && tab === "tests" && <Tests slug={slug} />}
         {tab === "bibliotheque" && <Library slug={slug} />}
+        {slug && tab === "radar" && <Radar slug={slug} onBiblio={() => go({ onglet: "bibliotheque" })} />}
         {slug && tab === "assets" && <Assets slug={slug} />}
         {slug && tab === "createurs" && <Createurs slug={slug} />}
       </div>
