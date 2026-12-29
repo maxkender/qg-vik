@@ -10,7 +10,7 @@ import { useMe } from "@/components/session-provider";
 import { itemLinksStore, pagesStore } from "@/lib/data";
 import { bucketLabel, longDate, parseBucket } from "@/lib/dates";
 import { createMeetingNotes, createPageSaved, livePages, pageHref, pageTitle } from "@/lib/pages";
-import { containsSecret, SECRET_MESSAGE } from "@/lib/secrets";
+import { linkHasSecret, SECRET_MESSAGE } from "@/lib/secrets";
 import { newId, useRows } from "@/lib/store";
 import type { Item, ItemLink } from "@/lib/types";
 
@@ -27,7 +27,7 @@ export function addItemUrl(itemId: string, raw: string, by: string | null): bool
   let value = raw.trim();
   if (!value) return false;
   if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
-  if (containsSecret(value)) return void toast.error(SECRET_MESSAGE), false;
+  if (linkHasSecret(value)) return void toast.error(SECRET_MESSAGE), false;
   try {
     new URL(value);
   } catch {

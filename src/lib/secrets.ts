@@ -23,6 +23,15 @@ export function looksLikeSecret(text: string): boolean {
   return PREFIXES.test(s) || LABELLED.test(s) || s.split(/[\s"'`,;()<>[\]{}]+/).some(randomLooking);
 }
 
+const API_KEYS = /(^|[^A-Za-z0-9])((sk|pk|rk)[-_][-_A-Za-z0-9]{12,}|(ghp_|gho_|github_pat_|xox[abp]-|whsec_|sbp_|sb_secret_|sb_publishable_)[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,})/;
+/**
+ * Un lien collé sur une tâche (décision de Max, 29 décembre 2026) : les jetons d'un lien de site
+ * (confirmation, inscription, « hid=eyJ… ») sont acceptés. Les clés API et les mots de passe restent refusés.
+ */
+export function linkHasSecret(url: string): boolean {
+  return API_KEYS.test(url) || LABELLED.test(url) || /[?&](password|passwd|pwd|mdp|api_?key|apikey)=/i.test(url);
+}
+
 /** Cherche un secret dans une valeur quelconque (texte, objet, contenu de page…). */
 export function containsSecret(value: unknown, depth = 0): boolean {
   if (typeof value === "string") return looksLikeSecret(value);
