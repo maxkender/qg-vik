@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Archive, ChevronDown, Plus, Search, X } from "lucide-react";
+import { Archive, Plus, Search, X } from "lucide-react";
 import { WhoSwitch, ViewHeader } from "@/components/app/shell";
 import { useView } from "@/components/app/view-state";
 import { Board, type ColumnDef } from "@/components/planner/board";
@@ -12,8 +12,7 @@ import { useMe } from "@/components/session-provider";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { itemsStore } from "@/lib/data";
 import { dayKey, isLate, weekKey } from "@/lib/dates";
-import { allTags, isPerso, PERSO_TAG } from "@/lib/items";
-import { cn } from "@/lib/utils";
+import { allTags, isPerso, PERSO_TAG, withPerso } from "@/lib/items";
 import type { Item, Prio } from "@/lib/types";
 
 type When = "all" | "today" | "week" | "late" | "nodate";
@@ -25,17 +24,6 @@ const COLUMNS: { prio: Prio; title: string; dot: string }[] = [
   { prio: "doing", title: "En train de faire", dot: "bg-now" },
   { prio: "normal", title: "À faire", dot: "bg-info" },
 ];
-const PERSO = "perso:";
-const FOLD_KEY = "qg:perso-replie";
-const foldSubs = new Set<() => void>();
-function usePersoFolded(): [boolean, (v: boolean) => void] {
-  const folded = useSyncExternalStore(
-    (cb) => { foldSubs.add(cb); return () => { foldSubs.delete(cb); }; },
-    () => { try { return localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; } },
-    () => false,
-  );
-  return [folded, (v) => { try { localStorage.setItem(FOLD_KEY, v ? "1" : "0"); } catch {} foldSubs.forEach((cb) => cb()); }];
-}
 const select = "h-9 min-w-0 rounded-lg border border-line bg-glass px-2.5 text-[13px] outline-none focus:border-line-strong";
 
 // Écran d'accueil : Urgent, En train de faire, À faire, et ce qui a été fait aujourd'hui.
@@ -76,33 +64,38 @@ export default function TodoPage() {
   const mine = useMemo(() => all.filter((i) => !i.parent_id && !i.done && (i.owner === me.short || i.owner === "both")), [all, me.short]);
   const myUrgent = mine.filter((i) => i.prio === "urgent").length;
 
-  // Pour Max, chaque colonne se sépare en Professionnel et Personnel (label « Perso »).
+  // Pour Max, chaque colonne finit par un groupe « Personnel » (label « Perso »), repliable.
   const split = me.short === "max";
-  const [persoFolded, setPersoFolded] = usePersoFolded();
+  const pro = split ? open.filter((i) => !isPerso(i)) : open;
+  const proDone = split ? done.filter((i) => !isPerso(i)) : done;
+  const todo = pro.filter((i) => i.prio !== "urgent" && i.prio !== "doing" && i.prio !== "later");
+  const later = pro.filter((i) => i.prio === "later");
+  const persoOf = (prio: Prio | null) => {
+    if (!split) return undefined;
+    if (prio === null) return { items: done.filter(isPerso) };
+    const mine = open.filter(isPerso);
+    const items = prio === "normal"
+      ? [...mine.filter((i) => i.prio !== "urgent" && i.prio !== "doing" && i.prio !== "later"), ...mine.filter((i) => i.prio === "later")]
+      : mine.filter((i) => i.prio === prio);
+    return { items, onAdd: (text: string) => void create(`${text} #${PERSO_TAG}`, { prio }) };
+  };
 
-  function columnsFor(list: Item[], doneList: Item[], perso: boolean): ColumnDef[] {
-    const prefix = perso ? PERSO : "";
-    const todo = list.filter((i) => i.prio !== "urgent" && i.prio !== "doing" && i.prio !== "later");
-    const later = list.filter((i) => i.prio === "later");
-    return [
-      ...COLUMNS.map((c) => ({
-        id: prefix + c.prio,
-        title: c.title,
-        dot: c.dot,
-        showCount: true,
-        // « À faire » recueille aussi toute tâche dont la priorité ne correspond à aucune colonne,
-        // puis, sous la ligne « Plus tard », celles qu'on a repoussées.
-        items: c.prio === "normal" ? [...todo, ...later] : list.filter((i) => i.prio === c.prio),
-        ...(c.prio === "normal" ? { divider: { label: "Plus tard", index: todo.length } } : {}),
-        onAdd: (text: string) => void create(perso ? `${text} #${PERSO_TAG}` : text, { prio: c.prio }),
-        addId: `add-${prefix}${c.prio}`,
-      })),
-      { id: prefix + DONE, title: "Fait aujourd'hui", dot: "bg-good", items: doneList },
-    ];
-  }
-  const columns = columnsFor(split ? open.filter((i) => !isPerso(i)) : open, split ? done.filter((i) => !isPerso(i)) : done, false);
-  const persoOpen = open.filter(isPerso);
-  const persoColumns = split ? columnsFor(persoOpen, done.filter(isPerso), true) : [];
+  const columns: ColumnDef[] = [
+    ...COLUMNS.map((c) => ({
+      id: c.prio as string,
+      title: c.title,
+      dot: c.dot,
+      showCount: true,
+      // « À faire » recueille aussi toute tâche dont la priorité ne correspond à aucune colonne,
+      // puis, sous la ligne « Plus tard », celles qu'on a repoussées.
+      items: c.prio === "normal" ? [...todo, ...later] : pro.filter((i) => i.prio === c.prio),
+      ...(c.prio === "normal" ? { divider: { label: "Plus tard", index: todo.length } } : {}),
+      onAdd: (text: string) => void create(text, { prio: c.prio }),
+      addId: `add-${c.prio}`,
+      perso: persoOf(c.prio),
+    })),
+    { id: DONE, title: "Fait aujourd'hui", dot: "bg-good", items: proDone, perso: persoOf(null) },
+  ];
 
   // La ligne « Plus tard » a été déplacée : ce qui est passé dessous devient « plus tard », ce qui est repassé dessus redevient « à faire ».
   function onDivide(_columnId: string, above: Item[], below: Item[]) {
@@ -110,11 +103,12 @@ export default function TodoPage() {
     below.filter((i) => i.prio !== "later").forEach((i) => void itemsStore.update(i.id, { prio: "later" }));
   }
 
-  function onDrop(item: Item, rawColumnId: string, sortOrder: number, below?: boolean) {
-    const columnId = rawColumnId.replace(PERSO, "");
+  function onDrop(item: Item, columnId: string, sortOrder: number, below?: boolean, perso?: boolean) {
+    const tags = perso === undefined || perso === isPerso(item) ? {} : { tags: withPerso(item.tags, perso) };
+    if (columnId === DONE && tags.tags) void itemsStore.update(item.id, tags);
     // Déposer dans « Fait aujourd'hui » coche la tâche ; l'en sortir la rouvre.
     if (columnId === DONE) return void (!item.done && itemsStore.update(item.id, { done: true, done_at: new Date().toISOString() }));
-    void itemsStore.update(item.id, { prio: below ? "later" : (columnId as Prio), sort_order: sortOrder, ...(item.done ? { done: false, done_at: null } : {}) });
+    void itemsStore.update(item.id, { prio: below ? "later" : (columnId as Prio), sort_order: sortOrder, ...tags, ...(item.done ? { done: false, done_at: null } : {}) });
   }
 
   return (
@@ -162,33 +156,8 @@ export default function TodoPage() {
       </div>
       {/* Sur un écran bas, le tableau garde une hauteur utile et c'est la page qui défile. */}
       <div className="flex flex-col md:min-h-[440px] md:flex-1">
-        {split && <SectionHead label="Professionnel" count={open.length - persoOpen.length} />}
         <Board columns={columns} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon fit onDrop={onDrop} onDivide={onDivide} onOpen={(i) => setOpenItem(i.id)} />
       </div>
-      {split && (
-        <section aria-label="Personnel" className="flex min-h-0 shrink-0 flex-col border-t-2 border-perso bg-perso-soft md:max-h-[45vh]">
-          <SectionHead label="Personnel" count={persoOpen.length} perso folded={persoFolded} onFold={() => setPersoFolded(!persoFolded)} />
-          {!persoFolded && <Board columns={persoColumns} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon fit onDrop={onDrop} onDivide={onDivide} onOpen={(i) => setOpenItem(i.id)} />}
-        </section>
-      )}
     </div>
-  );
-}
-
-function SectionHead({ label, count, perso, folded, onFold }: { label: string; count: number; perso?: boolean; folded?: boolean; onFold?: () => void }) {
-  const inner = (
-    <>
-      <span className={cn("size-2.5 shrink-0 rounded-[3px]", perso ? "bg-perso" : "bg-foreground")} aria-hidden />
-      <span className={cn("text-[12px] font-semibold tracking-[0.06em] uppercase", perso ? "text-perso" : "text-foreground")}>{label}</span>
-      <span className="num text-[12px] text-faint">{count}</span>
-      {onFold && <ChevronDown className={cn("size-3.5 text-faint transition-transform duration-100", folded && "-rotate-90")} aria-hidden />}
-    </>
-  );
-  return onFold ? (
-    <button type="button" onClick={onFold} aria-expanded={!folded} className="flex shrink-0 items-center gap-2 px-4 py-2 text-left md:px-6">
-      {inner}
-    </button>
-  ) : (
-    <div className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6">{inner}</div>
   );
 }

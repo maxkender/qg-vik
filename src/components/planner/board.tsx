@@ -33,6 +33,8 @@ export type ColumnDef = {
   onToggle?: () => void;
   /** Une ligne de séparation dans la colonne (« Plus tard »), placée avant la tâche n° `index`. Elle se glisse comme une tâche. */
   divider?: { label: string; index: number };
+  /** Sous les tâches, un groupe « Personnel » en ambre, repliable (tableau de Max). */
+  perso?: { items: Item[]; onAdd?: (title: string) => void };
   /** Petit point de couleur devant le titre. */
   dot?: string;
   showCount?: boolean;
@@ -46,7 +48,7 @@ type Props = {
   /** Toutes les colonnes tiennent dans la largeur ; sur téléphone elles s'empilent. */
   fit?: boolean;
   /** Une carte a été déposée dans une colonne, à cette position. `below` : sous la ligne de séparation. */
-  onDrop: (item: Item, columnId: string, sortOrder: number, below?: boolean) => void;
+  onDrop: (item: Item, columnId: string, sortOrder: number, below?: boolean, perso?: boolean) => void;
   /** La ligne de séparation a été déplacée : les tâches au-dessus, les tâches en dessous. */
   onDivide?: (columnId: string, above: Item[], below: Item[]) => void;
   onOpen?: (item: Item) => void;
@@ -54,6 +56,7 @@ type Props = {
 
 const COL = "col:";
 const DIV = "div:";
+const PER = "per:";
 
 // On vise d'abord ce qui est sous le pointeur ; une carte l'emporte sur sa colonne.
 const collision: CollisionDetection = (args) => {
@@ -74,15 +77,18 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
   );
 
   const index = useMemo(() => {
-    const byId = new Map<string, { item: Item; col: string }>();
-    columns.forEach((c) => c.items.forEach((item) => byId.set(item.id, { item, col: c.id })));
+    const byId = new Map<string, { item: Item; col: string; perso?: boolean }>();
+    columns.forEach((c) => {
+      c.items.forEach((item) => byId.set(item.id, { item, col: c.id }));
+      c.perso?.items.forEach((item) => byId.set(item.id, { item, col: c.id, perso: true }));
+    });
     return byId;
   }, [columns]);
 
   const columnOf = (overId: string | number | undefined): string | null => {
     if (overId === undefined) return null;
     const id = String(overId);
-    return id.startsWith(COL) ? id.slice(COL.length) : id.startsWith(DIV) ? id.slice(DIV.length) : (index.get(id)?.col ?? null);
+    return id.startsWith(COL) ? id.slice(COL.length) : id.startsWith(DIV) ? id.slice(DIV.length) : id.startsWith(PER) ? id.slice(PER.length) : (index.get(id)?.col ?? null);
   };
 
   function onDragStart(e: DragStartEvent) {
@@ -109,12 +115,32 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
     if (!src || !colId || !e.over) return;
     const target = columns.find((c) => c.id === colId);
     if (!target) return;
+    const overId0 = String(e.over.id);
+    // Dans le groupe « Personnel » : la tâche devient perso et se range parmi les tâches perso.
+    if (target.perso && (overId0.startsWith(PER) || index.get(overId0)?.perso)) {
+      if (overId0 === activeId) return;
+      const list = target.perso.items.filter((i) => !i.done && i.id !== src.item.id);
+      let at = list.length;
+      const pos = list.findIndex((i) => i.id === overId0);
+      if (pos >= 0) {
+        const from = target.perso.items.findIndex((i) => i.id === src.item.id);
+        const to = target.perso.items.findIndex((i) => i.id === overId0);
+        at = src.col === colId && src.perso && from >= 0 && from < to ? pos + 1 : pos;
+      }
+      return void onDrop(src.item, colId, orderBetween(list[at - 1]?.sort_order, list[at]?.sort_order), false, true);
+    }
+    const persoOff = target.perso ? false : undefined;
+    if (src.perso && target.perso && overId0.startsWith(COL)) {
+      // Sortie du groupe perso, lâchée dans le vide : elle redevient pro, en fin de liste.
+      const open = target.items.filter((i) => !i.done);
+      return void onDrop(src.item, colId, orderBetween(open[open.length - 1]?.sort_order, undefined), false, false);
+    }
     if (target.divider) {
       // Lâchée dans le vide de la colonne : on regarde si c'est plus bas que la ligne de séparation.
       const line = document.querySelector(`[data-divider="${target.id}"]`)?.getBoundingClientRect();
       const card = e.active.rect.current.translated;
       const under = Boolean(line && card && card.top + card.height / 2 > line.top);
-      return void dropAroundDivider(src, target, String(e.over.id), under);
+      return void dropAroundDivider(src, target, String(e.over.id), under, persoOff);
     }
 
     // Les tâches faites restent en bas : on range parmi les tâches pas faites.
@@ -132,12 +158,12 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
     } else if (overId === src.item.id) {
       return;
     }
-    if (src.col === colId && overId.startsWith(COL)) return; // lâchée dans le vide de sa propre colonne
-    onDrop(src.item, colId, orderBetween(open[at - 1]?.sort_order, open[at]?.sort_order));
+    if (src.col === colId && overId.startsWith(COL) && !src.perso) return; // lâchée dans le vide de sa propre colonne
+    onDrop(src.item, colId, orderBetween(open[at - 1]?.sort_order, open[at]?.sort_order), undefined, persoOff);
   }
 
   // Colonne coupée en deux par une ligne : la tâche prend la zone (au-dessus ou en dessous) de l'endroit où on la lâche.
-  function dropAroundDivider(src: { item: Item; col: string }, target: ColumnDef, overId: string, underLine: boolean) {
+  function dropAroundDivider(src: { item: Item; col: string; perso?: boolean }, target: ColumnDef, overId: string, underLine: boolean, perso?: boolean) {
     const cut = target.divider!.index;
     const without = (list: Item[]) => list.filter((i) => i.id !== src.item.id);
     const above = without(target.items.slice(0, cut)), under = without(target.items.slice(cut));
@@ -163,7 +189,7 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
       at = src.col === target.id && from >= 0 && from < to ? pos + 1 : pos;
     }
     const zone = below ? under : above;
-    onDrop(src.item, target.id, orderBetween(zone[at - 1]?.sort_order, zone[at]?.sort_order), below);
+    onDrop(src.item, target.id, orderBetween(zone[at - 1]?.sort_order, zone[at]?.sort_order), below, perso);
   }
 
   return (
@@ -293,8 +319,44 @@ function Column({
           )}
         </SortableContext>
         {col.onAdd && !col.divider && <AddLine onAdd={col.onAdd} id={col.addId} />}
+        {col.perso && <PersoGroup col={col} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon={showHorizon} onOpen={onOpen} />}
       </div>
     </section>
+  );
+}
+
+/** Le groupe « Personnel » d'une colonne : une ligne ambre qu'on replie, puis les tâches perso. */
+function PersoGroup({ col, kidsOf, commentsOf, showHorizon, onOpen }: { col: ColumnDef; kidsOf: Map<string, Item[]>; commentsOf?: Map<string, number>; showHorizon?: boolean; onOpen?: (item: Item) => void }) {
+  const perso = col.perso!;
+  const [folded, setFolded] = useFolded(col.id, "qg:perso:");
+  const { setNodeRef, isOver } = useDroppable({ id: PER + col.id });
+  const open = perso.items.filter((i) => !i.done).length;
+  return (
+    <div className="mt-3 flex flex-col gap-px">
+      <button
+        ref={setNodeRef}
+        type="button"
+        onClick={() => setFolded(!folded)}
+        aria-expanded={!folded}
+        aria-label={folded ? "Afficher les tâches personnelles" : "Masquer les tâches personnelles"}
+        className={cn("mb-1 flex h-9 shrink-0 items-center gap-2 rounded-lg border border-perso/40 bg-perso-soft px-2.5 text-perso transition-colors duration-100 hover:border-perso/70", isOver && "border-perso")}
+      >
+        <ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-100", folded && "-rotate-90")} aria-hidden />
+        <span className="size-2 shrink-0 rounded-full bg-perso" aria-hidden />
+        <span className="text-[12.5px] font-semibold">Personnel</span>
+        <span className="num text-[12px] opacity-70">{open}</span>
+      </button>
+      {!folded && (
+        <div className="flex flex-col gap-px border-l-2 border-perso/50 pl-1.5">
+          <SortableContext items={perso.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+            {perso.items.map((item) => (
+              <SortableCard key={item.id} item={item} columnId={col.id} kids={kidsOf.get(item.id) ?? []} comments={commentsOf?.get(item.id) ?? 0} showHorizon={showHorizon} onOpen={onOpen} />
+            ))}
+          </SortableContext>
+          {perso.onAdd && <AddLine onAdd={perso.onAdd} id={`${col.addId ?? col.id}-perso`} />}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -305,8 +367,8 @@ function readFold(key: string | null) {
   if (!key) return false;
   try { return localStorage.getItem(key) === "1"; } catch { return false; }
 }
-function useFolded(col: string | null): [boolean, (v: boolean) => void] {
-  const key = col ? `qg:plus-tard:${col}` : null;
+function useFolded(col: string | null, prefix = "qg:plus-tard:"): [boolean, (v: boolean) => void] {
+  const key = col ? `${prefix}${col}` : null;
   const folded = useSyncExternalStore(
     (cb) => { foldSubs.add(cb); return () => { foldSubs.delete(cb); }; },
     () => readFold(key),
