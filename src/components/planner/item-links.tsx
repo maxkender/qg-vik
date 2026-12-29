@@ -22,6 +22,21 @@ const host = (url: string) => {
   }
 };
 
+/** Rattache un lien à une tâche. Refuse un lien invalide ou qui contient un secret. */
+export function addItemUrl(itemId: string, raw: string, by: string | null): boolean {
+  let value = raw.trim();
+  if (!value) return false;
+  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+  if (containsSecret(value)) return void toast.error(SECRET_MESSAGE), false;
+  try {
+    new URL(value);
+  } catch {
+    return void toast.error("Ce lien n'est pas valide"), false;
+  }
+  void itemLinksStore.insert({ id: newId(), item_id: itemId, page_id: null, url: value, title: null, created_by: by, created_at: new Date().toISOString() });
+  return true;
+}
+
 /** Les pages et les liens rattachés à une tâche, dans l'ordre où ils ont été ajoutés. */
 export function useItemLinks(itemId: string) {
   const links = useRows(itemLinksStore);
@@ -46,17 +61,7 @@ export function ItemLinks({ item }: { item: Item }) {
     itemLinksStore.insert({ id: newId(), item_id: item.id, title: null, created_by: me.id, created_at: new Date().toISOString(), ...fields });
 
   function addUrl() {
-    let value = url.trim();
-    if (!value) return;
-    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
-    if (containsSecret(value)) return void toast.error(SECRET_MESSAGE);
-    try {
-      new URL(value);
-    } catch {
-      return void toast.error("Ce lien n'est pas valide");
-    }
-    void add({ page_id: null, url: value });
-    setUrl("");
+    if (addItemUrl(item.id, url, me.id)) setUrl("");
   }
 
   return (

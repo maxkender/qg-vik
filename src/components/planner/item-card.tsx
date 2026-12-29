@@ -1,8 +1,9 @@
 "use client";
 
 import { memo, useRef, useState, type KeyboardEvent } from "react";
-import { CalendarDays, Check, ChevronDown, CornerDownRight, Ellipsis, Repeat, Video, Maximize2, MessageSquare, Plus, Trash2 } from "lucide-react";
-import { LinkedSummary } from "@/components/planner/item-links";
+import { CalendarDays, Check, ChevronDown, CornerDownRight, Ellipsis, Repeat, Video, Maximize2, MessageSquare, Paperclip, Plus, Trash2 } from "lucide-react";
+import { addItemUrl, LinkedSummary } from "@/components/planner/item-links";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { tagCardStyle, tagChipStyle, useTagColors } from "@/lib/tags";
 import { PersonAvatar } from "@/components/person-avatar";
 import { useMe } from "@/components/session-provider";
@@ -197,6 +198,7 @@ export const ItemCard = memo(function ItemCard({ item, kids, comments = 0, showH
             <Maximize2 className="size-3.5" aria-hidden />
           </button>
         )}
+        <AttachLink itemId={item.id} by={me.id} />
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="Actions"
@@ -424,5 +426,47 @@ export function AddLine({
         className={cn("min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint", small && "text-[13px]")}
       />
     </div>
+  );
+}
+
+/** Le trombone : coller un lien sur la tâche. Il s'affiche ensuite sous le titre. */
+function AttachLink({ itemId, by }: { itemId: string; by: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label="Ajouter un lien"
+        title="Ajouter un lien"
+        className="mt-[1px] grid size-5 shrink-0 place-items-center rounded-md text-faint outline-none hover:text-foreground"
+      >
+        <Paperclip className="size-3.5" aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (addItemUrl(itemId, url, by)) {
+              setUrl("");
+              setOpen(false);
+            }
+          }}
+          className="flex gap-1.5"
+        >
+          <input
+            autoFocus
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            placeholder="Coller un lien…"
+            aria-label="Lien"
+            className="h-8 min-w-0 flex-1 rounded-md border border-line bg-transparent px-2 text-[13px] outline-none focus:border-line-strong"
+          />
+          <button type="submit" disabled={!url.trim()} className="h-8 rounded-md bg-foreground px-2.5 text-[12.5px] font-medium text-background disabled:opacity-40">
+            Ajouter
+          </button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
