@@ -10,6 +10,10 @@ import type { Item, Prio, RepeatRule } from "@/lib/types";
 export const PRIO_LABEL: Record<Prio, string> = { urgent: "Urgent", doing: "En train de faire", normal: "À faire", later: "Plus tard" };
 /** Les labels proposés d'office ; ceux qu'on ajoute sur une tâche s'y joignent. */
 export const TAG_PRESETS = ["Sophia", "Micabo", "Unswipe", "Runvik", "Atala"];
+/** Le label qui range une tâche dans « Personnel » (« #perso » à l'ajout rapide). */
+export const PERSO_TAG = "Perso";
+export const isPerso = (i: Pick<Item, "tags">) => (i.tags ?? []).some((t) => t.toLowerCase() === "perso");
+export const withPerso = (tags: string[] | null | undefined, on: boolean) => [...(tags ?? []).filter((t) => t.toLowerCase() !== "perso"), ...(on ? [PERSO_TAG] : [])];
 export const allTags = (items: Pick<Item, "tags">[]) => [...new Set([...TAG_PRESETS, ...items.flatMap((i) => i.tags ?? [])])];
 export const OWNER_LABEL: Record<Owner, string> = { max: "Max", adrien: "Adrien", both: "Les deux" };
 export const OWNER_NAME: Record<Owner, string> = { max: "Maximilien", adrien: "Adrien", both: "Les deux" };

@@ -61,6 +61,8 @@
   --color-adrien-soft: var(--adrien-soft);
   --color-both: var(--both);
   --color-both-soft: var(--both-soft);
+  --color-perso: var(--perso);
+  --color-perso-soft: var(--perso-soft);
   --color-good: var(--good);
   --color-good-soft: var(--good-soft);
   --color-bad: var(--bad);
@@ -113,6 +115,8 @@
   --adrien-soft: #fbe3f2;
   --both: #5f6168;
   --both-soft: #ececee;
+  --perso: #d98a00;
+  --perso-soft: rgb(237 161 0 / 0.07);
   --good: #12925a;
   --good-soft: #dcf4e8;
   --bad: #e0363c;
@@ -186,6 +190,8 @@
   --adrien-soft: rgb(240 138 208 / 0.14);
   --both: #a9abb2;
   --both-soft: rgb(169 171 178 / 0.12);
+  --perso: #f0b43c;
+  --perso-soft: rgb(240 180 60 / 0.07);
   --good: #3dbe7c;
   --good-soft: rgb(61 190 124 / 0.14);
   --bad: #ff6b6b;

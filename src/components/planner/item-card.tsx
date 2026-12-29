@@ -15,7 +15,7 @@ import { itemsStore, profilesStore } from "@/lib/data";
 import { useRows } from "@/lib/store";
 import { addDays, addMonths, bucketLabel, dayKey, isLate, monday, monthKey, weekKey, yearKey } from "@/lib/dates";
 import { categoryOf, CATEGORIES } from "@/lib/categories";
-import { byOrder, createItem, nextOwner, OWNER_LABEL, OWNER_NAME, PRIO_LABEL, REPEAT_LABEL, toggleDone } from "@/lib/items";
+import { byOrder, createItem, isPerso, nextOwner, withPerso, OWNER_LABEL, OWNER_NAME, PRIO_LABEL, REPEAT_LABEL, toggleDone } from "@/lib/items";
 import type { Owner } from "@/lib/members";
 import type { Item, Prio } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -218,6 +218,12 @@ export const ItemCard = memo(function ItemCard({ item, kids, comments = 0, showH
             >
               <Plus aria-hidden /> Ajouter un sous-objectif
             </DropdownMenuItem>
+            {me.short === "max" && (
+              <DropdownMenuItem onSelect={() => void itemsStore.update(item.id, { tags: withPerso(item.tags, !isPerso(item)) })}>
+                <span className={cn("size-2 rounded-full", isPerso(item) ? "bg-foreground" : "bg-perso")} aria-hidden />
+                {isPerso(item) ? "Passer en professionnel" : "Passer en personnel"}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>Catégorie</DropdownMenuSubTrigger>
