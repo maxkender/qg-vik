@@ -251,6 +251,7 @@ function Column({
   const shown = col.divider && folded ? col.items.slice(0, col.divider.index) : col.items;
   const ids = shown.map((i) => i.id);
   if (col.divider) ids.splice(col.divider.index, 0, DIV + col.id);
+  const persoGroup = col.perso ? <PersoGroup col={col} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon={showHorizon} onOpen={onOpen} /> : null;
 
   return (
     <section
@@ -289,6 +290,7 @@ function Column({
               {col.divider && i === col.divider.index && (
                 <>
                   {col.onAdd && <AddLine onAdd={col.onAdd} id={col.addId} />}
+                  {persoGroup}
                   <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} folded={folded} onFold={() => setFolded(!folded)} />
                 </>
               )}
@@ -314,12 +316,13 @@ function Column({
           {col.divider && col.divider.index >= shown.length && (
             <>
               {col.onAdd && <AddLine onAdd={col.onAdd} id={col.addId} />}
+              {persoGroup}
               <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} folded={folded} onFold={() => setFolded(!folded)} />
             </>
           )}
         </SortableContext>
         {col.onAdd && !col.divider && <AddLine onAdd={col.onAdd} id={col.addId} />}
-        {col.perso && <PersoGroup col={col} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon={showHorizon} onOpen={onOpen} />}
+        {!col.divider && persoGroup}
       </div>
     </section>
   );
@@ -332,7 +335,7 @@ function PersoGroup({ col, kidsOf, commentsOf, showHorizon, onOpen }: { col: Col
   const { setNodeRef, isOver } = useDroppable({ id: PER + col.id });
   const open = perso.items.filter((i) => !i.done).length;
   return (
-    <div className="mt-3 flex flex-col gap-px">
+    <div className="mt-2 flex flex-col gap-px">
       <button
         ref={setNodeRef}
         type="button"

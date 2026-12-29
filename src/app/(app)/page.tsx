@@ -67,18 +67,12 @@ export default function TodoPage() {
   // Pour Max, chaque colonne finit par un groupe « Personnel » (label « Perso »), repliable.
   const split = me.short === "max";
   const pro = split ? open.filter((i) => !isPerso(i)) : open;
-  const proDone = split ? done.filter((i) => !isPerso(i)) : done;
   const todo = pro.filter((i) => i.prio !== "urgent" && i.prio !== "doing" && i.prio !== "later");
   const later = pro.filter((i) => i.prio === "later");
-  const persoOf = (prio: Prio | null) => {
-    if (!split) return undefined;
-    if (prio === null) return { items: done.filter(isPerso) };
-    const mine = open.filter(isPerso);
-    const items = prio === "normal"
-      ? [...mine.filter((i) => i.prio !== "urgent" && i.prio !== "doing" && i.prio !== "later"), ...mine.filter((i) => i.prio === "later")]
-      : mine.filter((i) => i.prio === prio);
-    return { items, onAdd: (text: string) => void create(`${text} #${PERSO_TAG}`, { prio }) };
-  };
+  // Toutes les tâches perso vont dans « À faire », juste au-dessus de « Plus tard ».
+  const persoItems = open.filter(isPerso);
+  const persoOf = (prio: Prio) =>
+    split && prio === "normal" ? { items: persoItems, onAdd: (text: string) => void create(`${text} #${PERSO_TAG}`, { prio }) } : undefined;
 
   const columns: ColumnDef[] = [
     ...COLUMNS.map((c) => ({
@@ -94,7 +88,7 @@ export default function TodoPage() {
       addId: `add-${c.prio}`,
       perso: persoOf(c.prio),
     })),
-    { id: DONE, title: "Fait aujourd'hui", dot: "bg-good", items: proDone, perso: persoOf(null) },
+    { id: DONE, title: "Fait aujourd'hui", dot: "bg-good", items: done },
   ];
 
   // La ligne « Plus tard » a été déplacée : ce qui est passé dessous devient « plus tard », ce qui est repassé dessus redevient « à faire ».
