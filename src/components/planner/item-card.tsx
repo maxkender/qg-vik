@@ -141,7 +141,9 @@ export const ItemCard = memo(function ItemCard({ item, kids, comments = 0, showH
   const creator = useRows(profilesStore).find((p) => p.id === item.created_by);
   // Créée par l'un pour l'autre (et pas pour soi ni pour les deux).
   const assigner = creator && item.owner !== "both" && creator.short !== item.owner ? creator : null;
-  const tint = !dragging && item.tags?.length ? tagCardStyle(colorOf(item.tags[0]), item.done) : undefined;
+  // « Perso » range la tâche dans le groupe Personnel : ni teinte ni pastille.
+  const shownTags = (item.tags ?? []).filter((t) => t.toLowerCase() !== "perso");
+  const tint = !dragging && shownTags.length ? tagCardStyle(colorOf(shownTags[0]), item.done) : undefined;
   const late = !item.done && isLate(item.bucket, today);
   const doneKids = kids.filter((k) => k.done).length;
   const sorted = [...kids].sort(byOrder);
@@ -310,7 +312,7 @@ export const ItemCard = memo(function ItemCard({ item, kids, comments = 0, showH
         {showPrio && !item.done && item.prio !== "normal" && (
           <span className={cn("text-[10.5px] font-semibold tracking-[0.06em] uppercase", item.prio === "urgent" ? "text-bad" : "text-now")}>{item.prio === "urgent" ? "Urgent" : "En cours"}</span>
         )}
-        {(item.tags ?? []).map((tag) => (
+        {shownTags.map((tag) => (
           <span key={tag} className={cn("rounded-md px-1.5 text-[11px] leading-[19px] font-semibold", item.done && "opacity-60")} style={tagChipStyle(colorOf(tag))}>{tag}</span>
         ))}
         {(showHorizon || late || showLate) && (
