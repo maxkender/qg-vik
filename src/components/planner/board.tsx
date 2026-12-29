@@ -115,33 +115,12 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
     if (!src || !colId || !e.over) return;
     const target = columns.find((c) => c.id === colId);
     if (!target) return;
-    const overId0 = String(e.over.id);
-    // Dans le groupe « Personnel » : la tâche devient perso et se range parmi les tâches perso.
-    if (target.perso && (overId0.startsWith(PER) || index.get(overId0)?.perso)) {
-      if (overId0 === activeId) return;
-      const list = target.perso.items.filter((i) => !i.done && i.id !== src.item.id);
-      let at = list.length;
-      const pos = list.findIndex((i) => i.id === overId0);
-      if (pos >= 0) {
-        const from = target.perso.items.findIndex((i) => i.id === src.item.id);
-        const to = target.perso.items.findIndex((i) => i.id === overId0);
-        at = src.col === colId && src.perso && from >= 0 && from < to ? pos + 1 : pos;
-      }
-      return void onDrop(src.item, colId, orderBetween(list[at - 1]?.sort_order, list[at]?.sort_order), false, true);
-    }
-    const persoOff = target.perso ? false : undefined;
-    if (src.perso && target.perso && overId0.startsWith(COL)) {
-      // Sortie du groupe perso, lâchée dans le vide : elle redevient pro, en fin de liste.
-      const open = target.items.filter((i) => !i.done);
-      return void onDrop(src.item, colId, orderBetween(open[open.length - 1]?.sort_order, undefined), false, false);
-    }
-    if (target.divider) {
-      // Lâchée dans le vide de la colonne : on regarde si c'est plus bas que la ligne de séparation.
-      const line = document.querySelector(`[data-divider="${target.id}"]`)?.getBoundingClientRect();
+    // Colonne à zones (tâches, « Personnel », « Plus tard ») : la tâche prend la zone où on la lâche.
+    if (target.divider || target.perso) {
       const card = e.active.rect.current.translated;
-      const under = Boolean(line && card && card.top + card.height / 2 > line.top);
-      return void dropAroundDivider(src, target, String(e.over.id), under, persoOff);
+      return void dropZoned(src, target, String(e.over.id), card ? card.top + card.height / 2 : 0);
     }
+    const persoOff = src.perso ? false : undefined;
 
     // Les tâches faites restent en bas : on range parmi les tâches pas faites.
     const open = target.items.filter((i) => !i.done && i.id !== src.item.id);
@@ -158,38 +137,43 @@ export function Board({ columns, kidsOf, commentsOf, showHorizon, fit, onDrop, o
     } else if (overId === src.item.id) {
       return;
     }
-    if (src.col === colId && overId.startsWith(COL) && !src.perso) return; // lâchée dans le vide de sa propre colonne
+    if (src.col === colId && overId.startsWith(COL)) return; // lâchée dans le vide de sa propre colonne
     onDrop(src.item, colId, orderBetween(open[at - 1]?.sort_order, open[at]?.sort_order), undefined, persoOff);
   }
 
-  // Colonne coupée en deux par une ligne : la tâche prend la zone (au-dessus ou en dessous) de l'endroit où on la lâche.
-  function dropAroundDivider(src: { item: Item; col: string; perso?: boolean }, target: ColumnDef, overId: string, underLine: boolean, perso?: boolean) {
-    const cut = target.divider!.index;
-    const without = (list: Item[]) => list.filter((i) => i.id !== src.item.id);
-    const above = without(target.items.slice(0, cut)), under = without(target.items.slice(cut));
-    const wasBelow = src.col === target.id && target.items.findIndex((i) => i.id === src.item.id) >= cut;
-    let below = false, at = above.length;
+  // Les zones d'une colonne, de haut en bas : les tâches, le groupe « Personnel », puis « Plus tard ».
+  function dropZoned(src: { item: Item; col: string; perso?: boolean }, target: ColumnDef, overId: string, y: number) {
     if (overId === src.item.id) return;
-    if (overId.startsWith(DIV)) {
-      // Sur la ligne elle-même : on la traverse. Venue d'ailleurs, la tâche reste au-dessus.
-      below = src.col === target.id && !wasBelow;
-      at = below ? 0 : above.length;
-    } else if (overId.startsWith(COL)) {
-      // Dans le vide : sous la ligne, la tâche part à la fin de « plus tard » ; sinon à la fin du haut.
-      below = underLine;
-      at = below ? under.length : above.length;
-      if (src.col === target.id && wasBelow === below) return;
+    const cut = target.divider ? target.divider.index : target.items.length;
+    const zones = { pro: target.items.slice(0, cut), perso: (target.perso?.items ?? []).filter((i) => !i.done), later: target.items.slice(cut) };
+    type Zone = keyof typeof zones;
+    const zoneOf = (id: string) => (Object.keys(zones) as Zone[]).find((z) => zones[z].some((i) => i.id === id)) ?? null;
+    const srcZone = src.col === target.id ? zoneOf(src.item.id) : null;
+    let zone = zoneOf(overId);
+    let at = Infinity;
+    if (zone) {
+      const list = zones[zone];
+      const from = list.findIndex((i) => i.id === src.item.id), to = list.findIndex((i) => i.id === overId);
+      const rest = list.filter((i) => i.id !== src.item.id);
+      const idx = rest.findIndex((i) => i.id === overId);
+      at = from >= 0 && from < to ? idx + 1 : idx;
     } else {
-      const from = target.items.findIndex((i) => i.id === src.item.id);
-      const to = target.items.findIndex((i) => i.id === overId);
-      if (to < 0) return;
-      below = to >= cut;
-      const zone = below ? under : above;
-      const pos = zone.findIndex((i) => i.id === overId);
-      at = src.col === target.id && from >= 0 && from < to ? pos + 1 : pos;
+      // Sur une ligne de séparation ou dans le vide : c'est la hauteur qui décide.
+      const mid = (sel: string) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r ? r.top + r.height / 2 : null;
+      };
+      const divY = target.divider ? mid(`[data-divider="${target.id}"]`) : null;
+      const perY = target.perso ? mid(`[data-perso="${target.id}"]`) : null;
+      if (divY !== null && y > divY) zone = "later";
+      else if (perY !== null && y > perY) zone = "perso";
+      else zone = "pro";
+      if ((zone === "later" && overId.startsWith(DIV)) || (zone === "perso" && overId.startsWith(PER))) at = 0;
+      if (overId.startsWith(COL) && zone === srcZone) return;
     }
-    const zone = below ? under : above;
-    onDrop(src.item, target.id, orderBetween(zone[at - 1]?.sort_order, zone[at]?.sort_order), below, perso);
+    const rest = zones[zone].filter((i) => i.id !== src.item.id);
+    at = Math.min(Math.max(at, 0), rest.length);
+    onDrop(src.item, target.id, orderBetween(rest[at - 1]?.sort_order, rest[at]?.sort_order), zone === "later", target.perso ? zone === "perso" : src.perso ? false : undefined);
   }
 
   return (
@@ -250,8 +234,14 @@ function Column({
   const [folded, setFolded] = useFolded(col.divider ? col.id : null);
   const shown = col.divider && folded ? col.items.slice(0, col.divider.index) : col.items;
   const ids = shown.map((i) => i.id);
-  if (col.divider) ids.splice(col.divider.index, 0, DIV + col.id);
-  const persoGroup = col.perso ? <PersoGroup col={col} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon={showHorizon} onOpen={onOpen} /> : null;
+  const [persoFolded, setPersoFolded] = useFolded(col.perso ? col.id : null, "qg:perso:");
+  const cutAt = col.divider ? Math.min(col.divider.index, ids.length) : ids.length;
+  const persoIds = col.perso ? [PER + col.id, ...(persoFolded ? [] : col.perso.items.map((i) => i.id))] : [];
+  if (col.divider) ids.splice(cutAt, 0, ...persoIds, DIV + col.id);
+  else ids.push(...persoIds);
+  const persoGroup = col.perso ? (
+    <PersoGroup col={col} folded={persoFolded} onFold={() => setPersoFolded(!persoFolded)} kidsOf={kidsOf} commentsOf={commentsOf} showHorizon={showHorizon} onOpen={onOpen} />
+  ) : null;
 
   return (
     <section
@@ -320,46 +310,47 @@ function Column({
               <Divider id={DIV + col.id} col={col.id} label={col.divider.label} count={col.items.length - col.divider.index} folded={folded} onFold={() => setFolded(!folded)} />
             </>
           )}
+          {!col.divider && persoGroup}
         </SortableContext>
         {col.onAdd && !col.divider && <AddLine onAdd={col.onAdd} id={col.addId} />}
-        {!col.divider && persoGroup}
       </div>
     </section>
   );
 }
 
-/** Le groupe « Personnel » d'une colonne : une ligne ambre qu'on replie, puis les tâches perso. */
-function PersoGroup({ col, kidsOf, commentsOf, showHorizon, onOpen }: { col: ColumnDef; kidsOf: Map<string, Item[]>; commentsOf?: Map<string, number>; showHorizon?: boolean; onOpen?: (item: Item) => void }) {
+/** Le groupe « Personnel » d'une colonne : une ligne ambre qu'on replie, puis les tâches perso (dans la même liste que les autres). */
+function PersoGroup({ col, folded, onFold, kidsOf, commentsOf, showHorizon, onOpen }: { col: ColumnDef; folded: boolean; onFold: () => void; kidsOf: Map<string, Item[]>; commentsOf?: Map<string, number>; showHorizon?: boolean; onOpen?: (item: Item) => void }) {
   const perso = col.perso!;
-  const [folded, setFolded] = useFolded(col.id, "qg:perso:");
-  const { setNodeRef, isOver } = useDroppable({ id: PER + col.id });
+  const { setNodeRef, transform, transition } = useSortable({ id: PER + col.id, disabled: true });
   const open = perso.items.filter((i) => !i.done).length;
   return (
-    <div className="mt-2 flex flex-col gap-px">
+    <>
       <button
         ref={setNodeRef}
+        data-perso={col.id}
+        style={{ transform: CSS.Translate.toString(transform), transition }}
         type="button"
-        onClick={() => setFolded(!folded)}
+        onClick={onFold}
         aria-expanded={!folded}
         aria-label={folded ? "Afficher les tâches personnelles" : "Masquer les tâches personnelles"}
-        className={cn("mb-1 flex h-9 shrink-0 items-center gap-2 rounded-lg border border-perso/40 bg-perso-soft px-2.5 text-perso transition-colors duration-100 hover:border-perso/70", isOver && "border-perso")}
+        className="mt-3 mb-1 flex h-9 shrink-0 items-center gap-2 rounded-lg border border-perso/40 bg-perso-soft px-2.5 text-perso transition-colors duration-100 hover:border-perso/70"
       >
         <ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-100", folded && "-rotate-90")} aria-hidden />
         <span className="size-2 shrink-0 rounded-full bg-perso" aria-hidden />
         <span className="text-[12.5px] font-semibold">Personnel</span>
         <span className="num text-[12px] opacity-70">{open}</span>
       </button>
-      {!folded && (
-        <div className="flex flex-col gap-px border-l-2 border-perso/50 pl-1.5">
-          <SortableContext items={perso.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-            {perso.items.map((item) => (
-              <SortableCard key={item.id} item={item} columnId={col.id} kids={kidsOf.get(item.id) ?? []} comments={commentsOf?.get(item.id) ?? 0} showHorizon={showHorizon} onOpen={onOpen} />
-            ))}
-          </SortableContext>
-          {perso.onAdd && <AddLine onAdd={perso.onAdd} id={`${col.addId ?? col.id}-perso`} />}
+      {!folded && perso.items.map((item) => (
+        <div key={item.id} className="border-l-2 border-perso/50 pl-1.5">
+          <SortableCard item={item} columnId={col.id} kids={kidsOf.get(item.id) ?? []} comments={commentsOf?.get(item.id) ?? 0} showHorizon={showHorizon} onOpen={onOpen} />
+        </div>
+      ))}
+      {!folded && perso.onAdd && (
+        <div className="border-l-2 border-perso/50 pl-1.5">
+          <AddLine onAdd={perso.onAdd} id={`${col.addId ?? col.id}-perso`} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 
