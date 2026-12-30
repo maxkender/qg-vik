@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock, GripVertical, Plus, Sparkles, Undo2, Video, Wand2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock, GripVertical, Plus, Undo2, Video, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { ViewHeader } from "@/components/app/shell";
 import { useView } from "@/components/app/view-state";
 import { useMe } from "@/components/session-provider";
 import { itemsStore } from "@/lib/data";
-import { DAYS, MONTHS, addDays, cap, isoDate, weekKey } from "@/lib/dates";
-import { byOrder, createItem, orderBetween, toggleDone } from "@/lib/items";
+import { DAYS, MONTHS, addDays, bucketLabel, cap, isoDate, isLate } from "@/lib/dates";
+import { byOrder, createItem, orderBetween, PRIO_LABEL, toggleDone } from "@/lib/items";
 import { MEMBERS } from "@/lib/members";
 import { useRows } from "@/lib/store";
-import type { Item } from "@/lib/types";
+import type { Item, Prio } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { demander } from "@/lib/dialogue";
 
@@ -46,6 +46,7 @@ export function DayView() {
   const dragged = useRef<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [allLate, setAllLate] = useState(false);
+  const [dropDay, setDropDay] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
@@ -63,9 +64,12 @@ export function DayView() {
   const plan = dayItems.filter((i) => !i.at_time).sort(byOrder);
   const timed = dayItems.filter((i) => i.at_time).sort((a, b) => a.at_time!.localeCompare(b.at_time!));
   const late = isToday ? all.filter((i) => mine(i) && !i.done && i.bucket.startsWith("d:") && i.bucket < bucket).sort(byOrder) : [];
-  // Des idées pour remplir la journée : l'urgent et le « en cours » qui n'ont pas de jour.
-  const week = weekKey(new Date(`${date}T12:00:00`));
-  const ideas = all.filter((i) => mine(i) && !i.done && (i.bucket === "inbox" || i.bucket === week) && (i.prio === "urgent" || i.prio === "doing")).sort(byOrder).slice(0, 8);
+  // Toutes mes tâches à faire (celles du tableau « À faire ») qui ne sont pas déjà dans cette journée, par priorité.
+  const lateIds = new Set(late.map((i) => i.id));
+  const PRIO_RANK: Record<Prio, number> = { urgent: 0, doing: 1, normal: 2, later: 3 };
+  const todoList = all
+    .filter((i) => mine(i) && !i.done && i.bucket !== bucket && !lateIds.has(i.id))
+    .sort((a, b) => PRIO_RANK[a.prio] - PRIO_RANK[b.prio] || byOrder(a, b));
 
   const done = dayItems.filter((i) => i.done).length;
   const planned = dayItems.filter((i) => !i.done).reduce((a, i) => a + dur(i), 0);
@@ -80,7 +84,16 @@ export function DayView() {
     e.dataTransfer.setData(KEY, id);
     e.dataTransfer.effectAllowed = "move";
   };
-  const end = () => { dragged.current = null; setDragId(null); setOver(null); };
+  const end = () => { dragged.current = null; setDragId(null); setOver(null); setDropDay(null); };
+  /** Lâchée sur « Aujourd'hui », « Demain » ou « Sans date » : seule l'échéance change, la tâche reste sur le tableau « À faire ». */
+  function dropOnDay(e: DragEvent, target: string) {
+    e.preventDefault();
+    const item = itemOf(e);
+    end();
+    if (!item) return;
+    void itemsStore.update(item.id, { bucket: target, at_time: null });
+    toast(`« ${item.title} » → ${target === "inbox" ? "sans date" : target === `d:${todayIso}` ? "aujourd'hui" : target === `d:${isoDate(addDays(today, 1))}` ? "demain" : bucketLabel(target, today)}`);
+  }
   const itemOf = (e: DragEvent) => all.find((i) => i.id === (e.dataTransfer.getData(KEY) || dragged.current));
 
   function dropList(e: DragEvent, index: number) {
@@ -161,7 +174,7 @@ export function DayView() {
   const iconBtn = "grid size-[26px] place-items-center rounded-[7px] text-muted-foreground hover:bg-accent hover:text-foreground";
 
   // ------------------------------------------------------------ une ligne
-  const row = (item: Item, index?: number, ghost?: "late" | "idea") => (
+  const row = (item: Item, index?: number, ghost?: "late" | "todo") => (
     <li key={item.id}
       draggable
       onDragStart={(e) => start(e, item.id)}
@@ -180,7 +193,11 @@ export function DayView() {
         {item.title}
       </button>
       {ghost === "late" && <span className="shrink-0 text-[11px] font-medium text-bad">en retard</span>}
-      {ghost === "idea" && <span className="shrink-0 text-[11px] font-medium text-muted-foreground">{item.prio === "urgent" ? "urgent" : "en cours"}</span>}
+      {ghost === "todo" && (
+        <span className={cn("num shrink-0 text-[11px] font-medium", isLate(item.bucket, today) ? "text-bad" : item.prio === "urgent" ? "text-bad" : item.prio === "doing" ? "text-now" : "text-muted-foreground")}>
+          {item.bucket === "inbox" ? PRIO_LABEL[item.prio].toLowerCase() : bucketLabel(item.bucket, today)}
+        </span>
+      )}
       {ghost ? (
         <button type="button" onClick={() => void itemsStore.update(item.id, { bucket, at_time: null, sort_order: orderBetween(plan.at(-1)?.sort_order, undefined) })} aria-label={`Ajouter « ${item.title} » à la journée`} className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Plus className="size-3.5" aria-hidden /></button>
       ) : (
@@ -195,8 +212,8 @@ export function DayView() {
       <ViewHeader title="Ma journée" eyebrow={`${cap(DAYS[d.getDay()])} ${d.getDate()} ${MONTHS[d.getMonth()]}`}>
         <div className="flex items-center rounded-[10px] border border-line bg-glass p-[3px]">
           <button type="button" onClick={() => setDate(isoDate(addDays(d, -1)))} aria-label="Jour d'avant" className={iconBtn}><ChevronLeft className="size-4" aria-hidden /></button>
-          <button type="button" aria-pressed={isToday} onClick={() => setDate(todayIso)} className={cn("h-[26px] rounded-[7px] px-2.5 text-[12.5px] font-medium", isToday ? "bg-foreground text-background" : "hover:bg-accent")}>Aujourd&apos;hui</button>
-          <button type="button" aria-pressed={label === "Demain"} onClick={() => setDate(isoDate(addDays(today, 1)))} className={cn("h-[26px] rounded-[7px] px-2.5 text-[12.5px] font-medium", label === "Demain" ? "bg-foreground text-background" : "hover:bg-accent")}>Demain</button>
+          <button type="button" aria-pressed={isToday} onClick={() => setDate(todayIso)} onDragOver={(e) => { if (!dragId) return; e.preventDefault(); setDropDay(`d:${todayIso}`); }} onDragLeave={() => setDropDay((v) => (v === `d:${todayIso}` ? null : v))} onDrop={(e) => dropOnDay(e, `d:${todayIso}`)} className={cn("h-[26px] rounded-[7px] px-2.5 text-[12.5px] font-medium", isToday ? "bg-foreground text-background" : "hover:bg-accent", dropDay === `d:${todayIso}` && "ring-2 ring-now")}>Aujourd&apos;hui</button>
+          <button type="button" aria-pressed={label === "Demain"} onClick={() => setDate(isoDate(addDays(today, 1)))} onDragOver={(e) => { if (!dragId) return; e.preventDefault(); setDropDay(`d:${isoDate(addDays(today, 1))}`); }} onDragLeave={() => setDropDay((v) => (v === `d:${isoDate(addDays(today, 1))}` ? null : v))} onDrop={(e) => dropOnDay(e, `d:${isoDate(addDays(today, 1))}`)} className={cn("h-[26px] rounded-[7px] px-2.5 text-[12.5px] font-medium", label === "Demain" ? "bg-foreground text-background" : "hover:bg-accent", dropDay === `d:${isoDate(addDays(today, 1))}` && "ring-2 ring-now")}>Demain</button>
           <button type="button" onClick={() => setDate(isoDate(addDays(d, 1)))} aria-label="Jour d'après" className={iconBtn}><ChevronRight className="size-4" aria-hidden /></button>
         </div>
       </ViewHeader>
@@ -212,6 +229,15 @@ export function DayView() {
             <button type="button" onClick={autoPlan} disabled={!plan.some((i) => !i.done)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-foreground px-3 text-[12.5px] font-semibold text-background disabled:opacity-30"><Wand2 className="size-3.5" aria-hidden /> Caler ma journée</button>
             <button type="button" onClick={clearTimes} title="Retirer les horaires (sauf réunions)" aria-label="Retirer les horaires" className="grid size-8 place-items-center rounded-lg border border-line text-muted-foreground hover:border-line-strong hover:text-foreground"><Undo2 className="size-3.5" aria-hidden /></button>
           </header>
+          {dragId && (
+            <div className="grid grid-cols-3 gap-1.5 border-b border-line bg-glass px-3 py-2">
+              {([[`d:${todayIso}`, "Aujourd'hui"], [`d:${isoDate(addDays(today, 1))}`, "Demain"], ["inbox", "Sans date"]] as const).map(([target, text]) => (
+                <div key={target} onDragOver={(e) => { if (!dragId) return; e.preventDefault(); setDropDay(target); }} onDragLeave={() => setDropDay((v) => (v === target ? null : v))} onDrop={(e) => dropOnDay(e, target)} className={cn("grid h-9 place-items-center rounded-lg border border-dashed border-line-strong text-[12.5px] font-medium text-muted-foreground transition-colors duration-100", dropDay === target && "border-now bg-now/[0.08] text-now")}>
+                  {text}
+                </div>
+              ))}
+            </div>
+          )}
           {nextUp && (
             <p className="flex items-center gap-2 border-b border-line bg-now/[0.06] px-4 py-2 text-[12.5px]">
               <Clock className="size-3.5 text-now" aria-hidden />
@@ -237,10 +263,12 @@ export function DayView() {
                 {late.length > 5 && <button type="button" onClick={() => setAllLate((v) => !v)} className="mt-0.5 px-3 text-[12px] text-muted-foreground underline underline-offset-4 hover:text-foreground">{allLate ? "Réduire" : `Voir les ${late.length - 5} autres`}</button>}
               </>
             )}
-            {ideas.length > 0 && (
+            {todoList.length > 0 && (
               <>
-                <h3 className="mt-4 flex items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"><Sparkles className="size-3" aria-hidden /> À caser</h3>
-                <ul className="flex flex-col">{ideas.map((i) => row(i, undefined, "idea"))}</ul>
+                <h3 className="mt-4 flex items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  À faire <span className="num font-medium text-faint">{todoList.length}</span>
+                </h3>
+                <ul className="flex flex-col">{todoList.map((i) => row(i, undefined, "todo"))}</ul>
               </>
             )}
           </div>
